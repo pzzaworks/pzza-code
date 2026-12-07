@@ -1119,6 +1119,7 @@ export interface ProjectRepo {
 export interface ProjectScanDevice extends ProjectDeviceRef {
   error: string | null;
   root: string | null; // where the projects root resolved on this device (case-insensitive match)
+  rootMissing?: boolean; // reachable, but the projects root does not exist there yet
   repos: ProjectRepo[];
 }
 
@@ -1133,7 +1134,11 @@ export type ProjectSyncStatus = "cloned" | "updated" | "stashed" | "current" | "
 export interface RepoSyncOptions {
   enabled: boolean; // false = leave this project alone everywhere
   env: boolean; // false = never copy its env files
+  copyTo?: string[]; // device ids this project was chosen for; cloned there when missing
 }
+// Whether a device receives every missing project ("all") or only the ones
+// chosen for it ("chosen").
+export type DeviceClonePolicy = "all" | "chosen";
 export interface SyncOptions {
   cloneMissing: boolean;
   switchToDefault: boolean; // false = leave this checkout untouched
@@ -1141,6 +1146,7 @@ export interface SyncOptions {
   syncEnvs: boolean;
   envExclude: string[]; // env file name patterns, * wildcard
   repos: Record<string, RepoSyncOptions>;
+  deviceClone: Record<string, DeviceClonePolicy>; // by device id; missing = "all"
 }
 export const DEFAULT_SYNC_OPTIONS: SyncOptions = {
   cloneMissing: true,
@@ -1149,7 +1155,13 @@ export const DEFAULT_SYNC_OPTIONS: SyncOptions = {
   syncEnvs: true,
   envExclude: [],
   repos: {},
+  deviceClone: {},
 };
+// Limits one sync to these projects on these devices.
+export interface SyncScope {
+  projectIds: string[];
+  deviceIds: string[];
+}
 
 export interface ProjectSyncResult {
   projectId: string;
@@ -1186,11 +1198,12 @@ async function projectsPost<T>(
   devices: ProjectDeviceRef[],
   options?: SyncOptions,
   operationId?: string,
+  scope?: SyncScope,
 ): Promise<T> {
   const res = await agentFetch(`${SERVER_HTTP}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ root, devices, options, operationId }),
+    body: JSON.stringify({ root, devices, options, operationId, scope }),
   });
   const data = (await res.json()) as T & { error?: string };
   if (!res.ok) throw new Error(data.error || `${path} ${res.status}`);
@@ -1249,8 +1262,17 @@ export async function scanProjects(
 
 // Long-running: clones, stashes, pulls and copies env files on every device,
 // then returns the full report.
-export const syncProjects = (root: string, devices: ProjectDeviceRef[], options: SyncOptions, operationId: string): Promise<ProjectSync> =>
-  projectsPost<ProjectSync>("/projects/sync", root, devices, options, operationId);
+export const syncProjects = (root: string, devices: ProjectDeviceRef[], options: SyncOptions, operationId: string, scope?: SyncScope): Promise<ProjectSync> =>
+  projectsPost<ProjectSync>("/projects/sync", root, devices, options, operationId, scope);
+// Make the projects root on one device that does not have it yet.
+export async function createProjectsRoot(root: string, device: ProjectDeviceRef): Promise<{ id: string; root: string | null }> {
+  const response = await agentFetch(`${SERVER_HTTP}/projects/root`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ root, device }),
+  });
+  const data = (await response.json()) as { id: string; root: string | null; error?: string };
+  if (!response.ok) throw new Error(data.error || "Could not create the projects folder");
+  return data;
+}
 export async function cancelProjectSync(operationId: string): Promise<void> {
   const response = await agentFetch(`${SERVER_HTTP}/projects/sync/cancel`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operationId }),

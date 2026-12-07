@@ -21,7 +21,7 @@ import { agentInstallState, type FoundAgent } from "../agentChoices";
 // when the window regains focus, which is how the user comes back from
 // Terminal or System Settings.
 
-type Tone = "ok" | "busy" | "action" | "fail" | "neutral";
+export type Tone = "ok" | "busy" | "action" | "fail" | "neutral";
 
 function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`tour-pill tour-pill-${tone}`}>
@@ -30,7 +30,7 @@ function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   </span>;
 }
 
-interface RowProps {
+export interface RowProps {
   icon: LucideIcon;
   label: string;
   detail?: ReactNode;
@@ -40,7 +40,7 @@ interface RowProps {
   action?: ReactNode;
 }
 
-function SetupRow({ icon: Icon, label, detail, hint, hintTone = "muted", pill, action }: RowProps) {
+export function SetupRow({ icon: Icon, label, detail, hint, hintTone = "muted", pill, action }: RowProps) {
   return <li className="tour-row">
     <span className="tour-row-icon" aria-hidden="true"><Icon size={15} strokeWidth={1.9} /></span>
     <div className="tour-row-copy">
@@ -55,7 +55,7 @@ function SetupRow({ icon: Icon, label, detail, hint, hintTone = "muted", pill, a
   </li>;
 }
 
-function SmallButton({ primary = false, loading = false, icon: Icon, disabled, onClick, children }: { primary?: boolean; loading?: boolean; icon?: LucideIcon; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+export function SmallButton({ primary = false, loading = false, icon: Icon, disabled, onClick, children }: { primary?: boolean; loading?: boolean; icon?: LucideIcon; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return <button type="button" className={`btn btn-sm ${primary ? "btn-accent" : ""}`} disabled={disabled || loading} aria-busy={loading || undefined} onClick={onClick}>
     {loading ? <Loader2 size={12} className="sw-spin" aria-hidden="true" /> : Icon ? <Icon size={12} aria-hidden="true" /> : null}
     {children}
@@ -63,7 +63,7 @@ function SmallButton({ primary = false, loading = false, icon: Icon, disabled, o
 }
 
 // Re-runs a check whenever the window comes back into focus.
-function useFocusRecheck(recheck: () => void): void {
+export function useFocusRecheck(recheck: () => void): void {
   useEffect(() => {
     const onReturn = () => { if (document.visibilityState === "visible") recheck(); };
     window.addEventListener("focus", onReturn);

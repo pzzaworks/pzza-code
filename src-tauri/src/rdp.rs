@@ -212,11 +212,11 @@ pub fn resume() {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RdpOptions {
-    host: String, // ssh target: alias or user@host
-    port: Option<u16>,
-    identity: Option<String>,
-    user: String, // RDP account on the device
-    keychain_service: String,
+    pub(crate) host: String, // ssh target: alias or user@host
+    pub(crate) port: Option<u16>,
+    pub(crate) identity: Option<String>,
+    pub(crate) user: String, // RDP account on the device
+    pub(crate) keychain_service: String,
 }
 
 // What the launch found on the device: the daemon mode and the port it serves.
@@ -232,29 +232,31 @@ pub struct RdpFailure {
     message: &'static str,
 }
 
-fn failure(code: &'static str) -> RdpFailure {
+pub(crate) fn failure(code: &'static str) -> RdpFailure {
     let message = match code {
         "RDP_INVALID_OPTIONS" => "Check the remote server address and desktop account in Settings → Connections → Remote desktop.",
         "RDP_CREDENTIALS" => "Could not read the remote desktop credentials. Check the saved account and Keychain access, then try again.",
-        "RDP_SETUP_FAILED" => "Remote desktop is unavailable on the server. Check that GNOME Remote Desktop is enabled, then try again.",
+        "RDP_SETUP_FAILED" => "Remote Login is not set up on the server. Set it up in Settings → Connections → Remote desktop, then try again.",
+        "RDP_DEVICE_SETUP_FAILED" => "Remote Login setup did not finish on the server. Run it in Terminal from Settings → Connections → Remote desktop to see why.",
+        "RDP_DEVICE_UNSUPPORTED" => "This server cannot run Remote Login. It needs GNOME 46 or newer with GDM, installed with apt or dnf.",
+        "RDP_CHECK_FAILED" => "Could not check the server. Check its SSH connection, then try again.",
         "RDP_DESKTOP_LOCKED" => "The server's desktop is locked. Enable Remote Login on the server, or unlock its desktop before connecting.",
         "RDP_SSH_FAILED" => "Could not reach the server over SSH. Check its SSH connection, then try again.",
-        "RDP_VIEWER_MISSING" => "The desktop viewer is missing. Install FreeRDP on this Mac, then try again.",
+        "RDP_VIEWER_MISSING" => "The desktop viewer is missing. Install it in Settings → Connections → Remote desktop, then try again.",
         "RDP_AUTH_FAILED" => "The server rejected the desktop login. Check its Remote Login credentials, then try again.",
         _ => "The remote desktop connection closed. Check Remote Login on the server and its SSH connection, then try again.",
     };
     RdpFailure { code, message }
 }
 
-#[derive(serde::Deserialize)]
-struct RemoteLogin {
-    port: u16,
-    user: String,
-    password: String,
-    fingerprint: String,
+// A configured Remote Login read from the device (see rdp_setup).
+pub(crate) struct RemoteLogin {
+    pub(crate) port: u16,
+    pub(crate) user: String,
+    pub(crate) password: String,
+    pub(crate) fingerprint: String,
 }
 
-#[derive(serde::Deserialize)]
 struct RemoteState {
     login: Option<RemoteLogin>,
     locked: bool,
@@ -265,7 +267,7 @@ fn valid_line(value: &str, limit: usize) -> bool {
 }
 
 impl RemoteLogin {
-    fn validate(&self) -> Result<(), RdpFailure> {
+    pub(crate) fn validate(&self) -> Result<(), RdpFailure> {
         if self.port == 0
             || !valid_line(&self.user, 256)
             || !valid_line(&self.password, 4096)
@@ -293,43 +295,8 @@ fn select_remote_login(state: RemoteState) -> Result<Option<RemoteLogin>, RdpFai
 // Read its existing configuration through the trusted SSH connection; never
 // replace system credentials or change the physical session's lock state.
 fn remote_login(opts: &RdpOptions) -> Result<Option<RemoteLogin>, RdpFailure> {
-    let script = r#"python3 - <<'PY'
-import json, os, subprocess
-os.environ['LC_ALL'] = 'C'
-os.environ['XDG_RUNTIME_DIR'] = '/run/user/' + str(os.getuid())
-os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/bus'
-def run(args):
-    try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=6)
-        return result.stdout if result.returncode == 0 else ''
-    except (OSError, subprocess.TimeoutExpired):
-        return ''
-status = run(['sudo', '-n', 'grdctl', '--system', 'status', '--show-credentials'])
-fields = {}
-for line in status.splitlines():
-    key, separator, value = line.lstrip().partition(':')
-    if separator:
-        value = value[1:] if value.startswith(' ') else value
-        fields[key] = value if key in ('Username', 'Password') else value.strip()
-login = None
-if fields.get('Status') == 'enabled' and fields.get('Username') not in (None, '', '(empty)') and fields.get('Password') not in (None, '', '(empty)'):
-    if run(['systemctl', 'is-active', 'gnome-remote-desktop.service']).strip() == 'active':
-        login = {'port': int(fields.get('Port', '0')), 'user': fields['Username'], 'password': fields['Password'], 'fingerprint': fields.get('TLS fingerprint', '').replace(':', '')}
-locked = False
-if login is None:
-    locked = run(['gdbus', 'call', '--session', '--dest', 'org.gnome.ScreenSaver', '--object-path', '/org/gnome/ScreenSaver', '--method', 'org.gnome.ScreenSaver.GetActive']).strip() == '(true,)'
-print(json.dumps({'login': login, 'locked': locked}))
-PY"#;
-    let output = ssh_script(opts, script).map_err(|_| failure("RDP_SSH_FAILED"))?;
-    if !output.status.success() {
-        return Err(failure(if output.status.code() == Some(255) {
-            "RDP_SSH_FAILED"
-        } else {
-            "RDP_SETUP_FAILED"
-        }));
-    }
-    let state = serde_json::from_slice(&output.stdout).map_err(|_| failure("RDP_SETUP_FAILED"))?;
-    select_remote_login(state)
+    let (login, locked) = crate::rdp_setup::remote_login_state(opts)?;
+    select_remote_login(RemoteState { login, locked })
 }
 
 fn run_command(command: &mut Command, input: &[u8]) -> std::io::Result<std::process::Output> {
@@ -374,13 +341,18 @@ fn run_command(command: &mut Command, input: &[u8]) -> std::io::Result<std::proc
     })
 }
 
-fn ssh_script(opts: &RdpOptions, script: &str) -> std::io::Result<std::process::Output> {
+// Runs one command on the device over batch-mode SSH with `input` on its stdin.
+pub(crate) fn ssh_command(opts: &RdpOptions, remote: &str, input: &[u8]) -> std::io::Result<std::process::Output> {
     run_command(
         Command::new("ssh")
             .args(ssh_base(opts.port, &opts.identity))
-            .args(["-T", "--", &opts.host, "timeout 30s sh -s"]),
-        script.as_bytes(),
+            .args(["-T", "--", &opts.host, remote]),
+        input,
     )
+}
+
+fn ssh_script(opts: &RdpOptions, script: &str) -> std::io::Result<std::process::Output> {
+    ssh_command(opts, "timeout 30s sh -s", script.as_bytes())
 }
 
 const FREERDP_CANDIDATES: [&str; 2] = [
@@ -435,7 +407,7 @@ fn keychain_set(service: &str, account: &str, password: &str) -> Result<(), Stri
     }
 }
 
-fn ssh_base(port: Option<u16>, identity: &Option<String>) -> Vec<String> {
+pub(crate) fn ssh_base(port: Option<u16>, identity: &Option<String>) -> Vec<String> {
     let mut args = vec![
         "-o".into(),
         "BatchMode=yes".into(),
@@ -664,12 +636,12 @@ fn open_tunnel(opts: &RdpOptions, remote_port: u16) -> Result<(u16, DesktopProce
     Err(failure("RDP_SSH_FAILED"))
 }
 
-fn freerdp_bin() -> Result<&'static str, String> {
+/// The installed desktop viewer, from Homebrew's fixed locations only.
+pub(crate) fn freerdp_path() -> Option<&'static str> {
     FREERDP_CANDIDATES
         .iter()
         .copied()
         .find(|p| std::path::Path::new(p).exists())
-        .ok_or_else(|| "sdl-freerdp is not installed on this Mac (brew install freerdp).".into())
 }
 
 // Open the device's desktop in its own sdl-freerdp window. The heavy work (ssh
@@ -684,7 +656,7 @@ pub async fn rdp_launch(opts: RdpOptions) -> Result<Launched, RdpFailure> {
         .map_err(|_| failure("RDP_TASK_FAILED"))?
 }
 
-fn validate_options(opts: &RdpOptions) -> Result<(), RdpFailure> {
+pub(crate) fn validate_options(opts: &RdpOptions) -> Result<(), RdpFailure> {
     let mut user = opts.user.bytes();
     if !matches!(user.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_')
         || opts.user.len() > 64
@@ -711,7 +683,7 @@ fn launch_blocking(opts: RdpOptions) -> Result<Launched, RdpFailure> {
         DesktopStart::Existing(launched) => return Ok(launched),
         DesktopStart::Launch(session) => session,
     };
-    let bin = freerdp_bin().map_err(|_| failure("RDP_VIEWER_MISSING"))?;
+    let bin = freerdp_path().ok_or_else(|| failure("RDP_VIEWER_MISSING"))?;
     let (remote_port, mode, user, password, certificate) = if let Some(login) = remote_login(&opts)?
     {
         (

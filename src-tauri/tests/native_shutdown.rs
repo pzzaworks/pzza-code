@@ -19,8 +19,14 @@ mod open_files;
 #[path = "../src/pty.rs"]
 mod pty;
 #[cfg(target_os = "macos")]
+#[path = "../src/pane_programs.rs"]
+mod pane_programs;
+#[cfg(target_os = "macos")]
 #[path = "../src/rdp.rs"]
 mod rdp;
+#[cfg(target_os = "macos")]
+#[path = "../src/rdp_setup.rs"]
+mod rdp_setup;
 #[cfg(target_os = "macos")]
 #[path = "../src/session_refresh.rs"]
 mod session_refresh;

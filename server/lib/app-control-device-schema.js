@@ -4,12 +4,13 @@ const text = (maxLength = 128) => ({ type: "string", minLength: 1, maxLength, pa
 const boolean = { type: "boolean" };
 const list = (items, maxItems = 64) => ({ type: "array", items, maxItems });
 const command = (description, properties = {}, required = []) => ({ description, type: "object", properties, required, additionalProperties: false });
-const repo = command("Repository sync choices", { id: text(512), enabled: boolean, env: boolean }, ["id", "enabled", "env"]);
+const repo = command("Repository sync choices. copyTo lists the device IDs this project is cloned onto when missing there, even when the device takes only chosen projects.", { id: text(512), enabled: boolean, env: boolean, copyTo: { ...list(text(), 64), uniqueItems: true } }, ["id", "enabled", "env"]);
+const deviceClone = command("Which missing projects a device receives: every project (all, the default) or only the ones chosen for it in copyTo (chosen).", { deviceId: text(), mode: { type: "string", enum: ["all", "chosen"] } }, ["deviceId", "mode"]);
 export const DEVICE_APP_COMMANDS = {
   get_sync_preferences: command("Read the saved project root, sync options and excluded devices used by Settings."),
   configure_sync: command("Update explicit saved sync choices and the matching Settings controls. Does not begin a sync.", {
     root: { ...text(4096), pattern: "^~(?:/[^\\u0000-\\u001f\\u007f]*)?$" }, devicesOff: list(text()),
-    options: command("Sync options", { cloneMissing: boolean, switchToDefault: boolean, stashDirty: boolean, syncEnvs: boolean, envExclude: list(text(512), 128), repos: list(repo, 2048) }),
+    options: command("Sync options", { cloneMissing: boolean, switchToDefault: boolean, stashDirty: boolean, syncEnvs: boolean, envExclude: list(text(512), 128), repos: list(repo, 2048), deviceClone: list(deviceClone) }),
   }),
   get_sync_state: command("Read the current scan, sync result and accepted operation status."),
   scan_projects: command("Start a scan using saved Settings and managed devices. Returns accepted/running; poll get_sync_state."),

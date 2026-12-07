@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { execFile } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os, { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { reconcileGithubOrigins, groupProjects, migrateProjectOptions, normalizeOptions, originKey, paneProbe, planEnvSync, planSync, projectIdFor, rootExpr, scanProjects, syncScript, syncProjects, cancelProjectSync, envWriteScript } from "../lib/projects.js";
+import { reconcileGithubOrigins, groupProjects, migrateProjectOptions, normalizeOptions, originKey, paneProbe, planEnvSync, planSync, projectIdFor, rootExpr, scanProjects, syncScript, syncProjects, cancelProjectSync, envWriteScript, createProjectsRoot, createRootScript, normalizeScope } from "../lib/projects.js";
 import { shQuote } from "../lib/shell.js";
 
 const exec = promisify(execFile);
@@ -477,6 +477,136 @@ test("saved path exclusions migrate against newly available repos without crossi
   assert.equal(identityOnly.repos[secondId], undefined);
 });
 
+test("sync options normalize device clone policies and per-device copy choices", () => {
+  const raw = JSON.parse(`{
+    "deviceClone": { "devbox": "chosen", "laptop": "all", "bad": "some", "": "chosen", "__proto__": "chosen" },
+    "repos": {
+      "origin:example.com/team/app": { "enabled": true, "copyTo": ["devbox", "devbox", 7, "", "line\\nbreak", "laptop"] },
+      "origin:example.com/team/other": { "copyTo": "devbox" },
+      "__proto__": { "enabled": false }
+    }
+  }`);
+  const options = normalizeOptions(raw);
+  assert.deepEqual(options.deviceClone, { devbox: "chosen", laptop: "all" });
+  assert.equal(Object.getPrototypeOf(options.deviceClone), Object.prototype);
+  assert.deepEqual(options.repos["origin:example.com/team/app"], { enabled: true, env: true, copyTo: ["devbox", "laptop"] });
+  assert.deepEqual(options.repos["origin:example.com/team/other"], { enabled: true, env: true });
+  assert.equal(Object.hasOwn(options.repos, "__proto__"), false);
+  assert.equal(Object.getPrototypeOf(options.repos), Object.prototype);
+  for (const value of [undefined, null, [], { deviceClone: ["chosen"], repos: { app: null } }]) {
+    const normalized = normalizeOptions(value);
+    assert.deepEqual(normalized.deviceClone, {});
+    assert.ok(Object.values(normalized.repos).every((repo) => !("copyTo" in repo)));
+  }
+  assert.deepEqual(normalizeOptions({ repos: { app: { copyTo: Array.from({ length: 80 }, (_, i) => `d${i}`) } } }).repos.app.copyTo.length, 64);
+});
+
+test("a device that takes only chosen projects clones just those and calmly skips the rest", () => {
+  const one = repoMetadata("one", "https://example.com/team/one.git");
+  const two = repoMetadata("two", "https://example.com/team/two.git");
+  const scan = { devices: [deviceMetadata("mac", [one, two]), deviceMetadata("devbox", []), deviceMetadata("laptop", [])] };
+  const oneId = projectIdFor("mac", one);
+  const twoId = projectIdFor("mac", two);
+  const plans = planSync(scan, normalizeOptions({ deviceClone: { devbox: "chosen" }, repos: { [oneId]: { copyTo: ["devbox"] } } }));
+  const devbox = plans.find((d) => d.id === "devbox");
+  assert.deepEqual(devbox.plan.map((step) => [step.projectId, step.action]), [[oneId, "clone"]]);
+  assert.deepEqual(devbox.skipped, [{ projectId: twoId, rel: "two", status: "skipped", detail: "not chosen for this device" }]);
+  // Devices without a policy keep taking every project.
+  assert.deepEqual(plans.find((d) => d.id === "laptop").plan.map((step) => step.projectId), [oneId, twoId]);
+  assert.deepEqual(plans.find((d) => d.id === "mac").plan.map((step) => step.action), ["update", "update"]);
+  // Nothing chosen: no work at all on that device, and nothing that needs attention.
+  const none = planSync(scan, normalizeOptions({ deviceClone: { devbox: "chosen" } })).find((d) => d.id === "devbox");
+  assert.deepEqual(none.plan, []);
+  assert.ok(none.skipped.every((result) => result.status === "skipped"));
+});
+
+test("a project chosen for a device is cloned there even with automatic cloning off, unless its sync is off", () => {
+  const one = repoMetadata("one", "https://example.com/team/one.git");
+  const two = repoMetadata("two", "https://example.com/team/two.git");
+  const scan = { devices: [deviceMetadata("mac", [one, two]), deviceMetadata("devbox", [])] };
+  const oneId = projectIdFor("mac", one);
+  const twoId = projectIdFor("mac", two);
+  const devbox = (options) => planSync(scan, normalizeOptions(options)).find((d) => d.id === "devbox");
+  const off = devbox({ cloneMissing: false, repos: { [oneId]: { copyTo: ["devbox"] } } });
+  assert.deepEqual(off.plan.map((step) => step.projectId), [oneId]);
+  assert.deepEqual(off.skipped.map((result) => [result.projectId, result.detail]), [[twoId, "missing here, cloning is off"]]);
+  const disabled = devbox({ repos: { [oneId]: { enabled: false, copyTo: ["devbox"] } } });
+  assert.deepEqual(disabled.plan.map((step) => step.projectId), [twoId]);
+  // A choice for another device does not count here.
+  const elsewhere = devbox({ deviceClone: { devbox: "chosen" }, repos: { [oneId]: { copyTo: ["laptop"] } } });
+  assert.deepEqual(elsewhere.plan, []);
+  // Saved path settings migrate to the project identity with their choices.
+  const migrated = migrateProjectOptions({ deviceClone: { devbox: "chosen" }, repos: { one: { copyTo: ["devbox"] }, [oneId]: { copyTo: ["laptop"] } } }, scan);
+  assert.deepEqual(migrated.repos[oneId], { enabled: true, env: true, copyTo: ["laptop", "devbox"] });
+  assert.deepEqual(migrated.deviceClone, { devbox: "chosen" });
+});
+
+test("sync scopes validate against the request's devices", () => {
+  const devices = [{ id: "mac" }, { id: "devbox" }];
+  assert.deepEqual(normalizeScope(undefined, devices), { scope: null });
+  assert.deepEqual(normalizeScope(null, devices), { scope: null });
+  const { scope } = normalizeScope({ projectIds: ["origin:example.com/a", "origin:example.com/a"], deviceIds: ["devbox"] }, devices);
+  assert.deepEqual([...scope.projectIds], ["origin:example.com/a"]);
+  assert.deepEqual([...scope.deviceIds], ["devbox"]);
+  for (const invalid of [[], "devbox", { projectIds: [], deviceIds: ["devbox"] }, { projectIds: ["a"], deviceIds: [] },
+    { projectIds: ["a"], deviceIds: ["laptop"] }, { projectIds: ["a"] }, { projectIds: ["a", 7], deviceIds: ["devbox"] },
+    { projectIds: ["a"], deviceIds: ["devbox"], all: true }, { projectIds: ["a\n"], deviceIds: ["devbox"] },
+    { projectIds: Array.from({ length: 2049 }, (_, i) => `p${i}`), deviceIds: ["devbox"] }]) {
+    assert.deepEqual(normalizeScope(invalid, devices), { error: "invalid sync scope" }, JSON.stringify(invalid)?.slice(0, 80));
+  }
+});
+
+test("a scoped sync clones and copies env files only for its projects on its devices", async () => {
+  const env = (hash, mtime) => [{ name: ".env", hash, mtime }];
+  const one = { rel: "team/one", origin: "https://example.invalid/team/one.git", envs: env("a".repeat(64), 20) };
+  const two = { rel: "team/two", origin: "https://example.invalid/team/two.git", envs: env("b".repeat(64), 20) };
+  const shared = { rel: "team/shared", origin: "https://example.invalid/team/shared.git", envs: env("c".repeat(64), 30) };
+  const staleShared = { ...shared, envs: env("d".repeat(64), 10) };
+  const scan = { root: "~/Projects", devices: [
+    { id: "mac", name: "mac", host: "", error: null, repos: [one, two, shared] },
+    { id: "devbox", name: "devbox", host: "devbox", error: null, repos: [staleShared] },
+    { id: "laptop", name: "laptop", host: "laptop", error: null, repos: [] },
+  ] };
+  const ids = Object.fromEntries(scan.devices[0].repos.map((repo) => [repo.rel, projectIdFor("mac", repo)]));
+  const scope = { projectIds: new Set([ids["team/one"], ids["team/shared"]]), deviceIds: new Set(["devbox"]) };
+  const plans = planSync(scan, normalizeOptions(), scope);
+  assert.deepEqual(plans.map((d) => [d.id, Boolean(d.outOfScope), d.plan.map((step) => [step.rel, step.action]), d.skipped.length]), [
+    ["mac", true, [], 0],
+    ["devbox", false, [["team/one", "clone"], ["team/shared", "update"]], 0],
+    ["laptop", true, [], 0],
+  ]);
+
+  const ran = [];
+  const copied = [];
+  const result = await syncProjects({
+    root: "~/Projects",
+    devices: [{ id: "mac", host: "" }, { id: "devbox", host: "devbox" }, { id: "laptop", host: "laptop" }],
+    scope: { projectIds: [ids["team/one"]], deviceIds: ["devbox"] },
+  }, {
+    scan: async () => structuredClone(scan),
+    probe: () => "",
+    run: async (host, script) => {
+      ran.push(host);
+      const clones = [...script.matchAll(/pz_clone \S+ '([^']+)'/g)].map((match) => match[1]);
+      assert.doesNotMatch(script, /\(pz_start_update '/, "present projects outside the scope are not updated");
+      return { ok: true, stdout: clones.map((rel) => `PZZA_R\t${rel}\tcloned\tmain`).join("\n"), stderr: "" };
+    },
+    copy: async (_root, from, to, srcRel, rel, name) => { copied.push([from, to, srcRel, rel, name]); return null; },
+  });
+  assert.deepEqual(ran, ["devbox"], "only the scoped device runs anything");
+  assert.deepEqual(copied, [["", "devbox", "team/one", "team/one", ".env"]], "env files follow the scope; the source is read only");
+  assert.deepEqual(result.devices.map((d) => d.id), ["devbox"]);
+  assert.deepEqual(result.devices[0].results.map((r) => [r.rel, r.status]), [["team/one", "cloned"]]);
+  assert.deepEqual(result.devices[0].envs.map((e) => [e.rel, e.status]), [["team/one", "copied"]]);
+
+  let touched = 0;
+  const refused = await syncProjects({ root: "~/Projects", devices: [{ id: "mac", host: "" }], scope: { projectIds: [ids["team/one"]], deviceIds: ["devbox"] } }, {
+    scan: async () => { touched++; return scan; }, run: async () => { touched++; return { ok: true, stdout: "", stderr: "" }; },
+  });
+  assert.deepEqual(refused, { error: "invalid sync scope" });
+  assert.equal(touched, 0, "an invalid scope is refused before scanning");
+});
+
 test("suffixed clones report their adjusted folder in results", async () => {
   const scan = { root: "~/Projects", devices: [
     { id: "a", name: "a", host: "", error: null, repos: [{ rel: "titan", origin: "https://example.invalid/x.git", envs: [] }] },
@@ -682,17 +812,116 @@ exec "$PZZA_TEST_GIT" "$@"
   assert.equal(results(resumed.stdout)[0][2], "updated");
 });
 
-test("scan progress counts failed devices and does not fabricate repositories", async (t) => {
-  const { root } = await fixture(t, 0);
+test("scan progress counts failed devices and does not fabricate repositories", async () => {
   const updates = [];
+  // An existing folder outside home is refused on the device.
   const result = await scanProjects(
-    { root: path.join(root, "missing"), devices: [{ id: "local", host: "" }] },
+    { root: await realpath(os.tmpdir()), devices: [{ id: "local", host: "" }] },
     { onProgress: (progress) => updates.push(progress) },
   );
-  assert.ok(result.devices[0].error);
+  assert.equal(result.devices[0].error, "projects root is outside home");
+  assert.deepEqual(result.devices[0].repos, []);
   assert.deepEqual(updates.at(-1), {
     completed: 1, total: 1, repos: 0, finished: [{ id: "local", error: true }],
   });
+});
+
+test("a reachable device without the projects root scans as an empty device, not an error", async (t) => {
+  const { root } = await fixture(t, 0);
+  const updates = [];
+  const result = await scanProjects(
+    { root: path.join(root, "missing", "Projects"), devices: [{ id: "local", host: "" }] },
+    { onProgress: (progress) => updates.push(progress) },
+  );
+  assert.equal(result.devices[0].error, null);
+  assert.equal(result.devices[0].rootMissing, true);
+  assert.deepEqual(result.devices[0].repos, []);
+  assert.deepEqual(updates.at(-1).finished, [{ id: "local", error: false }]);
+  // Nothing is created by a scan.
+  await assert.rejects(readdir(path.join(root, "missing")));
+});
+
+const shell = async (_host, script) => {
+  try {
+    const { stdout, stderr } = await exec("sh", ["-c", script], { timeout: 20_000 });
+    return { ok: true, stdout, stderr, error: null };
+  } catch (error) {
+    return { ok: false, stdout: String(error.stdout ?? ""), stderr: String(error.stderr ?? ""), error: error.message };
+  }
+};
+
+test("projects root creation stays inside home and reuses folders that differ only in case", async (t) => {
+  const { root } = await fixture(t, 0);
+  for (const invalid of ["", "relative/Projects", "~/../outside", "~/a/../../b", "~/$(touch x)", "~/a`b`", "~/a*", "~/a;b'"]) {
+    assert.equal(createRootScript(invalid), null, invalid);
+  }
+  const device = { id: "local", name: "Local", host: "" };
+  // The literal path is made with every missing parent, below the home folder.
+  const tilde = `~/${path.relative(homedir(), root)}/fresh/Projects`;
+  const made = await createProjectsRoot({ root: tilde, device }, { run: shell });
+  assert.equal(made.error, undefined);
+  assert.equal(made.root, path.join(await realpath(root), "fresh", "Projects"));
+  assert.deepEqual(await readdir(path.join(root, "fresh", "Projects")), []);
+  // Running it again is a no-op on the existing folder.
+  assert.equal((await createProjectsRoot({ root: tilde, device }, { run: shell })).root, made.root);
+  // An existing parent that differs in case is reused, never duplicated.
+  await mkdir(path.join(root, "Code"));
+  await createProjectsRoot({ root: path.join(root, "code", "Projects"), device }, { run: shell });
+  assert.deepEqual((await readdir(root)).filter((name) => name.toLowerCase() === "code"), ["Code"]);
+  assert.deepEqual(await readdir(path.join(root, "Code")), ["Projects"]);
+});
+
+test("projects root creation refuses absolute roots outside home, symlink escapes and bad requests", async (t) => {
+  const { root } = await fixture(t, 0);
+  const outside = await mkdtemp(path.join(await realpath(os.tmpdir()), "pzza-root-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  const device = { id: "local", name: "Local", host: "" };
+  const absolute = await createProjectsRoot({ root: path.join(outside, "Projects"), device }, { run: shell });
+  assert.equal(absolute.error, "projects root is outside home");
+  await symlink(outside, path.join(root, "link"));
+  const escaped = await createProjectsRoot({ root: path.join(root, "link", "nested", "Projects"), device }, { run: shell });
+  assert.equal(escaped.error, "projects root is outside home");
+  assert.deepEqual(await readdir(outside), [], "nothing is created outside home");
+  let ran = 0;
+  const counted = async (...args) => { ran++; return shell(...args); };
+  for (const body of [null, [], { root: "~/Projects" }, { root: "~/Projects", device: "local" }, { root: "~/../x", device }, { root: "~/Projects", device: { id: "x", host: "-oProxyCommand=x" } }]) {
+    assert.ok((await createProjectsRoot(body, { run: counted })).error);
+  }
+  assert.equal(ran, 0);
+});
+
+test("sync creates a missing projects root only on devices that receive a clone", async (t) => {
+  const { root } = await fixture(t, 0);
+  const projectsRoot = path.join(root, "fresh", "Projects");
+  const origin = "https://example.invalid/team/app.git";
+  const scan = { root: projectsRoot, devices: [
+    { id: "a", name: "a", host: "alpha", error: null, repos: [{ rel: "app", origin, envs: [] }] },
+    { id: "b", name: "b", host: "", error: null, rootMissing: true, root: null, repos: [] },
+    { id: "c", name: "c", host: "charlie", error: null, rootMissing: true, root: null, repos: [] },
+  ] };
+  const scripts = [];
+  const result = await syncProjects({
+    root: projectsRoot,
+    devices: [{ id: "a", host: "alpha" }, { id: "b", host: "" }, { id: "c", host: "charlie" }],
+    options: { deviceClone: { c: "chosen" } },
+  }, {
+    scan: async () => scan,
+    probe: () => "",
+    copy: async () => { throw new Error("no env copies expected"); },
+    run: async (host, script, timeout) => {
+      scripts.push([host, script.includes("pz_mkroot") ? "create" : "sync"]);
+      if (script.includes("pz_mkroot")) return shell(host, script, timeout);
+      const rels = [...script.matchAll(/pz_clone \S+ '([^']+)'/g)].map((match) => match[1]);
+      const updates = [...script.matchAll(/pz_start_update '([^']+)'/g)].map((match) => match[1]);
+      return { ok: true, stdout: [...rels.map((rel) => `PZZA_R\t${rel}\tcloned\tmain`), ...updates.map((rel) => `PZZA_R\t${rel}\tcurrent\tmain`)].join("\n"), stderr: "" };
+    },
+  });
+  assert.deepEqual(scripts.filter(([, kind]) => kind === "create"), [["", "create"]]);
+  assert.deepEqual(await readdir(projectsRoot), []);
+  assert.deepEqual(result.devices.find((d) => d.id === "b").results.map((r) => [r.rel, r.status]), [["app", "cloned"]]);
+  const calm = result.devices.find((d) => d.id === "c");
+  assert.equal(calm.error, null);
+  assert.deepEqual(calm.results.map((r) => [r.rel, r.status, r.detail]), [["app", "skipped", "not chosen for this device"]]);
 });
 
 

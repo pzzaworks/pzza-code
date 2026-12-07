@@ -8,16 +8,21 @@ import { hasUnsavedEditors } from "../editorChanges";
 import { syncEffects } from "../appControlConfirmations";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Folder, FolderSync, Loader2, RefreshCw } from "lucide-react";
+import { ChevronRight, Copy, Folder, FolderPlus, FolderSync, ListChecks, Loader2, RefreshCw, X } from "lucide-react";
 import { useStore } from "../state/store";
 import { THIS_MAC, type Device } from "../devices";
 import { PathField } from "../ui/PathField";
+import { Select } from "../ui/Select";
+import { clonePolicy, clonesOnto, copyChosen, withClonePolicy, withCopyTo } from "../projectSettings";
 import {
   listDir,
   scanProjects,
   syncProjects,
   cancelProjectSync,
+  createProjectsRoot,
+  type DeviceClonePolicy,
   type SyncOptions,
+  type SyncScope,
   type ProjectDeviceRef,
   type ProjectRepo,
   type ProjectScan,
@@ -110,16 +115,29 @@ function projectTree(rows: Row[]): ProjectFolder {
   return root;
 }
 
-function ProjectTree({ folder, renderRow, expanded, onExpand }: { folder: ProjectFolder; renderRow: (row: Row) => ReactNode; expanded: Set<string>; onExpand: (path: string, open: boolean) => void }) {
+function folderRows(folder: ProjectFolder): Row[] {
+  return [...folder.rows, ...[...folder.folders.values()].flatMap(folderRows)];
+}
+
+function ProjectTree({ folder, renderRow, renderFolderCheck, expanded, onExpand }: { folder: ProjectFolder; renderRow: (row: Row) => ReactNode; renderFolderCheck?: (folder: ProjectFolder) => ReactNode; expanded: Set<string>; onExpand: (path: string, open: boolean) => void }) {
   return <>
     {[...folder.folders.values()].sort((a, b) => a.name.localeCompare(b.name)).map((child) => (
       <details className="pj-folder" key={child.path} open={expanded.has(child.path)} onToggle={event => { if (event.target === event.currentTarget) onExpand(child.path, event.currentTarget.open); }}>
-        <summary><ChevronRight size={13} className="pj-chev" /><Folder size={14} /><span>{child.name}</span><small>{child.count}</small></summary>
-        <div className="pj-folder-content"><ProjectTree folder={child} renderRow={renderRow} expanded={expanded} onExpand={onExpand} /></div>
+        <summary>{renderFolderCheck?.(child)}<ChevronRight size={13} className="pj-chev" /><Folder size={14} /><span>{child.name}</span><small>{child.count}</small></summary>
+        <div className="pj-folder-content"><ProjectTree folder={child} renderRow={renderRow} renderFolderCheck={renderFolderCheck} expanded={expanded} onExpand={onExpand} /></div>
       </details>
     ))}
     {folder.rows.map(renderRow)}
   </>;
+}
+
+// A selection checkbox that shows "some" for a partly selected folder. Its
+// click is its own: it never toggles the card or folder it sits in.
+function SelectCheck({ chosen, total, label, title, onChange }: { chosen: number; total: number; label: string; title?: string; onChange: () => void }) {
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (box.current) box.current.indeterminate = chosen > 0 && chosen < total; }, [chosen, total]);
+  return <input ref={box} type="checkbox" className="pj-check" checked={total > 0 && chosen === total} disabled={total === 0}
+    aria-label={label} title={title} onClick={event => event.stopPropagation()} onChange={onChange} />;
 }
 
 function groupProjects(scan: ProjectScan): Map<string, Map<string, ProjectRepo[]>> {
@@ -155,9 +173,11 @@ function migrateRepoOptions(options: SyncOptions, scan: ProjectScan): SyncOption
     }
     const present = overrides.filter((value) => value !== undefined);
     if (present.length) {
+      const copyTo = [...new Set(present.flatMap((value) => value.copyTo ?? []))];
       repos[projectId] = {
         enabled: present.every((value) => value.enabled !== false),
         env: present.every((value) => value.env !== false),
+        ...(copyTo.length ? { copyTo } : {}),
       };
     }
   }
@@ -228,8 +248,7 @@ function buildRows(scan: ProjectScan, options: SyncOptions, excludedDevices: str
     if (excludedDevices.includes(device.id)) continue;
     const targets = new Map<string, Row[]>();
     for (const row of rows) {
-      if (!options.cloneMissing || !row.canClone || row.byDevice.has(device.id) ||
-        options.repos[row.projectId]?.enabled === false) continue;
+      if (!row.canClone || row.byDevice.has(device.id) || !clonesOnto(options, row.projectId, device.id)) continue;
       const conflict = device.repos.find((repo) => repo.rel === row.rel && repo.projectId !== row.projectId);
       if (conflict) {
         row.cloneBlocks.set(device.id, `clone blocked: ${row.rel} belongs to another project`);
@@ -320,6 +339,7 @@ function DeviceLine({
   canClone,
   cloneBlock,
   onSkipClone,
+  copy,
 }: {
   device: ProjectDeviceRef;
   repo: ProjectRepo | undefined;
@@ -332,6 +352,9 @@ function DeviceLine({
   canClone: boolean;
   cloneBlock: string | undefined;
   onSkipClone?: () => void;
+  // Where this device takes missing projects from: automatically (every
+  // project, cloning on) or by an explicit per-project choice.
+  copy: { automatic: boolean; chosen: boolean; policy: DeviceClonePolicy; onToggle: () => void };
 }) {
   const outcome =
     result || envResults.length ? (
@@ -385,9 +408,25 @@ function DeviceLine({
       </span>
     );
   } else if (!repo) {
+    const hint = !canClone ? "no unambiguous source to clone"
+      : copy.automatic || copy.chosen ? "sync will clone it"
+        : copy.policy === "chosen" ? "not chosen for this device" : "cloning is off";
     body = (
-      <span className="pj-missing">
-        missing<span className="pj-missing-hint">{canClone ? "sync will clone it" : "no unambiguous source to clone"}</span>
+      <span className="pj-bad-wrap">
+        <span className="pj-missing">
+          missing<span className="pj-missing-hint">{hint}</span>
+        </span>
+        {/* The choice only matters where cloning is not automatic. */}
+        {canClone && !copy.automatic ? (
+          <button
+            type="button"
+            className="btn btn-sm pj-copy-choice"
+            title={copy.chosen ? `Stop copying this project to ${device.name}` : `Clone this project onto ${device.name} on the next sync`}
+            onClick={copy.onToggle}
+          >
+            {copy.chosen ? "Don't copy" : `Copy to ${device.name}`}
+          </button>
+        ) : null}
       </span>
     );
   } else {
@@ -480,6 +519,9 @@ function ProjectCard({
   envOn,
   envsGlobal,
   onSetRepo,
+  options,
+  onSetCopy,
+  selection,
 }: {
   row: Row;
   devices: ProjectDeviceRef[];
@@ -492,17 +534,26 @@ function ProjectCard({
   envOn: boolean;
   envsGlobal: boolean;
   onSetRepo: (patch: { enabled?: boolean; env?: boolean }) => void;
+  options: SyncOptions;
+  onSetCopy: (deviceId: string, chosen: boolean) => void;
+  // Present in selection mode; `block` says why this project cannot be copied.
+  selection?: { selected: boolean; block: string | null; onToggle: () => void };
 }) {
   const errorOf = (id: string) => scan?.devices.find((d) => d.id === id)?.error ?? null;
   const slash = row.rel.lastIndexOf("/");
+  const name = row.rel.slice(slash + 1);
   return (
     <div className={`pj-card ${enabled ? "" : "pj-card-off"}`}>
       <div className="pj-card-head" role="button" tabIndex={0} aria-expanded={open} onClick={onToggle} onKeyDown={(event) => {
         if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onToggle(); }
       }}>
+        {selection ? (
+          <SelectCheck chosen={selection.selected && !selection.block ? 1 : 0} total={selection.block ? 0 : 1}
+            label={`Select ${name}`} title={selection.block ?? undefined} onChange={selection.onToggle} />
+        ) : null}
         <ChevronRight size={13} className={`muted-icon pj-chev ${open ? "flip" : ""}`} />
         <span className="pj-rel" title={row.rel}>
-          {row.rel.slice(slash + 1)}
+          {name}
         </span>
         <EnvChips envs={row.envs} devices={devices.filter((d) => row.byDevice.has(d.id))} />
         <span className="pj-card-switches">
@@ -533,6 +584,12 @@ function ProjectCard({
             canClone={row.canClone}
             cloneBlock={row.cloneBlocks.get(d.id)}
             onSkipClone={row.cloneBlocks.get(d.id) ? () => onSetRepo({ enabled: false }) : undefined}
+            copy={{
+              automatic: options.cloneMissing && clonePolicy(options, d.id) === "all",
+              chosen: copyChosen(options, row.projectId, d.id),
+              policy: clonePolicy(options, d.id),
+              onToggle: () => onSetCopy(d.id, !copyChosen(options, row.projectId, d.id)),
+            }}
           />
         ))}
       </div>
@@ -587,10 +644,21 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
   const opts = useProjectSyncPreferences(state => state.options);
   const devicesOff = useProjectSyncPreferences(state => state.devicesOff);
   const [excludeText, setExcludeText] = useState(() => opts.envExclude.join(", "));
+  // Selection mode: projects picked for "Copy now", and the device they go to.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [copyTarget, setCopyTarget] = useState("");
+  // What the running sync is limited to, for its status line.
+  const [copying, setCopying] = useState<{ count: number; device: string } | null>(null);
+  const [creatingRoot, setCreatingRoot] = useState<string | null>(null);
 
   useEffect(() => { onSyncingChange?.(syncing); }, [syncing, onSyncingChange]);
 
   const patchOpts = (patch: Partial<SyncOptions>) => updateProjectSyncPreferences({ options: { ...opts, ...patch } });
+  const setCopy = (projectIds: string[], deviceId: string, chosen: boolean) =>
+    updateProjectSyncPreferences({ options: withCopyTo(useProjectSyncPreferences.getState().options, projectIds, deviceId, chosen) });
+  const setPolicy = (deviceId: string, policy: DeviceClonePolicy) =>
+    updateProjectSyncPreferences({ options: withClonePolicy(useProjectSyncPreferences.getState().options, deviceId, policy) });
   const setRepo = (projectId: string, patch: { enabled?: boolean; env?: boolean }) =>
     patchOpts({ repos: { ...opts.repos, [projectId]: { ...(opts.repos[projectId] ?? { enabled: true, env: true }), ...patch } } });
   const toggleDevice = (id: string) => updateProjectSyncPreferences({ devicesOff: devicesOff.includes(id) ? devicesOff.filter(value => value !== id) : [...devicesOff, id] });
@@ -654,7 +722,9 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
     updateProjectSyncPreferences({ root: next });
   };
 
-  const runSync = async () => {
+  // A scope limits the run to some projects on some devices (Copy now); every
+  // enabled device is still sent so the agent can find origins and env files.
+  const runSync = async (scope?: SyncScope) => {
     if (syncInFlight.current || scanning || !scan || syncRefs.length === 0) return false;
     syncInFlight.current = true;
     setSyncing(true);
@@ -663,10 +733,11 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
     try {
       if (hasUnsavedEditors()) throw new Error("Save your open editor changes before syncing.");
       setConfirmSync(false);
-      const migrated = scan ? migrateRepoOptions(opts, scan) : opts;
+      // Read the saved options now: Copy now saves its choices right before this.
+      const migrated = migrateRepoOptions(useProjectSyncPreferences.getState().options, scan);
       const operationId = crypto.randomUUID();
       syncOperation.current = operationId;
-      const result = await syncProjects(root, syncRefs, migrated, operationId);
+      const result = await syncProjects(root, syncRefs, migrated, operationId, scope);
       setSync(result);
       const summary = summarizeProjectSync(result);
       // The open Sync page shows a clean result inline; it is announced only
@@ -686,6 +757,20 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
       setCancelling(false);
       syncInFlight.current = false;
       setSyncing(false);
+    }
+  };
+
+  const createRoot = async (device: ProjectDeviceRef) => {
+    if (scanning || syncing || creatingRoot) return;
+    setCreatingRoot(device.id);
+    setError(null);
+    try {
+      await createProjectsRoot(root, { id: device.id, name: device.name, host: device.host });
+      await runScan();
+    } catch (e) {
+      setError(explainError(String((e as Error)?.message || e)));
+    } finally {
+      setCreatingRoot(null);
     }
   };
 
@@ -753,7 +838,35 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
       return n;
     });
 
-  const deviceStrip = scan?.devices ?? refs.map((r) => ({ ...r, error: null, root: null, repos: [] }));
+  const deviceStrip = scan?.devices ?? refs.map((r) => ({ ...r, error: null, rootMissing: false, root: null, repos: [] }));
+  const rootName = root === "~" ? "home" : root.split("/").filter(Boolean).at(-1) ?? root;
+
+  // Copy now targets: enabled devices the last scan reached, a remote one first.
+  const copyTargets = syncRefs.filter((ref) => scan?.devices.some((d) => d.id === ref.id && !d.error));
+  const target = copyTargets.find((ref) => ref.id === copyTarget) ?? copyTargets.find((ref) => ref.host) ?? copyTargets[0];
+  // Why a project cannot be selected for copying, or null when it can.
+  const copyBlock = (row: Row): string | null =>
+    row.origins.length === 0 ? "no origin remote (cannot be cloned elsewhere)"
+      : !row.canClone ? "no unambiguous source to clone"
+        : opts.repos[row.projectId]?.enabled === false ? "sync is off for this project" : null;
+  const selectableRows = rows.filter((row) => !copyBlock(row));
+  const selectedRows = selectableRows.filter((row) => selected.has(row.projectId));
+  const toCopy = target ? selectedRows.filter((row) => !row.byDevice.has(target.id) && !row.duplicates.has(target.id)) : [];
+  const toggleSelected = (projectIds: string[], on: boolean) => setSelected((current) => {
+    const next = new Set(current);
+    for (const id of projectIds) if (on) next.add(id); else next.delete(id);
+    return next;
+  });
+  const copyNow = async () => {
+    if (!target || toCopy.length === 0) return;
+    // Every selected project is chosen for the device, so it comes back if
+    // removed there; only the ones missing now are cloned.
+    setCopy(selectedRows.map((row) => row.projectId), target.id, true);
+    setCopying({ count: toCopy.length, device: target.name });
+    const done = await runSync({ projectIds: toCopy.map((row) => row.projectId), deviceIds: [target.id] });
+    setCopying(null);
+    if (done) setSelected(new Set());
+  };
 
   return (
     <div className="settings-page pj">
@@ -768,6 +881,10 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
           </fieldset>
         </label>
         <div className="settings-actions">
+          <AsyncButton className={`btn btn-sm ${selecting ? "btn-on" : ""}`} onClick={() => { if (selecting) setSelected(new Set()); setSelecting(!selecting); }} loading={false} icon={ListChecks} iconSize={13}
+            disabled={!scan && !selecting} aria-pressed={selecting} title="Choose projects to copy to a device">
+            {selecting ? "Done" : "Select"}
+          </AsyncButton>
           <AsyncButton className="btn btn-sm" onClick={() => void runScan()} loading={scanning} icon={RefreshCw} iconSize={13} disabled={busy} title="Rescan every device">
             Rescan
           </AsyncButton>
@@ -778,24 +895,35 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
       </section>
 
       <div className="pj-devices">
-        {deviceStrip.map((d) => (
-          <div
-            key={d.id}
-            className={`pj-device ${d.error ? "pj-device-err" : ""}`}
-            title={d.error ?? `${d.host || "local"}${d.root ? ` · ${d.root}` : ""}`}
-          >
-            <span className={`dot ${d.error ? "dot-down" : "dot-up"}`} />
-            <span className="pj-device-name"><DeviceIcon host={d.host} />{d.name}</span>
-            <span className="pj-device-n">
-              {scanning
-                ? scanProgress?.finished.find((device) => device.id === d.id)?.error
-                  ? "scan failed"
-                  : scanProgress?.finished.some((device) => device.id === d.id) ? "checked" : "scanning…"
-                : d.error ? d.error : scan ? `${d.repos.length} repos` : "not scanned"}
-              {devicesOff.includes(d.id) ? " · sync off" : ""}
-            </span>
-          </div>
-        ))}
+        {deviceStrip.map((d) => {
+          // A fresh device without the projects folder is not a failure: Sync
+          // creates the folder there before it copies the first project.
+          const noRoot = !scanning && !d.error && Boolean(d.rootMissing);
+          return (
+            <div
+              key={d.id}
+              className={`pj-device ${d.error ? "pj-device-err" : noRoot ? "pj-device-noroot" : ""}`}
+              title={d.error ?? (noRoot ? `${root} does not exist on ${d.name} yet. Sync creates it before copying projects there.` : `${d.host || "local"}${d.root ? ` · ${d.root}` : ""}`)}
+            >
+              <span className={`dot ${d.error ? "dot-down" : noRoot ? "dot-warn" : "dot-up"}`} />
+              <span className="pj-device-name"><DeviceIcon host={d.host} />{d.name}</span>
+              <span className="pj-device-n">
+                {scanning
+                  ? scanProgress?.finished.find((device) => device.id === d.id)?.error
+                    ? "scan failed"
+                    : scanProgress?.finished.some((device) => device.id === d.id) ? "checked" : "scanning…"
+                  : d.error ? d.error : noRoot ? `no ${rootName} folder yet` : scan ? `${d.repos.length} repos` : "not scanned"}
+                {devicesOff.includes(d.id) ? " · sync off" : ""}
+              </span>
+              {noRoot ? (
+                <AsyncButton className="pj-device-action" loading={creatingRoot === d.id} icon={FolderPlus} iconSize={12}
+                  disabled={busy || creatingRoot !== null} onClick={() => void createRoot(d)} title={`Create ${root} on ${d.name}`}>
+                  Create folder
+                </AsyncButton>
+              ) : null}
+            </div>
+          );
+        })}
         <div className="ports-status-spacer" />
         <div className="pj-filter">
           <button className={`pj-filter-btn ${filter === "all" ? "on" : ""}`} onClick={() => setFilter("all")}>
@@ -811,7 +939,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
       </div>
 
       {error ? <div className="pj-error">{error}</div> : null}
-      {syncing ? <div className="pj-scan-status" role="status"><span>{cancelling ? "Stopping after active repositories finish safely…" : "Syncing projects…"}</span><button className="btn btn-sm" disabled={cancelling} onClick={() => void cancelSync()}>Cancel sync</button></div> : null}
+      {syncing ? <div className="pj-scan-status" role="status"><span>{cancelling ? "Stopping after active repositories finish safely…" : copying ? `Copying ${copying.count} ${copying.count === 1 ? "project" : "projects"} to ${copying.device}…` : "Syncing projects…"}</span><button className="btn btn-sm" disabled={cancelling} onClick={() => void cancelSync()}>Cancel sync</button></div> : null}
       {sync && sync.devices.length > 0 ? (
         <div className="pj-summary">
           {sync.devices.map((d) => {
@@ -852,7 +980,13 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
             {rows.length === 0 ? `No git repos under ${root} on any device.` : "Everything is in sync."}
           </p>
         ) : (
-          <ProjectTree folder={tree} expanded={expandedFolders} onExpand={expandFolder} renderRow={(row) => (
+          <ProjectTree folder={tree} expanded={expandedFolders} onExpand={expandFolder} renderFolderCheck={selecting ? (folder) => {
+            const selectable = folderRows(folder).filter((row) => !copyBlock(row));
+            const chosen = selectable.filter((row) => selected.has(row.projectId)).length;
+            return <SelectCheck chosen={chosen} total={selectable.length} label={`Select every project in ${folder.name}`}
+              title={selectable.length ? undefined : "Nothing here can be copied"}
+              onChange={() => toggleSelected(selectable.map((row) => row.projectId), chosen < selectable.length)} />;
+          } : undefined} renderRow={(row) => (
             <ProjectCard
               key={row.projectId}
               row={row}
@@ -866,10 +1000,40 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
               envOn={opts.repos[row.projectId]?.env !== false}
               envsGlobal={opts.syncEnvs}
               onSetRepo={(patch) => setRepo(row.projectId, patch)}
+              options={opts}
+              onSetCopy={(deviceId, chosen) => setCopy([row.projectId], deviceId, chosen)}
+              selection={selecting ? {
+                selected: selected.has(row.projectId),
+                block: copyBlock(row),
+                onToggle: () => toggleSelected([row.projectId], !selected.has(row.projectId)),
+              } : undefined}
             />
           )} />
         )}
       </div>
+      {selecting ? (
+        <div className="pj-selectbar" role="toolbar" aria-label="Copy selected projects">
+          {/* One click selects every project that can be copied, the next clears them. */}
+          <label className="pj-selectbar-all" title={selectedRows.length < selectableRows.length ? "Select every project that can be copied" : "Clear the selection"}>
+            <SelectCheck chosen={selectedRows.length} total={selectableRows.length} label="Select every project"
+              onChange={() => toggleSelected(selectableRows.map((row) => row.projectId), selectedRows.length < selectableRows.length)} />
+            <span className="pj-selectbar-count">{selectedRows.length === selectableRows.length && selectableRows.length > 0 ? `All ${selectableRows.length}` : `${selectedRows.length} of ${selectableRows.length}`} selected</span>
+          </label>
+          <Select className="pj-selectbar-device" value={target?.id ?? ""} onChange={setCopyTarget} disabled={busy || copyTargets.length === 0}
+            placeholder="No device" ariaLabel="Copy to device"
+            options={copyTargets.map((ref) => ({ value: ref.id, label: ref.name, sub: ref.host || "This device", icon: <DeviceIcon host={ref.host} /> }))} />
+          {target && selectedRows.length > toCopy.length ? (
+            <span className="pj-selectbar-note">{selectedRows.length - toCopy.length} already there</span>
+          ) : null}
+          <span className="ports-status-spacer" />
+          <button type="button" className="btn btn-sm pj-selectbar-clear" disabled={selected.size === 0 || busy} onClick={() => setSelected(new Set())} aria-label="Clear the selection" title="Clear the selection"><X size={13} aria-hidden="true" /></button>
+          <AsyncButton className="btn btn-sm btn-accent" loading={syncing && copying !== null} icon={Copy} iconSize={13}
+            disabled={busy || !target || toCopy.length === 0} onClick={() => void copyNow()}
+            title={target ? `Clone the selected projects onto ${target.name}, then copy their env files` : "No device to copy to"}>
+            {toCopy.length > 0 ? `Copy ${toCopy.length} now` : "Copy now"}
+          </AsyncButton>
+        </div>
+      ) : null}
       <p className="set-note pj-note">
         Sync clones missing repos onto remote development when available, otherwise remote main. It first preserves local
         edits in a durable stash and unmerged local commits in recovery refs, then aligns a clean checkout to that baseline
@@ -883,9 +1047,16 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
               const included = !devicesOff.includes(device.id);
               return <div className="settings-row" key={device.id}>
                 <div className="settings-row-copy"><span><DeviceIcon host={device.host} /> {device.name}</span><small>{device.host || "This device"}</small></div>
+                {device.host ? (
+                  <Select className="pj-policy" value={clonePolicy(opts, device.id)} disabled={!included} align="end"
+                    ariaLabel={`Projects copied to ${device.name}`} title="Which missing projects Sync copies to this device"
+                    onChange={(value) => { if (value === "all" || value === "chosen") setPolicy(device.id, value); }}
+                    options={[{ value: "all", label: "Copy every project" }, { value: "chosen", label: "Only projects I choose" }]} />
+                ) : null}
                 <Switch on={included} onToggle={() => toggleDevice(device.id)} title={`Include ${device.name} in sync`} />
               </div>;
             })}
+            <p className="set-note">A remote device gets every missing project, or only the ones you choose with Copy to on the Repositories page.</p>
           </section>
           <section className="settings-section">
             <h3>Update behavior</h3>

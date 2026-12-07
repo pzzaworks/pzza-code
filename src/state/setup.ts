@@ -19,8 +19,13 @@ interface SetupState {
 
 export const useSetup = create<SetupState>(() => ({ status: null, checked: false, busy: null, errors: {}, attempted: [] }));
 
-const LABELS: Record<SetupItem, string> = { homebrew: "Homebrew", node: "Node.js", tmux: "tmux" };
-const FORMULAS: Record<SetupItem, string> = { homebrew: "", node: "node", tmux: "tmux" };
+const LABELS: Record<SetupItem, string> = { homebrew: "Homebrew", node: "Node.js", tmux: "tmux", freerdp: "FreeRDP" };
+const FORMULAS: Record<SetupItem, string> = { homebrew: "", node: "node", tmux: "tmux", freerdp: "freerdp" };
+const INSTALLED: Record<Exclude<SetupItem, "homebrew">, string> = {
+  node: "Node.js is ready and the PzzaCode agent on this Mac has started.",
+  tmux: "tmux is ready. Terminals keep running when you close PzzaCode.",
+  freerdp: "The desktop viewer is ready. Remote desktop opens in its own window.",
+};
 const AUTO_ITEMS = ["node", "tmux"] as const;
 
 // Only the newest status read applies, so a slow read that started before an
@@ -59,7 +64,7 @@ export async function installRequirement(item: SetupItem): Promise<void> {
     if (item !== "homebrew") notify({
       event: "setup-installed", category: "app", source: "Setup", dedupeKey: `setup-installed:${item}`,
       title: `${LABELS[item]} installed`,
-      body: item === "node" ? "Node.js is ready and the PzzaCode agent on this Mac has started." : "tmux is ready. Terminals keep running when you close PzzaCode.",
+      body: INSTALLED[item],
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

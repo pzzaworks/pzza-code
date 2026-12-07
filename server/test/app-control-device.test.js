@@ -21,6 +21,12 @@ test('saved device preferences validate nested sync choices, paths, permissions 
   assert.throws(() => validateAppCommand('configure_sync', { options: { execute: 'command' } }), /Unknown/);
   assert.throws(() => validateAppCommand('configure_sync', { options: { repos: [{ id: 'project', enabled: 'yes', env: true }] } }), /Invalid/);
   assert.throws(() => validateAppCommand('configure_sync', { devicesOff: Array(65).fill('device') }), /Invalid/);
+  const choices = { options: { repos: [{ id: 'project', enabled: true, env: true, copyTo: ['devbox'] }], deviceClone: [{ deviceId: 'devbox', mode: 'chosen' }] } };
+  assert.deepEqual(validateAppCommand('configure_sync', choices), choices);
+  assert.throws(() => validateAppCommand('configure_sync', { options: { deviceClone: [{ deviceId: 'devbox', mode: 'some' }] } }), /Invalid/);
+  assert.throws(() => validateAppCommand('configure_sync', { options: { deviceClone: [{ deviceId: 'devbox' }] } }), /mode is required/);
+  assert.throws(() => validateAppCommand('configure_sync', { options: { repos: [{ id: 'project', enabled: true, env: true, copyTo: ['devbox', 'devbox'] }] } }), /unique/);
+  assert.throws(() => validateAppCommand('configure_sync', { options: { repos: [{ id: 'project', enabled: true, env: true, copyTo: [''] }] } }), /Invalid/);
   assert.throws(() => validateAppCommand('configure_remote_desktop', { serverId: 'device', password: 'disallowed' }), /Unknown/);
   assert.throws(() => validateAppCommand('configure_quick_chat', { agent: 'unknown' }), /Invalid/);
   assert.throws(() => validateAppCommand('install_update', {}), /version/);

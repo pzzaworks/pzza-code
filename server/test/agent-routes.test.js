@@ -55,7 +55,7 @@ async function startAgent(t) {
 
 test("a JSON null, array or primitive body is refused on every route and never ends the agent", { timeout: 30_000 }, async (t) => {
   const { agent, port, post } = await startAgent(t);
-  const routes = ["/projects/sync/cancel", "/projects/sync", "/projects/scan", "/forward/toggle", "/mcp/install",
+  const routes = ["/projects/sync/cancel", "/projects/sync", "/projects/scan", "/projects/root", "/forward/toggle", "/mcp/install",
     "/file/write", "/agent/install", "/create", "/kill", "/sessions/duplicate", "/sessions/rename", "/ports/kill", "/mcp/repair", "/usage/fix"];
   for (const route of routes) {
     for (const body of ["null", "[]", "7", '"text"']) {

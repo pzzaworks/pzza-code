@@ -18,6 +18,10 @@ export function updateProjectSyncPreferences(patch: Partial<Preferences>): void 
   localStorage.setItem("pzza.sync.devicesOff", JSON.stringify(next.devicesOff));
   useProjectSyncPreferences.setState(next);
 }
+// The detail the agent reports for a project not chosen for an "only projects I
+// choose" device (server/lib/projects.js planSync).
+const NOT_CHOSEN = "not chosen for this device";
+
 export function summarizeProjectSync(result: ProjectSync) {
   const counts = { updated: 0, current: 0, skipped: 0, dirty: 0, stashed: 0, errors: 0 };
   for (const device of result.devices) {
@@ -26,6 +30,8 @@ export function summarizeProjectSync(result: ProjectSync) {
     for (const item of device.results) {
       if (item.status === "failed") counts.errors++;
       else if (item.status === "cloned" || item.status === "updated") counts.updated++;
+      // A project the device was never meant to have is not skipped work.
+      else if (item.status === "skipped" && item.detail === NOT_CHOSEN) continue;
       else counts[item.status]++;
     }
   }

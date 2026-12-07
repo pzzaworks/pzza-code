@@ -18,9 +18,15 @@ export interface Launched {
 
 const errorCodes = new Set([
   "RDP_INVALID_OPTIONS", "RDP_CREDENTIALS", "RDP_SETUP_FAILED", "RDP_DESKTOP_LOCKED",
-  "RDP_SSH_FAILED", "RDP_VIEWER_MISSING", "RDP_AUTH_FAILED", "RDP_CONNECT_FAILED", "RDP_TASK_FAILED",
+  "RDP_SSH_FAILED", "RDP_VIEWER_MISSING", "RDP_AUTH_FAILED", "RDP_CONNECT_FAILED", "RDP_TASK_FAILED", "RDP_DEVICE_SETUP_FAILED",
+  "RDP_DEVICE_UNSUPPORTED", "RDP_CHECK_FAILED",
 ]);
 const fallbackError = "Check the server in Settings → Connections → Remote desktop and its SSH connection, then try again.";
+
+// The native failure code, when the error is one.
+export function rdpErrorCode(error: unknown): string | null {
+  return error && typeof error === "object" && "code" in error && typeof error.code === "string" && errorCodes.has(error.code) ? error.code : null;
+}
 
 export function rdpErrorMessage(error: unknown): string {
   if (!error || typeof error !== "object" || !("code" in error) || typeof error.code !== "string" || !errorCodes.has(error.code) ||
@@ -43,4 +49,23 @@ export function rdpIsOpen(keychainService: string): Promise<boolean> {
 // when none is open.
 export function rdpFocus(keychainService: string): Promise<boolean> {
   return invoke<boolean>("rdp_focus", { keychainService });
+}
+
+// What the device offers for remote desktop. "setup" means PzzaCode can set
+// Remote Login up there; "unsupported" means it cannot (the reason says why).
+export interface DeviceDesktop {
+  state: "ready" | "setup" | "unsupported";
+  reason: "ready" | "notLinux" | "noGdm" | "noPackageManager" | "notInstalled" | "notReadable" | "notConfigured";
+  port: number | null;
+  passwordlessSudo: boolean;
+}
+
+export function rdpDeviceStatus(opts: RdpOptions): Promise<DeviceDesktop> {
+  return invoke<DeviceDesktop>("rdp_device_status", { opts });
+}
+
+// Sets up Remote Login on the device: over SSH when sudo needs no password,
+// otherwise (or when asked) in Terminal, where sudo asks for it.
+export function rdpDeviceSetup(opts: RdpOptions, terminal = false): Promise<{ outcome: "done" | "terminal" }> {
+  return invoke<{ outcome: "done" | "terminal" }>("rdp_device_setup", { opts, terminal });
 }

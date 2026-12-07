@@ -52,17 +52,19 @@ export interface SetupStatus {
   homebrew: string | null;
   node: string | null;
   tmux: string | null;
+  /** The remote desktop viewer (sdl-freerdp). */
+  freerdp: string | null;
   agentRunning: boolean;
   agents: { id: SessionAgentId; path: string | null }[];
 }
-export type SetupItem = "homebrew" | "node" | "tmux";
+export type SetupItem = "homebrew" | "node" | "tmux" | "freerdp";
 
 /** What onboarding needs on this Mac, resolved against the login PATH. */
 export function setupStatus(): Promise<SetupStatus> {
   return invoke("setup_status");
 }
 
-/** Installs one requirement: Node.js and tmux through Homebrew, Homebrew itself in Terminal. */
+/** Installs one requirement: Node.js, tmux and FreeRDP through Homebrew, Homebrew itself in Terminal. */
 export function setupInstall(item: SetupItem): Promise<void> {
   return invoke("setup_install", { item });
 }

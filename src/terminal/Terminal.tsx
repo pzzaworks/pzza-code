@@ -33,6 +33,7 @@ import { noticeDeviceFor } from "../devices";
 import { createTerminalSignals } from "./notificationSignals";
 import { agentSignalled } from "./agentFinished";
 import { createPermissionWatcher, hasPendingPermission } from "../state/permissionPrompts";
+import { createFolderTrustResponder } from "../state/folderTrust";
 import { detectPermissionPrompt, type Screen } from "./permissionPrompts";
 import { paneForeground } from "./permissionForeground";
 import { createPaneModeGate } from "./paneModeGate";
@@ -1335,6 +1336,24 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       });
       const permissionScanListener = permissionWatcher ? term.onWriteParsed(() => permissionWatcher.schedule()) : null;
       permissionWatcher?.schedule();
+      // Quick Chat leaves approval prompts to the user, but its folder trust
+      // prompt (Claude asks it in the home folder every launch) follows
+      // Auto-trust folders like every other terminal. Output only arms a short
+      // timer, so a busy chat reads its screen a few times a second at most.
+      const chatTrust = managedChat ? createFolderTrustResponder({
+        screen: visibleScreen,
+        freshScreen,
+        send: value => enqueuePaste(() => sendRaw(value)),
+        foreground: fresh => paneForeground(host, name, win, fresh),
+      }, { enabled: () => useStore.getState().autoTrustFolders }) : null;
+      let chatTrustTimer: ReturnType<typeof setTimeout> | undefined;
+      const chatTrustListener = chatTrust ? term.onWriteParsed(() => {
+        chatTrustTimer ??= setTimeout(() => { chatTrustTimer = undefined; chatTrust.check(); }, 150);
+      }) : null;
+      const unsubscribeChatTrust = chatTrust ? useStore.subscribe((state, previous) => {
+        if (state.autoTrustFolders && !previous.autoTrustFolders) chatTrust.check();
+      }) : null;
+      chatTrust?.check();
 
       // A dragged tile's ghost shows this terminal as it looks now. The WebGL
       // renderer keeps its pixels only for the frame it draws (no preserved
@@ -1466,6 +1485,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         unregisterBroadcast();
         permissionScanListener?.dispose();
         permissionWatcher?.dispose();
+        chatTrustListener?.dispose();
+        clearTimeout(chatTrustTimer);
+        unsubscribeChatTrust?.();
+        chatTrust?.dispose();
         unregisterDictation?.();
         manualKey.dispose();
         container.removeEventListener("beforeinput", cancelDictationInput, true);

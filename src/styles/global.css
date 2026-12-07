@@ -5670,6 +5670,67 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .pj-scan-status > svg { flex: 0 0 auto; }
 .pj-scan-time { margin-left: auto; font-variant-numeric: tabular-nums; }
 
+/* A reachable device that has no projects folder yet: calm, with its fix inline. */
+.dot-warn { background: var(--warning); }
+.pj-device-noroot { max-width: 380px; }
+.pj-device-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--accent-foreground, var(--accent));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pj-device-action:hover:not(:disabled) { background: var(--surface-alt); }
+.pj-device-action:disabled { opacity: 0.55; cursor: default; }
+
+/* Selection for Copy now: row and folder checkboxes, then a sticky action bar. */
+.pj-check { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pj-check:disabled { cursor: default; opacity: 0.45; }
+.pj-copy-choice { height: 22px; padding: 0 9px; font-size: var(--fs-sm); }
+.pj-selectbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--r-lg);
+  background: var(--opaque-surface, var(--surface));
+  box-shadow: var(--surface-shadow);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+/* Glass in semi-transparent mode: the rows scrolling under it blur. This
+   works because the Settings dialog keeps its own glass on a layer behind
+   its content (see .modal.settings-hub::before) instead of being the bar's
+   backdrop root. The device menu opens in a portal, so the filter can sit on
+   the bar itself. */
+:root[data-transparency="on"] .pj-selectbar {
+  background: var(--glass-bg);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+/* One row that always fits: the device picker and the note give way first. */
+.pj-selectbar > * { flex: 0 0 auto; min-width: 0; }
+.pj-selectbar > .ports-status-spacer { flex: 1 1 0; }
+.pj-selectbar > .pj-selectbar-all { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; overflow: hidden; cursor: pointer; user-select: none; }
+.pj-selectbar-count { overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pj-selectbar-note { color: var(--muted); }
+.pj-selectbar > .pj-selectbar-note { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.pj-selectbar-clear { width: 28px; padding: 0; justify-content: center; }
+
 .ft-drop-target { background: color-mix(in srgb, var(--accent) 20%, var(--bg)); outline: 1px solid var(--accent); outline-offset: -1px; }
 .ft-root { position: relative; border-bottom: 1px solid var(--divider); font-weight: 600; }
 /* The root row opens the folder picker; its hint shows on hover or focus. */
@@ -5892,6 +5953,40 @@ html[data-transparency="on"] .tile-code { background: transparent; }
   border-color: var(--glass-border);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
+}
+/* The Settings dialog hosts glass of its own (the Sync selection bar), so its
+   glass sits on a layer behind its content like the compact toolbar's: a
+   backdrop-filter on the dialog would make it the backdrop root of that bar,
+   and WebKit would show the rows and terminals under the bar sharp. The
+   dialog is a stacking context (isolation) to keep the layer under its
+   content. Its pop-in would make it a backdrop root while it runs, so the
+   layer and the content animate on their own and the dialog never does. */
+:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *)) {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: none;
+}
+:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: calc(var(--r-xl) - 1px);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  pointer-events: none;
+}
+:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *))::before,
+:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *)) > * { animation: modal-pop-part 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes modal-pop-part {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 :root[data-transparency="on"] .pzza-tooltip {
   background: var(--glass-bg-strong);

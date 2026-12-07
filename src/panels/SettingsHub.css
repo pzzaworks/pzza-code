@@ -107,8 +107,10 @@
 .settings-hub-content .pj-card-head { padding: 12px 0; }
 .settings-hub-content .pj-lines { padding: 0 0 12px; }
 .settings-hub-content .pj-list { gap: 0; max-height: none; overflow: visible; padding: 0; }
-.settings-hub-content .pj-folder-content { margin: 0; padding: 0; border: 0; gap: 0; }
+.settings-hub-content .pj-folder-content { gap: 0; }
 .settings-hub-content .pj-note { margin-top: 16px; }
+.settings-hub-content .cselect.pj-policy { flex: 0 1 210px; width: 210px; }
+.settings-hub-content .cselect.pj-selectbar-device { flex: 1 1 180px; width: auto; min-width: 96px; max-width: 240px; min-height: 28px; height: 28px; padding-block: 0; }
 .settings-hub-content .settings-field .input { width: 100%; }
 .settings-hub-content .mcp-settings > .settings-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--divider); }
 .settings-hub-content .mcp-settings .settings-form > p { grid-column: 1 / -1; }

@@ -57,7 +57,7 @@ import { desktopMessage } from "./lib/paths.js";
 import { codeSearchRouter } from "./lib/code-search.js";
 import { startPtyBridge, sweepOrphanViews } from "./lib/pty.js";
 import { PaneModeRequestError, paneLines, paneLinesRequest, paneMode, paneModeRequest } from "./lib/pane-mode.js";
-import { scanProjects, syncProjects, cancelProjectSync } from "./lib/projects.js";
+import { scanProjects, syncProjects, cancelProjectSync, createProjectsRoot } from "./lib/projects.js";
 
 // A query-param host, validated for safe ssh use ("" when absent/invalid).
 const queryHost = (url) => {
@@ -353,6 +353,12 @@ async function handleRequest(req, res) {
       return res.end();
     }
     const out = await scanProjects(body, { redact: true });
+    return json(res, out.error ? 400 : 200, out);
+  }
+  if (url.pathname === "/projects/root" && req.method === "POST") {
+    const body = await readBody(req);
+    if (!isJsonObject(body)) return invalidBody(res);
+    const out = await createProjectsRoot(body);
     return json(res, out.error ? 400 : 200, out);
   }
   if (url.pathname === "/projects/sync/cancel" && req.method === "POST") {

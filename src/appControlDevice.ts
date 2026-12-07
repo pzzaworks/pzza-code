@@ -4,11 +4,14 @@ import { THIS_MAC, deviceHost } from "./devices";
 import { useProjectSyncPreferences, updateProjectSyncPreferences, projectSyncSnapshot, startProjectOperation, cancelProjectOperation } from "./state/projectSync";
 import { useForwardConfig, updateForwardConfig, reconcileSelectedForwarding } from "./panels/PortsMenu";
 import { configureRemoteDesktop, openSaved, useRdpConnection } from "./panels/RdpMenu";
+import { setupPhaseFor, useRdpRequirements } from "./state/rdpRequirements";
+import { useSetup } from "./state/setup";
 import { useQuickChatPreferences, useQuickChatView } from "./panels/QuickChat";
 import { useUpdates } from "./state/updates";
 import { POWER_SUPPORTED, usePower, type KeepAwake } from "./state/power";
 import { DEFAULT_MIN_PORT, DEFAULT_SKIP, forwardScan } from "./forward";
-import { fetchForwardState, setForwardEnabled, type SyncOptions } from "./serverApi";
+import { fetchForwardState, setForwardEnabled, type DeviceClonePolicy, type RepoSyncOptions, type SyncOptions } from "./serverApi";
+import { projectSettings } from "./projectSettings";
 import { HAS_TAURI } from "./tauriEnv";
 
 const tasks = new Map<string, { id: string; status: "running" | "complete" | "failed"; error?: string }>();
@@ -27,14 +30,23 @@ function device(id: string) {
 }
 function syncPreferences() {
   const value = useProjectSyncPreferences.getState();
-  return { ...value, options: { ...value.options, repos: Object.entries(value.options.repos).map(([id, option]) => ({ id, ...option })) } };
+  return { ...value, options: { ...value.options,
+    repos: Object.entries(value.options.repos).map(([id, option]) => ({ id, ...option })),
+    deviceClone: Object.entries(value.options.deviceClone).map(([deviceId, mode]) => ({ deviceId, mode })) } };
 }
 function configureSync(args: Readonly<Record<string, unknown>>) {
   const current = useProjectSyncPreferences.getState();
   const devicesOff = args.devicesOff === undefined ? current.devicesOff : args.devicesOff as string[];
-  for (const id of devicesOff) if (!useStore.getState().devices.some(value => value.id === id)) throw new Error("The selected device is not configured in this window.");
-  const raw = args.options as (Partial<Omit<SyncOptions, "repos">> & { repos?: { id: string; enabled: boolean; env: boolean }[] }) | undefined;
-  const options: SyncOptions = { ...current.options, ...raw, repos: raw?.repos ? Object.fromEntries(raw.repos.map(({ id, ...value }) => [id, value])) : current.options.repos };
+  const configured = (id: string) => useStore.getState().devices.some(value => value.id === id);
+  for (const id of devicesOff) if (!configured(id)) throw new Error("The selected device is not configured in this window.");
+  const raw = args.options as (Partial<Omit<SyncOptions, "repos" | "deviceClone">> & { repos?: ({ id: string } & RepoSyncOptions)[]; deviceClone?: { deviceId: string; mode: DeviceClonePolicy }[] }) | undefined;
+  for (const id of [...(raw?.deviceClone ?? []).map(entry => entry.deviceId), ...(raw?.repos ?? []).flatMap(repo => repo.copyTo ?? [])]) {
+    if (!configured(id)) throw new Error("The selected device is not configured in this window.");
+  }
+  // Keys are validated by the schema; the settings normalizer drops what Sync would not accept.
+  const options: SyncOptions = projectSettings({ ...current.options, ...raw,
+    repos: raw?.repos ? Object.fromEntries(raw.repos.map(({ id, ...value }) => [id, value])) : current.options.repos,
+    deviceClone: raw?.deviceClone ? Object.fromEntries(raw.deviceClone.map(({ deviceId, mode }) => [deviceId, mode])) : current.options.deviceClone }, current.options);
   const activity = projectSyncSnapshot();
   if (activity.syncing || activity.operation?.status === "running") throw new Error("Wait for the current project operation before changing sync preferences.");
   updateProjectSyncPreferences({ root: typeof args.root === "string" ? args.root : current.root, options, devicesOff });
@@ -86,7 +98,10 @@ async function configureForwarding(args: Readonly<Record<string, unknown>>) {
 function remoteDesktop() {
   const { serverId, busy } = useRdpConnection.getState();
   const config = useStore.getState().deviceRdp[serverId];
-  return { serverId, busy, operation: tasks.get("remoteDesktop"), supported: HAS_TAURI, user: config?.user, port: config?.port, mode: config?.mode };
+  const device = useRdpRequirements.getState();
+  // What opening still needs: the viewer here and Remote Login on the server (null until checked).
+  const requirements = { viewer: useSetup.getState().status ? !!useSetup.getState().status?.freerdp : null, remoteLogin: device.serverId === serverId ? device.status : null, setup: setupPhaseFor(device, serverId) };
+  return { serverId, busy, operation: tasks.get("remoteDesktop"), supported: HAS_TAURI, user: config?.user, port: config?.port, mode: config?.mode, requirements };
 }
 function quickChat() {
   const { defaults, notice } = useQuickChatPreferences.getState();

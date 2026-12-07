@@ -21,6 +21,8 @@ pub struct SetupStatus {
     homebrew: Option<String>,
     node: Option<String>,
     tmux: Option<String>,
+    // The remote desktop viewer (sdl-freerdp), needed only to open a device's desktop.
+    freerdp: Option<String>,
     agent_running: bool,
     // Optional coding agent CLIs, reported so onboarding can show what is ready.
     agents: Vec<SetupTool>,
@@ -99,6 +101,7 @@ pub async fn setup_status(app: AppHandle) -> Result<SetupStatus, String> {
             homebrew: homebrew_path(),
             node: crate::agent::find_node(path),
             tmux: resolve("tmux"),
+            freerdp: crate::rdp::freerdp_path().map(str::to_owned),
             agent_running: agent_running(&app),
             agents: agent_tools(),
         }
@@ -117,21 +120,31 @@ echo\n\
 echo 'Done. Return to PzzaCode; it continues the setup on its own.'\n";
 
 // Opening a .command file runs it in Terminal without asking for permission to
-// control Terminal. The file lives in a private directory only this user can read.
+// control Terminal. The file lives in a private directory only this user can
+// read. Callers pass fixed text; the remote desktop setup adds only validated values.
 #[cfg(target_os = "macos")]
-fn open_homebrew_installer() -> Result<(), String> {
+pub(crate) fn open_in_terminal(name: &str, contents: &str) -> Result<(), String> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-    let failed = |_| "Could not prepare the Homebrew installer".to_string();
+    let failed = |_| "Could not prepare the script for Terminal".to_string();
     let directory = std::env::temp_dir().join(format!("pzzacode-setup-{}", unsafe { libc::geteuid() }));
     match std::fs::DirBuilder::new().mode(0o700).create(&directory) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(failed(error)),
     }
-    let script = directory.join("install-homebrew.command");
+    // An existing folder must be this user's own private one, not a link or a
+    // folder someone else prepared in a shared temporary directory.
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let metadata = std::fs::symlink_metadata(&directory).map_err(failed)?;
+        if !metadata.is_dir() || metadata.uid() != unsafe { libc::geteuid() } || metadata.permissions().mode() & 0o077 != 0 {
+            return Err("The folder for the Terminal script is not private".into());
+        }
+    }
+    let script = directory.join(name);
     let _ = std::fs::remove_file(&script);
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(&script).map_err(failed)?;
-    std::io::Write::write_all(&mut file, HOMEBREW_INSTALL.as_bytes()).map_err(failed)?;
+    std::io::Write::write_all(&mut file, contents.as_bytes()).map_err(failed)?;
     drop(file);
     let status = Command::new("/usr/bin/open")
         .args(["-a", "Terminal"])
@@ -139,7 +152,12 @@ fn open_homebrew_installer() -> Result<(), String> {
         .stdin(Stdio::null())
         .status()
         .map_err(|_| "Terminal could not be opened".to_string())?;
-    if status.success() { Ok(()) } else { Err("Terminal could not be opened for the Homebrew installer".into()) }
+    if status.success() { Ok(()) } else { Err("Terminal could not be opened".into()) }
+}
+
+#[cfg(target_os = "macos")]
+fn open_homebrew_installer() -> Result<(), String> {
+    open_in_terminal("install-homebrew.command", HOMEBREW_INSTALL)
 }
 
 // Homebrew runs one install at a time and fails a second one that races for
@@ -176,6 +194,14 @@ fn install_item(app: &AppHandle, item: &str) -> Result<(), String> {
             Ok(())
         }
         "tmux" => crate::local_tmux::install(),
+        "freerdp" => {
+            if crate::rdp::freerdp_path().is_none() {
+                crate::local_tmux::brew_install("freerdp")?;
+            }
+            crate::rdp::freerdp_path()
+                .map(|_| ())
+                .ok_or_else(|| "FreeRDP was installed but its viewer cannot be found. Restart PzzaCode and try again.".into())
+        }
         _ => Err("Unknown setup item".into()),
     }
 }
@@ -183,7 +209,7 @@ fn install_item(app: &AppHandle, item: &str) -> Result<(), String> {
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub async fn setup_install(_item: String) -> Result<(), String> {
-    Err("Automatic setup is only available on macOS. Install Node.js and tmux with your package manager.".into())
+    Err("Automatic setup is only available on macOS. Install Node.js, tmux and FreeRDP with your package manager.".into())
 }
 
 #[cfg(target_os = "macos")]

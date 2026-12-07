@@ -9,6 +9,8 @@
 // working in, are left alone and reported. Afterwards every .env / .env.* file is copied from
 // the device holding the newest copy to every device where it is missing or
 // differs, so secrets follow the project without ever passing through git.
+// A device can instead take only the projects chosen for it, and a request
+// can be scoped to some projects on some devices ("copy these to devbox").
 //
 // Scans share concurrent reads; sync runs bounded batches and checks live remote
 // commit IDs before touching a checkout that is already current.
@@ -191,9 +193,12 @@ export function migrateProjectOptions(raw, scan) {
     const paths = new Set([...p.members.values(), ...[...p.duplicates.values()].flat()].map((r) => r.rel));
     const aliases = [...p.members.values(), ...[...p.duplicates.values()].flat()].map((repo) => `origin:${originKey(repo.origin)}`);
     const entries = [options.repos[p.id], ...aliases.map((id) => options.repos[id]), ...[...paths].filter((rel) => !ids.has(rel)).map((rel) => options.repos[rel])].filter(Boolean);
+    // Restrictions from every alias survive, and so does every device choice.
+    const copyTo = [...new Set(entries.flatMap((entry) => entry.copyTo ?? []))];
     if (entries.length) repos[p.id] = {
       enabled: entries.every((entry) => entry.enabled !== false),
       env: entries.every((entry) => entry.env !== false),
+      ...(copyTo.length ? { copyTo } : {}),
     };
   }
   return { ...options, repos };
@@ -214,6 +219,12 @@ export function redact(text) {
 // first and case-insensitively second, so ~/Projects on the Mac finds
 // ~/projects on a Linux box.
 export function rootExpr(root) {
+  const args = rootArgs(root);
+  return args && `pz_root ${args}`;
+}
+
+// The validated "BASE SEG..." arguments shared by pz_root and pz_mkroot.
+function rootArgs(root) {
   const r = String(root || "").trim().replace(/\/+$/, "");
   if (!r || r.split("/").includes("..") || /['"\\$`*?[\]]/.test(r)) return null;
   let base;
@@ -226,7 +237,7 @@ export function rootExpr(root) {
     rest = r;
   } else return null;
   const segs = rest.split("/").filter(Boolean).map(shQuote);
-  return `pz_root ${base}${segs.length ? " " + segs.join(" ") : ""}`;
+  return `${base}${segs.length ? " " + segs.join(" ") : ""}`;
 }
 
 // Shell function behind rootExpr: walks BASE/SEG/SEG..., taking an exact
@@ -237,6 +248,38 @@ const ROOT_FUNC =
   `if [ -d "\${cur%/}/$seg" ]; then cur="\${cur%/}/$seg"; ` +
   `else m=$(find "$cur" -mindepth 1 -maxdepth 1 -type d -iname "$seg" 2>/dev/null | head -n 1); [ -n "$m" ] || return 1; cur=$m; fi; done; ` +
   `printf '%s\\n' "$cur"; }; `;
+
+// Creating counterpart of pz_root for a device that has no projects root yet:
+// existing segments resolve exactly as pz_root does (so ~/code is reused for
+// ~/Code), and each missing one is made with mkdir -p under the physical path
+// of its parent, only when that parent is inside $HOME. Returns 3 when a
+// segment would be created outside $HOME, including through a symlink.
+const MKROOT_FUNC =
+  `pz_mkroot() { cur=$1; shift; for seg in "$@"; do ` +
+  `if [ -d "\${cur%/}/$seg" ]; then cur="\${cur%/}/$seg"; ` +
+  `else m=$(find "$cur" -mindepth 1 -maxdepth 1 -type d -iname "$seg" 2>/dev/null | head -n 1); ` +
+  `if [ -n "$m" ]; then cur=$m; ` +
+  `else phys=$(cd "$cur" 2>/dev/null && pwd -P) || return 1; ` +
+  `case "$phys" in "$h"|"$h"/*) ;; *) return 3;; esac; ` +
+  `mkdir -p "$phys/$seg" || return 1; cur="$phys/$seg"; fi; fi; done; ` +
+  `printf '%s\\n' "$cur"; }; `;
+
+// Make the configured projects root on a device and print it as PZZA_ROOT.
+// The same validation as rootExpr applies, and the result is checked against
+// $HOME once more, so an absolute root outside home is refused (PZZA_DENIED).
+export function createRootScript(root) {
+  const args = rootArgs(root);
+  if (!args) return null;
+  return (
+    `h=$(cd ~ && pwd -P); ` + MKROOT_FUNC +
+    `made=$(pz_mkroot ${args}); pz_made=$?; ` +
+    `if [ "$pz_made" = 3 ]; then echo PZZA_DENIED; exit 3; fi; ` +
+    `[ "$pz_made" = 0 ] || { echo 'could not create the projects folder' >&2; exit 1; }; ` +
+    `root=$(cd "$made" 2>/dev/null && pwd -P) || { echo 'could not open the projects folder' >&2; exit 1; }; ` +
+    `case "$root" in "$h"|"$h"/*) ;; *) echo PZZA_DENIED; exit 3;; esac; ` +
+    `printf 'PZZA_ROOT\\t%s\\n' "$root"`
+  );
+}
 
 // Linked worktrees have a per-worktree Git directory pointing at a separate
 // common directory. Submodules and separate-git-dir clones use .git files too,
@@ -539,18 +582,26 @@ async function copyEnv(rootE, src, dst, srcRel, rel, name, expected) {
 // For every env file, the device with the newest copy is the source; every
 // other device that has (or just got) the repo and lacks that content is a
 // target. Returns { deviceId: [{ rel, name, from, status, detail }] }.
-export function planEnvSync(scan, gitResults, opts = normalizeOptions()) {
+// A scope limits targets to its projects and devices; checkouts on devices
+// outside it are never written and can only supply the newest copy, which
+// copyEnv verifies against the scanned hash before anything is transferred.
+export function planEnvSync(scan, gitResults, opts = normalizeOptions(), scope = null) {
   if (!opts.syncEnvs) return [];
   const ok = new Set(scan.devices.filter((d) => !d.error).map((d) => d.id));
   const jobs = [];
   for (const p of groupProjects(scan)) {
     if (!p.origin || !repoOn(opts, p.id) || !repoEnvOn(opts, p.id)) continue;
+    if (scope && !scope.projectIds.has(p.id)) continue;
     // Where the project lives on each device: its member repo, or the path it
     // was just cloned to.
     const where = new Map();
     for (const d of scan.devices) {
       if (!ok.has(d.id) || p.duplicates.has(d.id)) continue;
       const m = p.members.get(d.id);
+      if (scope && !scope.deviceIds.has(d.id)) {
+        if (m) where.set(d.id, { rel: m.rel, envs: m.envs, device: d, sourceOnly: true });
+        continue;
+      }
       const result = (gitResults.get(d.id) ?? []).find((r) => r.projectId === p.id && r.rel === (m?.rel ?? p.rel));
       if (!result || !["cloned", "updated", "stashed", "current"].includes(result.status)) continue;
       if (m) where.set(d.id, { rel: m.rel, envs: m.envs, device: d });
@@ -567,7 +618,7 @@ export function planEnvSync(scan, gitResults, opts = normalizeOptions()) {
       }
       if (!best) continue;
       for (const w of where.values()) {
-        if (w.device.id === best.device.id) continue;
+        if (w.device.id === best.device.id || w.sourceOnly) continue;
         const e = w.envs.find((x) => x.name === name);
         if (e && e.hash === best.env.hash) continue;
         jobs.push({ projectId: p.id, target: w.device, rel: w.rel, srcRel: best.rel, name, from: best.device, sourceHash: best.env.hash, targetHash: e?.hash ?? null });
@@ -576,6 +627,10 @@ export function planEnvSync(scan, gitResults, opts = normalizeOptions()) {
   }
   return jobs;
 }
+
+// A reachable device without the projects root (a fresh machine) is not an
+// error: it simply holds no projects yet, and Sync creates the root there.
+const rootMissing = (res) => res.ok && res.stdout.trim().startsWith("PZZA_NOROOT");
 
 function deviceError(res) {
   const out = res.stdout.trim();
@@ -627,17 +682,36 @@ function parseScan(stdout) {
   return { root, repos };
 }
 
+const MAX_DEVICES = 64;
+const MAX_SCOPE_PROJECTS = 2048;
+// Device and project IDs are opaque keys from the app: bounded, printable,
+// and never a key that could reach an object's prototype.
+const validKey = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max &&
+  !/[\u0000-\u001f\u007f]/.test(value) && value !== "__proto__";
+const validDeviceId = (value) => validKey(value, 128);
+const deviceIds = (value) => Array.isArray(value) ? [...new Set(value.filter(validDeviceId))].slice(0, MAX_DEVICES) : [];
+
 // Sync options from the client, with safe defaults. `repos` holds per-repo
-// overrides keyed by project identity: { enabled, env }. envExclude are glob-ish patterns
-// (* wildcard) matched against the env file name.
+// overrides keyed by project identity: { enabled, env, copyTo }, where copyTo
+// lists the devices this project was chosen for. `deviceClone` says per device
+// whether missing projects are cloned there automatically ("all", the default)
+// or only when chosen ("chosen"). envExclude are glob-ish patterns (* wildcard)
+// matched against the env file name.
 export function normalizeOptions(raw) {
   const o = raw && typeof raw === "object" ? raw : {};
   const bool = (v, d) => (typeof v === "boolean" ? v : d);
   const repos = {};
   if (o.repos && typeof o.repos === "object") {
     for (const [rel, v] of Object.entries(o.repos)) {
-      if (typeof rel !== "string" || rel.split("/").includes("..")) continue;
-      repos[rel] = { enabled: bool(v?.enabled, true), env: bool(v?.env, true) };
+      if (!validKey(rel, 4096) || rel.split("/").includes("..")) continue;
+      const copyTo = deviceIds(v?.copyTo);
+      repos[rel] = { enabled: bool(v?.enabled, true), env: bool(v?.env, true), ...(copyTo.length ? { copyTo } : {}) };
+    }
+  }
+  const deviceClone = {};
+  if (o.deviceClone && typeof o.deviceClone === "object" && !Array.isArray(o.deviceClone)) {
+    for (const [id, mode] of Object.entries(o.deviceClone).slice(0, MAX_DEVICES)) {
+      if (validDeviceId(id) && (mode === "all" || mode === "chosen")) deviceClone[id] = mode;
     }
   }
   const envExclude = Array.isArray(o.envExclude)
@@ -650,11 +724,28 @@ export function normalizeOptions(raw) {
     syncEnvs: bool(o.syncEnvs, true),
     envExclude,
     repos,
+    deviceClone,
   };
 }
 
 const repoOn = (opts, rel) => opts.repos[rel]?.enabled !== false;
 const repoEnvOn = (opts, rel) => opts.repos[rel]?.env !== false;
+const clonePolicy = (opts, deviceId) => Object.hasOwn(opts.deviceClone, deviceId) ? opts.deviceClone[deviceId] : "all";
+const copyChosen = (opts, projectId, deviceId) => Object.hasOwn(opts.repos, projectId) && (opts.repos[projectId].copyTo ?? []).includes(deviceId);
+
+// The optional `scope` of a sync request: { projectIds, deviceIds }. Work is
+// limited to those projects on those devices; every device id must be one of
+// the request's devices. Returns { scope: null } when there is none.
+export function normalizeScope(raw, devices) {
+  if (raw === undefined || raw === null) return { scope: null };
+  const invalid = { error: "invalid sync scope" };
+  if (typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some((key) => key !== "projectIds" && key !== "deviceIds")) return invalid;
+  const ids = (list, max, valid) => Array.isArray(list) && list.length > 0 && list.length <= max && list.every(valid) ? new Set(list) : null;
+  const projectIds = ids(raw.projectIds, MAX_SCOPE_PROJECTS, (id) => validKey(id, 4096));
+  const scopedDevices = ids(raw.deviceIds, MAX_DEVICES, validDeviceId);
+  if (!projectIds || !scopedDevices || [...scopedDevices].some((id) => !devices.some((d) => d.id === id))) return invalid;
+  return { scope: { projectIds, deviceIds: scopedDevices } };
+}
 const globToRe = (g) => new RegExp("^" + g.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
 const envExcluded = (opts, name) => opts.envExclude.some((g) => globToRe(g).test(name));
 
@@ -699,8 +790,9 @@ export async function scanProjects(body, { redact: strip = false, onProgress, fr
         pendingScans.set(key, pending);
       }
       const res = await pending;
-      const error = deviceError(res);
-      const parsed = error ? { root: null, repos: [] } : parseScan(res.stdout);
+      const missing = rootMissing(res);
+      const error = missing ? null : deviceError(res);
+      const parsed = error || missing ? { root: null, repos: [] } : parseScan(res.stdout);
       for (const r of parsed.repos) {
         r.projectId = projectIdFor(d.id, r);
         if (strip && r.origin) r.origin = redact(r.origin);
@@ -708,17 +800,36 @@ export async function scanProjects(body, { redact: strip = false, onProgress, fr
       finished.push({ id: d.id, error: Boolean(error) });
       repos += parsed.repos.length;
       report();
-      return { ...d, error, root: parsed.root, repos: parsed.repos };
+      return { ...d, error, ...(missing ? { rootMissing: true } : {}), root: parsed.root, repos: parsed.repos };
     },
   );
   return reconcileGithubOrigins({ root: String(body.root), devices: results }, freshOrigins ? name => githubRepository(name, true) : undefined);
 }
 
+// Create the projects root on one device: { device: { id, name, host }, root }.
+// Returns { id, root } with the path it resolved to there, or { error }.
+export async function createProjectsRoot(body, { run = runOn } = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "invalid request" };
+  const script = createRootScript(body.root);
+  if (!script) return { error: "invalid projects root" };
+  if (!body.device || typeof body.device !== "object" || Array.isArray(body.device)) return { error: "invalid device" };
+  const [device] = normalizeDevices([body.device]);
+  if (!device) return { error: "invalid device" };
+  const res = await run(device.host, script, SCAN_TIMEOUT_MS);
+  const error = deviceError(res);
+  if (error) return { error };
+  return { id: device.id, root: parseScan(res.stdout).root };
+}
+
 // Decide what each device has to do for every repo in the union. A repo only
-// travels between devices when some device knows its origin URL.
-export function planSync(scan, opts = normalizeOptions()) {
-  const projects = groupProjects(scan);
+// travels between devices when some device knows its origin URL. A missing
+// project is cloned onto a device when it was chosen for that device, or when
+// cloning is on and the device takes every project. A scope limits the plan
+// to its projects and devices; devices outside it are marked and get no work.
+export function planSync(scan, opts = normalizeOptions(), scope = null) {
+  const projects = groupProjects(scan).filter((p) => !scope || scope.projectIds.has(p.id));
   return scan.devices.map((d) => {
+    if (scope && !scope.deviceIds.has(d.id)) return { ...d, plan: [], skipped: [], outOfScope: true };
     if (d.error) return { ...d, plan: [], skipped: [] };
     const plan = [];
     const skipped = [];
@@ -746,7 +857,9 @@ export function planSync(scan, opts = normalizeOptions()) {
         if (local) report(local.rel, "skipped", local.origin ? "unsupported origin url" : "no origin remote");
         else if (p.duplicates.size) report(p.rel, "failed", "multiple source checkouts; clone location is ambiguous");
       } else if (!local) {
-        if (!opts.cloneMissing) report(p.rel, "skipped", "missing here, cloning is off");
+        const chosen = copyChosen(opts, p.id, d.id);
+        if (!chosen && !opts.cloneMissing) report(p.rel, "skipped", "missing here, cloning is off");
+        else if (!chosen && clonePolicy(opts, d.id) === "chosen") report(p.rel, "skipped", "not chosen for this device");
         else {
           const claim = claimRel(p.rel);
           if (!claim) report(p.rel, "failed", "clone path conflict: this folder belongs to another project; nothing was cloned");
@@ -778,17 +891,25 @@ export async function syncProjects(body, { scan = scanProjects, run = runOn, cop
 async function performSync(body, operation, { scan: scanDevices, run, copy, probe }) {
   const rootE = rootExpr(body.root);
   if (!rootE) return { error: "invalid projects root" };
+  const { scope, error: scopeError } = normalizeScope(body.scope, normalizeDevices(body.devices));
+  if (scopeError) return { error: scopeError };
   // Cached aliases speed up browsing, but a sync must revalidate redirects
-  // before using repository identity to copy files between devices.
+  // before using repository identity to copy files between devices. A scoped
+  // sync still scans every device: the others supply origins and env files.
   const scan = await scanDevices(body, { freshOrigins: true });
   if (scan.error) return scan;
   const opts = migrateProjectOptions(body.options, scan);
-  const planned = planSync(scan, opts);
+  const planned = planSync(scan, opts, scope).filter((d) => !d.outOfScope);
   const devices = await mapConcurrent(
     planned, DEVICE_CONCURRENCY, async (d) => {
       const base = { id: d.id, name: d.name, host: d.host, envs: [] };
       if (d.error) return { ...base, error: d.error, results: [] };
       if (d.plan.length === 0) return { ...base, error: null, results: d.skipped };
+      // A fresh device gets its projects root right before its first clone.
+      if (d.rootMissing && !operation.cancelled) {
+        const failure = deviceError(await run(d.host, createRootScript(body.root), SCAN_TIMEOUT_MS));
+        if (failure) return { ...base, error: `could not create the projects folder: ${failure}`, results: d.skipped };
+      }
       const chunks = [];
       const started = new Set();
       let unavailable = null;
@@ -825,7 +946,7 @@ async function performSync(body, operation, { scan: scanDevices, run, copy, prob
   );
 
   const gitResults = new Map(devices.map((d) => [d.id, d.results]));
-  const jobs = operation.cancelled ? [] : planEnvSync(scan, gitResults, opts);
+  const jobs = operation.cancelled ? [] : planEnvSync(scan, gitResults, opts, scope);
   // Bound concurrent SSH sessions and retain plan order in the report even
   // when smaller transfers complete before earlier ones.
   const copied = await mapConcurrent(jobs, ENV_CONCURRENCY, async (job) => {

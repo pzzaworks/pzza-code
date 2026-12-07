@@ -16,6 +16,7 @@ mod power;
 mod power_ipc;
 mod pty;
 mod rdp;
+mod rdp_setup;
 mod speech;
 mod speech_model;
 mod sshmux;
@@ -527,6 +528,8 @@ pub fn run() {
             rdp::rdp_launch,
             rdp::rdp_is_open,
             rdp::rdp_focus,
+            rdp_setup::rdp_device_status,
+            rdp_setup::rdp_device_setup,
             agent::agent_token,
             agent::agent_instance,
             agent::agent_restart_required,
