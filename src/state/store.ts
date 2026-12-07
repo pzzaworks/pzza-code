@@ -19,7 +19,7 @@ import {
   wsKeyOf,
   type Workspace,
 } from "../workspaces";
-import { DEFAULT_DEVICES, THIS_MAC, type Device } from "../devices";
+import { DEFAULT_DEVICES, THIS_MAC, cleanDeviceName, type Device } from "../devices";
 import { QUICK_CHAT_SESSION, tileTitle } from "../sessionMeta";
 import { AUTO_COLUMNS } from "../grid/autoLayout";
 
@@ -450,6 +450,8 @@ interface ConsoleState {
   activeDevices: Device[];
   addDevice: (name: string, host: string, user?: string) => void;
   removeDevice: (id: string) => void;
+  /** Renames a device in this app only; the machine itself is not changed. False when the name is empty or the device unknown. */
+  renameDevice: (id: string, name: string) => boolean;
   setDeviceDisabled: (id: string, disabled: boolean) => void;
 
   // Per-device RDP config, provisioned by the wizard (user + cert fingerprint +
@@ -617,7 +619,9 @@ const initialDevices = ((): Device[] => {
     (d) => d.id !== "devbox",
   );
   const withoutMac = loaded.filter((d) => d.id !== THIS_MAC.id);
-  return [THIS_MAC, ...withoutMac];
+  // The local device is always this machine; only the name it was given is kept.
+  const savedName = cleanDeviceName(loaded.find((d) => d.id === THIS_MAC.id)?.name ?? "");
+  return [savedName ? { ...THIS_MAC, name: savedName } : THIS_MAC, ...withoutMac];
 })();
 
 // The saved workspaces, always with the default one (installs that deleted it
@@ -830,6 +834,16 @@ export const useStore = create<ConsoleState>((set, get) => ({
     const devices = get().devices.filter((d) => d.id !== id);
     persist(DEVICES_KEY, devices);
     set(deviceLists(devices));
+  },
+  renameDevice: (id, name) => {
+    const cleaned = cleanDeviceName(name);
+    const current = get().devices.find((device) => device.id === id);
+    if (!cleaned || !current) return false;
+    if (current.name === cleaned) return true;
+    const devices = get().devices.map((d) => (d.id === id ? { ...d, name: cleaned } : d));
+    persist(DEVICES_KEY, devices);
+    set(deviceLists(devices));
+    return true;
   },
   setDeviceDisabled: (id, disabled) => {
     if (id === THIS_MAC.id) return; // the local machine always stays enabled

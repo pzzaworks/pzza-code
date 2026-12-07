@@ -110,6 +110,15 @@ export const APP_COMMANDS = {
   remove_device: command("Remove a managed remote device from app preferences without changing the remote machine.", {
     deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
   }, ["deviceId"]),
+  rename_device: command("Rename a configured device in this app, This Device included; the machine's own hostname is not changed.", {
+    deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
+    name: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
+  }, ["deviceId","name"]),
+  move_session_to_device: command("Move an open terminal tile's session to another device: its Git checkout (branch, commits, uncommitted and untracked files) and, for Claude Code, its conversation with subagent transcripts, resumed there by id; the original session stops once the new one runs. Only a one-window, one-pane session at a shell prompt or running Claude Code can move. A busy agent is waited for when waitForIdle is true, otherwise refused. Returns at once with a moveId; read get_state runtime.sessionMoves for its progress. The user confirms in the app first.", {
+    tileId: {"type":"string","minLength":1,"maxLength":512,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
+    deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
+    waitForIdle: {"type":"boolean"},
+  }, ["tileId","deviceId"]),
   set_connection: command("Select a configured device as the default terminal connection.", {
     deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
   }, ["deviceId"]),

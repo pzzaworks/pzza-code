@@ -1,6 +1,26 @@
 .settings-hub-backdrop[hidden] { display: none; }
 .settings-hub-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .modal.settings-hub { --muted: color-mix(in srgb, var(--text) 68%, var(--surface)); width: 720px; height: min(500px, 82vh); max-height: 82vh; }
+/* A dialog Settings opens (Sync projects) wears the Settings head, tones and rows. */
+.modal.settings-dialog { --muted: color-mix(in srgb, var(--text) 68%, var(--surface)); width: 540px; }
+.settings-dialog .modal-head { padding: 10px 16px; }
+.settings-dialog .modal-title { font-size: var(--fs-md); }
+/* Only the content scrolls; the buttons stay in view under it. */
+.settings-dialog > .modal-body { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.settings-dialog > .modal-body > .settings-hub-content { flex: 1 1 auto; padding: 20px 22px; }
+.settings-dialog > .modal-body > .settings-dialog-actions { flex: 0 0 auto; padding: 12px 32px 14px 22px; overflow: visible; border-top: 1px solid var(--divider); }
+.settings-dialog .settings-dialog-actions .modal-actions { margin: 0; }
+.settings-dialog .pj-scan-status { margin-top: 10px; padding: 0; }
+.settings-dialog > .modal-body > .settings-hub-content > :first-child { margin-top: 0; }
+/* A status under the sections (why it waits, what runs) stands apart from their notes. */
+.settings-dialog .settings-section + :is(.set-note, .pj-scan-status) { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--divider); }
+.settings-dialog .settings-section + .set-note[role="status"] { color: var(--text); }
+.settings-dialog .modal-title-icon { color: inherit; }
+.settings-dialog .settings-hub-content .settings-row-copy > span:first-child { font-weight: 400; }
+.sync-devices { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: var(--fs-sm); }
+.sync-devices > span { display: inline-flex; align-items: center; gap: 5px; }
+.sync-step-state { flex-shrink: 0; min-width: 34px; padding: 2px 7px; border: 1px solid var(--hairline); border-radius: var(--r-xs); color: var(--muted); font-size: var(--fs-xs); text-align: center; }
+.sync-step-state.is-on { color: var(--text); border-color: var(--hairline-strong); }
 /* Help's figures (.help-figure) draw other dialogs inside this one: only the
    Settings dialog's own head, or one a scene draws, takes these. */
 .settings-hub .modal-head:where(:not(.help-figure *)), :where(.help-figure) .settings-hub .modal-head { padding: 10px 16px; border-bottom: 1px solid var(--divider); }
@@ -317,13 +337,17 @@
 .managed-device-toggle .device-main { display: grid; gap: 4px; flex: 1; min-width: 0; }
 .managed-device-toggle .device-name { font-size: var(--fs-md); font-weight: 550; }
 .managed-device-toggle .device-sub { color: var(--muted); font: var(--fs-sm)/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+.managed-device-renaming { cursor: default; }
+.managed-device-renaming > svg:first-child { visibility: hidden; }
+.device-rename { box-sizing: border-box; width: 100%; max-width: 320px; height: 26px; padding: 0 7px; margin: -4px 0 -4px -8px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); background: color-mix(in srgb, var(--surface-alt) 55%, var(--surface)); color: var(--text); font: inherit; font-size: var(--fs-md); font-weight: 550; outline: none; }
+.settings-hub .device-rename:focus-visible { outline: none; border-color: var(--focus-ring, var(--text)); }
 .managed-device-kind { color: var(--muted); font-size: var(--fs-xs); border: 1px solid var(--hairline); padding: 3px 6px; border-radius: var(--r-xs); }
 .managed-device-header > .switch { margin: 0 4px; flex-shrink: 0; }
 .managed-device.disabled .managed-device-toggle .device-main, .managed-device.disabled .managed-device-toggle > svg:not(:first-child) { opacity: 0.55; }
 .managed-device-details { padding: 6px 10px 14px 28px; }
 .managed-session { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 11px 8px; border-top: 1px solid var(--divider); }
 .managed-session:hover { background: var(--hover); }
-:root[data-appearance="light"] .modal.settings-hub { --muted: var(--visibility-settings-muted); }
+:root[data-appearance="light"] .modal:is(.settings-hub, .settings-dialog) { --muted: var(--visibility-settings-muted); }
 :root[data-appearance="light"] .settings-hub-content :is(input.input, textarea.input, .field-input, .cselect) { background: var(--input); border-color: var(--hairline-strong); }
 :root[data-appearance="light"] .settings-hub-content .switch { border-color: var(--control-border); }
 :root[data-appearance="light"] .settings-hub-content .switch-on { background: var(--accent); border-color: var(--accent); }

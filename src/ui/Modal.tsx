@@ -52,6 +52,8 @@ export function useModalFocus(open: boolean, dialog: RefObject<HTMLElement>, onC
       if (event.key === "Escape") {
         // A search field with text clears it first (its own handler), as the Select list does.
         if (event.target instanceof HTMLInputElement && event.target.type === "search" && event.target.value && element.contains(event.target)) return;
+        // An inline edit (data-own-escape) cancels itself on Escape instead of closing the dialog.
+        if (event.target instanceof HTMLElement && event.target.dataset.ownEscape !== undefined && element.contains(event.target)) return;
         const select = selectPortal();
         // A list with a search typed in clears it first (Select handles that key).
         const search = select?.querySelector("input");

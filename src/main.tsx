@@ -4,6 +4,7 @@ import App from "./App";
 import { IntegrationMaintenance } from "./IntegrationMaintenance";
 import { preloadForFirstWindow } from "./lazySurfaces";
 import { startLocalSessionGuard, useSessionRefresh } from "./state/sessionRefresh";
+import { startRemoteSessionGuard } from "./state/remoteSessions";
 import { watchLocalSessionWork } from "./state/localSessionWork";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import "./styles/global.css";
@@ -15,6 +16,7 @@ watchLocalSessionWork(useSessionRefresh);
 // Before any tile can attach: sessions a replaced terminal server lost come
 // back first (see sessionRefresh).
 startLocalSessionGuard();
+startRemoteSessionGuard();
 
 // The first render waits for any split-off code the first window shows (setup
 // on first launch, open editors), so it looks exactly as it would unsplit.

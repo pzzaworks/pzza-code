@@ -7,7 +7,7 @@ export type AppControlStore = Pick<ReturnType<typeof useStore.getState>,
   | "tiles" | "activeId" | "activeWorkspaceId" | "connection" | "sessionWs" | "hiddenTiles" | "tileTitles" | "tileCode" | "workspaceColumns" | "defaultColumns"
   | "setActive" | "setWorkspace" | "unhideTile" | "toggleTileCode" | "setTileCodeRoot" | "setTileCodePath" | "setTileCodeLayout" | "setColumns" | "openSession" | "openWindow"
   | "workspaces" | "addWorkspace" | "removeWorkspace" | "renameWorkspace" | "setWorkspaceIcon" | "setWorkspaceColor" | "reorderWorkspace" | "assignSession"
-  | "hideTile" | "closeTile" | "reorderTile" | "setTileSpan" | "tileSpan" | "devices" | "activeDevices" | "addDevice" | "removeDevice" | "setHost" | "loadSessions"
+  | "hideTile" | "closeTile" | "reorderTile" | "setTileSpan" | "tileSpan" | "devices" | "activeDevices" | "addDevice" | "removeDevice" | "renameDevice" | "setHost" | "loadSessions"
   | "refreshing"
   | "themeId" | "setTheme" | "fontSize" | "setFontSize" | "cursorBlink" | "setCursorBlink" | "osc52Clipboard" | "setOsc52Clipboard"
   | "semiTransparent" | "setSemiTransparent" | "grayscale" | "setGrayscale" | "transparencyOptions" | "setTransparencyOptions" | "spacing" | "setSpacing"
@@ -146,6 +146,11 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
       const host = args.user ? `${args.user}@${args.host}` : args.host as string;
       if (!/^[A-Za-z0-9._][A-Za-z0-9._@-]{0,127}$/.test(host)) throw new Error("Unsupported SSH host or user@host.");
       state.addDevice(args.name as string, args.host as string, args.user as string | undefined);
+      return appControlSnapshot(context);
+    }
+    case "rename_device": {
+      if (!state.devices.some(item => item.id === args.deviceId)) throw new Error("Unknown device.");
+      if (!state.renameDevice(args.deviceId as string, args.name as string)) throw new Error("Choose a device name.");
       return appControlSnapshot(context);
     }
     case "remove_device":

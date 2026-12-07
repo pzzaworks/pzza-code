@@ -186,7 +186,7 @@ export async function moveAgentToWorktree(input: { tileId: string; session: stri
 }
 
 // Moves a freshly opened tile (appended last) to sit right after `anchorId`.
-function placeAfter(tileId: string, anchorId: string): void {
+export function placeAfter(tileId: string, anchorId: string): void {
   const { tiles, reorderTile } = useStore.getState();
   const anchor = tiles.findIndex(tile => tile.id === anchorId);
   const next = tiles[anchor + 1];

@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   ServerCog,
@@ -21,13 +22,47 @@ import { Select } from "../ui/Select";
 import { scanDevice, killSession, fetchSshHosts, type SshHost } from "../serverApi";
 import type { RemoteSession } from "../connection";
 import { sessionDisplayName, sessionAge } from "../sessionMeta";
-import { deviceHost, type Device } from "../devices";
+import { DEVICE_NAME_MAX, deviceHost, type Device } from "../devices";
 import { visibleInterval } from "../visibility";
 
 interface ScanState {
   loading: boolean;
   sessions: RemoteSession[];
   error: string | null;
+}
+
+// A device's name being edited: Enter or leaving the field saves, Escape keeps
+// the old name. An empty name is not saved. Only this app's label changes;
+// the machine's own hostname stays as it is.
+function DeviceNameField({ device, onDone }: { device: Device; onDone: () => void }) {
+  const renameDevice = useStore((s) => s.renameDevice);
+  const [draft, setDraft] = useState(device.name);
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) renameDevice(device.id, draft);
+    onDone();
+  };
+  return (
+    <input
+      className="device-rename"
+      aria-label={`Name for ${device.name}`}
+      autoFocus
+      maxLength={DEVICE_NAME_MAX}
+      spellCheck={false}
+      // Escape cancels the edit, not the Settings dialog around it (see useModalFocus).
+      data-own-escape=""
+      value={draft}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(true);
+        else if (e.key === "Escape") finish(false);
+      }}
+    />
+  );
 }
 
 // Manage devices, and scan each one for its real tmux sessions (even ones the
@@ -57,6 +92,7 @@ export function DevicesMenu() {
   const [detected, setDetected] = useState<SshHost[]>([]);
   const [pending, setPending] = useState<{ id: string; name: string } | null>(null);
   const [openDev, setOpenDev] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const [scans, setScans] = useState<Record<string, ScanState>>({});
   const [terminating, setTerminating] = useState(false);
   const [killError, setKillError] = useState<string | null>(null);
@@ -189,6 +225,20 @@ export function DevicesMenu() {
           return (
             <div key={d.id} className={`managed-device ${expanded ? "expanded" : ""} ${d.disabled ? "disabled" : ""}`}>
               <div className="managed-device-header">
+              {renamingId === d.id ? (
+                // The name becomes a field in place; the row keeps its icons so nothing shifts.
+                <div className="managed-device-toggle managed-device-renaming">
+                  <ChevronRight size={14} className="muted-icon" aria-hidden="true" />
+                  <DeviceIcon device={d} size={15} />
+                  <span className="device-main">
+                    <DeviceNameField device={d} onDone={() => setRenamingId(null)} />
+                    <span className="device-sub">
+                      {d.user ? `${d.user}@` : ""}
+                      {d.host}
+                    </span>
+                  </span>
+                </div>
+              ) : (
               <button type="button" className="managed-device-toggle" aria-expanded={expanded} onClick={() => toggleDevice(d)}>
                 {expanded ? (
                   <ChevronDown size={14} className="muted-icon" />
@@ -208,6 +258,17 @@ export function DevicesMenu() {
                 </span>
                 <span className="managed-device-kind">{isLocal ? "Local" : d.disabled ? "Disabled" : "SSH"}</span>
               </button>
+              )}
+                {renamingId !== d.id ? (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Rename device" aria-label={`Rename ${d.name}`}
+                    onClick={() => setRenamingId(d.id)}
+                  >
+                    <Pencil size={14} />
+                  </button>
+                ) : null}
                 {!isLocal ? (
                   <Switch on={!d.disabled} small title={d.disabled ? `Enable ${d.name}` : `Disable ${d.name}`} onToggle={() => setDeviceDisabled(d.id, !d.disabled)} />
                 ) : null}

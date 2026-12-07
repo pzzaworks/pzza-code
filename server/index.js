@@ -12,6 +12,8 @@ import http from "node:http";
 import { createServerShutdown, watchDesktopLifetime } from "./lib/agent-lifecycle.js";
 import { quickChatRouter } from "./lib/quick-chat.js";
 import { createDeviceSession } from "./lib/session-create.js";
+import { moveSessionWork } from "./lib/session-move.js";
+import { readSessionLayout, restoreSessions } from "./lib/session-restore.js";
 
 import { DEVBOX, IS_CLIENT, MCP_PATH, PORT } from "./lib/config.js";
 import { SSH_TOKEN, shOn, shQuote } from "./lib/shell.js";
@@ -328,6 +330,27 @@ async function handleRequest(req, res) {
     const body = await readBody(req);
     if (!isJsonObject(body)) return invalidBody(res);
     return json(res, 200, { enabled: setForwardEnabled(body.enabled) });
+  }
+  // Remote session restore after a device restarted (see session-restore.js).
+  if (url.pathname === "/sessions/layout" && req.method === "GET") {
+    const host = url.searchParams.get("host") ?? "";
+    if (host && !SSH_TOKEN.test(host)) return json(res, 400, { error: "Invalid device host" });
+    try { return json(res, 200, await readSessionLayout(host)); }
+    catch (error) { return json(res, Number.isInteger(error.status) ? error.status : 503, { error: typeof error.status === "number" ? error.message : "Could not read the device's sessions" }); }
+  }
+  if (url.pathname === "/sessions/restore" && req.method === "POST") {
+    const body = await readBody(req);
+    if (!isJsonObject(body)) return invalidBody(res);
+    try { return json(res, 200, await restoreSessions(body)); }
+    catch (error) { return json(res, Number.isInteger(error.status) ? error.status : 500, { error: typeof error.status === "number" ? error.message : "Could not restore the sessions" }); }
+  }
+  // Moving a session's work (checkout and Claude Code conversation) to
+  // another device; the app starts the agent there and stops the original.
+  if (url.pathname === "/sessions/move" && req.method === "POST") {
+    const body = await readBody(req);
+    if (!isJsonObject(body)) return invalidBody(res);
+    try { return json(res, 200, await moveSessionWork(body)); }
+    catch (error) { return json(res, Number.isInteger(error.status) ? error.status : 500, { error: typeof error.status === "number" ? error.message : "Could not move the session's work" }); }
   }
   if (url.pathname === "/create" && req.method === "POST") {
     const body = await readBody(req);

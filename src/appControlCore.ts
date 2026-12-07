@@ -85,6 +85,16 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
     // Typing into an open tile runs a command there; a new tile needs no question.
     const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
     if (tile) options = { title: "Resume a conversation in this tile?", message: `Types the ${sessionAgent(args.agent)?.label ?? "agent"} resume command for conversation ${String(args.sessionId)} into ${state.tileTitles[tile.id] ?? tile.name} and runs it there.`, confirmLabel: "Resume here" };
+  } else if (action === "move_session_to_device") {
+    // The same move the tile's Move menu offers: the original session stops afterwards.
+    const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
+    const device = state.activeDevices.find(item => item.id === args.deviceId);
+    if (tile && device) options = {
+      title: "Move this session?",
+      message: `Move ${state.tileTitles[tile.id] ?? tile.name} to ${device.name}? Its branch, commits and uncommitted files go along, and a Claude Code conversation is resumed there. Anything the checkout on ${device.name} has of its own is saved as a checkpoint first. The original session stops once the new one runs.${args.waitForIdle === true ? " A busy agent is waited for first." : ""}`,
+      confirmLabel: "Move session",
+      danger: true,
+    };
   } else if (action === "clear_notifications" && useNotifications.getState().items.length) {
     options = { title: "Clear notification history?", message: "Permanently remove all notification history on this device? This cannot be undone.", confirmLabel: "Clear history", danger: true };
   } else if (action === "configure_power" && ((args.keepAwake === true && !usePower.getState().enabled) || (args.onBattery === true && !usePower.getState().onBattery))) {

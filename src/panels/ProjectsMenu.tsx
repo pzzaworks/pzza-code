@@ -5,7 +5,7 @@ import { notify } from "../state/notifications";
 import { Modal } from "../ui/Modal";
 import { DEFAULT_PROJECT_ROOT, bindProjectOperations, hasUnresolvedProjectSync, summarizeProjectSync, updateProjectSyncPreferences, useProjectSyncPreferences } from "../state/projectSync";
 import { hasUnsavedEditors } from "../editorChanges";
-import { syncEffects } from "../appControlConfirmations";
+import { syncSkips, syncSteps } from "../appControlConfirmations";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Copy, Folder, FolderPlus, FolderSync, ListChecks, Loader2, RefreshCw, X } from "lucide-react";
@@ -788,6 +788,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
   const rows = useMemo(() => scan
     ? buildRows(scan, migrateRepoOptions(opts, scan), devicesOff)
     : [], [scan, opts, devicesOff]);
+  const enabledCount = rows.filter((row) => opts.repos[row.projectId]?.enabled !== false).length;
   const resultFor = (deviceId: string, projectId: string) =>
     sync?.devices.find((d) => d.id === deviceId)?.results.find((r) => r.projectId === projectId);
   const envsFor = (deviceId: string, projectId: string) =>
@@ -1112,18 +1113,48 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
           <p className="set-note">Each repository has its own sync and environment switches on the Repositories page.</p>
 
       </div>
-      <Modal open={confirmSync} onClose={() => setConfirmSync(false)} title={syncing ? "Sync in progress" : "Sync projects"} size="sm">
-        <p className="move-q">{syncing ? "Syncing projects under" : "Sync enabled projects under"} <b>{root}</b>{syncing ? "." : "?"}</p>
-        {syncing ? <p className="set-note" role="status">{cancelling ? "Cancellation requested. Active repositories finish safely before sync stops." : "You can stop remaining work. Active repository operations finish safely first."}</p> : null}
-        <p className="set-note">{syncRefs.length ? syncRefs.map((device) => device.name).join(", ") : "No devices are enabled. Choose devices in Settings → Sync & repositories."}</p>
-        {scanning ? <ScanProgress progress={scanProgress} /> : null}
-        {!scanning && scan ? <p className="set-note">{rows.filter(row => opts.repos[row.projectId]?.enabled !== false).length} enabled projects · {syncRefs.length} devices</p> : null}
-        {error ? <p className="set-note" role="alert">{error}</p> : null}
-        <p className="set-note">{syncEffects(opts)}</p>
+      <Modal open={confirmSync} onClose={() => setConfirmSync(false)} title={syncing ? "Sync in progress" : "Sync projects"} size="md" className="settings-dialog">
+        {/* Laid out like the Sync preferences page it summarizes: sections, then one row per choice. */}
+        <div className="settings-hub-content">
+        <section className="settings-section">
+          <h3>Projects</h3>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <span><Folder aria-hidden="true" /> {root}</span>
+              <small>{scanning ? "Scanning devices…" : scan ? `${enabledCount} enabled ${enabledCount === 1 ? "project" : "projects"}` : "Not scanned yet"}</small>
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <span>Devices</span>
+              {syncRefs.length ? (
+                <span className="sync-devices">
+                  {syncRefs.map((device) => <span key={device.id} title={device.host || "This device"}><DeviceIcon host={device.host} /> {device.name}</span>)}
+                </span>
+              ) : <small role="alert">None are in sync. Turn one on under Devices in sync on the Preferences page.</small>}
+            </div>
+          </div>
+          {scanning ? <ScanProgress progress={scanProgress} /> : null}
+          {syncing ? <p className="set-note" role="status">{cancelling ? "Stopping. Repositories being synced right now finish safely first." : "Cancel sync stops the remaining projects. Repositories being synced right now finish safely first."}</p> : null}
+          {error ? <p className="set-note" role="alert">{error}</p> : null}
+        </section>
+        <section className="settings-section">
+          <h3>What sync does</h3>
+          {syncSteps(opts).map((step) => (
+            <div className="settings-row" key={step.title}>
+              <div className="settings-row-copy"><span>{step.title}</span><small>{step.detail}</small></div>
+              <span className={`sync-step-state ${step.on ? "is-on" : ""}`}>{step.on ? "On" : "Off"}</span>
+            </div>
+          ))}
+          <p className="set-note">Always left as they are: {syncSkips(opts).replace(/^./, (first) => first.toLowerCase())}</p>
+        </section>
+        </div>
+        <div className="settings-hub-content settings-dialog-actions">
         <div className="modal-actions">
           <button className="btn" disabled={cancelling} onClick={() => syncing ? void cancelSync() : setConfirmSync(false)}>{syncing ? cancelling ? "Stopping…" : "Cancel sync" : "Cancel"}</button>
           {!scan && !scanning ? <AsyncButton className="btn" loading={scanning} icon={RefreshCw} onClick={() => void runScan()}>Retry scan</AsyncButton> : null}
           <AsyncButton className="btn btn-danger" loading={syncing} disabled={scanning || !scan || syncRefs.length === 0} icon={FolderSync} onClick={() => void runSync()}>Sync projects</AsyncButton>
+        </div>
         </div>
       </Modal>
     </div>

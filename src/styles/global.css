@@ -3902,7 +3902,7 @@ html.is-dragging-tile, html.is-dragging-tile * { cursor: grabbing !important; us
 }
 
 /* Text visibility changes foreground roles, never whole-panel opacity. */
-:root[data-transparency="on"][data-text-visibility="on"] .modal.settings-hub { --muted: var(--visibility-settings-muted); }
+:root[data-transparency="on"][data-text-visibility="on"] .modal:is(.settings-hub, .settings-dialog) { --muted: var(--visibility-settings-muted); }
 :root[data-text-visibility="on"] :is(.modal-title, .menu-title, .set-title, .settings-section > h3, .settings-section > h4, .notification-title strong) { color: var(--heading-text); }
 
 /* ---------- Settings modal ---------- */
@@ -6462,3 +6462,6 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .notification-content .notification-body.is-clamped { -webkit-line-clamp: 3; }
 .notification-content .notification-body.is-clamped-long { -webkit-line-clamp: 6; }
 .notification-row > .notification-more { display: block; margin: -4px 12px 10px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* The tile move popup's device group, under its workspaces. */
+.layout-pop .tile-move-devices { margin-top: 6px; padding-top: 9px; border-top: 1px solid var(--divider); }
+.layout-pop .menu-item > .device-os-icon { flex: 0 0 auto; opacity: 0.85; }

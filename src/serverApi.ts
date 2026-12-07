@@ -570,6 +570,115 @@ export async function renameSession(name: string, newName: string, host?: string
 }
 
 // Create a tmux session up front, optionally bound to a specific agent account.
+/** One window of a device's session as its terminal server reports it (server/lib/session-restore.js). */
+export interface LayoutWindow { index: number; panes: number; command: string; history: number; path: string }
+/** A device's boot, its terminal server ("" when none runs) and its sessions. */
+export interface SessionLayout { boot: string; server: string; sessions: { name: string; windows: LayoutWindow[] }[] }
+
+export async function fetchSessionLayout(host: string, signal?: AbortSignal): Promise<SessionLayout> {
+  const response = await agentFetch(`${SERVER_HTTP}/sessions/layout?host=${encodeURIComponent(host)}`, { signal: signal ?? AbortSignal.timeout(25000) });
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok || !value || typeof value !== "object") throw new Error("Session layout unavailable");
+  const v = value as Record<string, unknown>;
+  const sessions = Array.isArray(v.sessions) ? v.sessions.flatMap((entry: unknown) => {
+    if (!entry || typeof entry !== "object") return [];
+    const s = entry as Record<string, unknown>;
+    if (typeof s.name !== "string" || !Array.isArray(s.windows)) return [];
+    const windows = s.windows.flatMap((item: unknown) => {
+      if (!item || typeof item !== "object") return [];
+      const w = item as Record<string, unknown>;
+      return Number.isInteger(w.index) ? [{ index: w.index as number, panes: Number(w.panes) || 1, command: typeof w.command === "string" ? w.command : "", history: Number(w.history) || 0, path: typeof w.path === "string" ? w.path : "" }] : [];
+    });
+    return windows.length ? [{ name: s.name, windows }] : [];
+  }) : [];
+  return { boot: typeof v.boot === "string" ? v.boot : "", server: typeof v.server === "string" ? v.server : "", sessions };
+}
+
+/** A session to create again: its windows with folder and the agent that ran there. */
+export interface RestoreSessionInput {
+  name: string;
+  windows: { index: number; path: string; agent?: { id: string; mode: string | null; account: string | null; conversation?: string } }[];
+}
+export interface RestoreSessionsResult { restored: string[]; resumed: string[]; failed: { session: string; error: string }[] }
+
+export async function restoreDeviceSessions(host: string, sessions: RestoreSessionInput[]): Promise<RestoreSessionsResult> {
+  const response = await agentFetch(`${SERVER_HTTP}/sessions/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ host, sessions }),
+    signal: AbortSignal.timeout(sessions.length * 25000 + 5000),
+  });
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok || !value || typeof value !== "object") throw new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : "Could not restore the sessions.");
+  const v = value as Record<string, unknown>;
+  const names = (field: unknown) => (Array.isArray(field) ? field.filter((item): item is string => typeof item === "string") : []);
+  const failed = Array.isArray(v.failed) ? v.failed.flatMap((item: unknown) => {
+    if (!item || typeof item !== "object") return [];
+    const f = item as Record<string, unknown>;
+    return typeof f.session === "string" ? [{ session: f.session, error: typeof f.error === "string" ? f.error : "" }] : [];
+  }) : [];
+  return { restored: names(v.restored), resumed: names(v.resumed), failed };
+}
+
+/** Where a session's work landed on the device it moved to (server/lib/session-move.js). */
+export interface MovedSessionWork {
+  /** The session's folder on the target device. */
+  folder: string;
+  top: string;
+  branch: string | null;
+  head: string;
+  /** Files changed against HEAD that came along uncommitted. */
+  changes: number;
+  /** Untracked files too large to carry, left on the source device. */
+  skipped: number;
+  /** The checkout did not exist on the target device and was cloned. */
+  cloned: boolean;
+  /** The checkpoint holding the target checkout's own work from before the move, if it had any. */
+  backup: number | null;
+  /** A local branch of the same name on the target that the move replaced, kept at refs/pzzacode/move-replaced. */
+  replaced: string | null;
+  conversation: { id: string; account: string | null; accountMissing: boolean } | null;
+}
+
+function parseMovedSessionWork(value: unknown): MovedSessionWork | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const text = (field: unknown): field is string => typeof field === "string";
+  const count = (field: unknown): number => (typeof field === "number" && Number.isSafeInteger(field) && field >= 0 ? field : 0);
+  if (!text(v.folder) || !v.folder.startsWith("/") || !text(v.top) || !text(v.head)) return null;
+  const moved = v.conversation as Record<string, unknown> | null | undefined;
+  const conversation = moved && typeof moved === "object" && text(moved.id)
+    ? { id: moved.id, account: text(moved.account) ? moved.account : null, accountMissing: moved.accountMissing === true }
+    : null;
+  return {
+    folder: v.folder, top: v.top, head: v.head,
+    branch: text(v.branch) ? v.branch : null,
+    changes: count(v.changes), skipped: count(v.skipped),
+    cloned: v.cloned === true,
+    backup: typeof v.backup === "number" && Number.isSafeInteger(v.backup) ? v.backup : null,
+    replaced: text(v.replaced) ? v.replaced : null,
+    conversation,
+  };
+}
+
+/**
+ * Carries a session's checkout (and, for Claude Code, its conversation) from
+ * one device to another ("" = this device). The session itself keeps running.
+ */
+export async function moveSessionWork(input: { from: string; to: string; folder: string; conversation?: string; account?: string }, signal?: AbortSignal): Promise<MovedSessionWork> {
+  const response = await agentFetch(`${SERVER_HTTP}/sessions/move`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  });
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : "Could not move the session's work.");
+  const moved = parseMovedSessionWork(value);
+  if (!moved) throw new Error("The device returned an unexpected answer.");
+  return moved;
+}
+
 export async function createSession(
   name: string,
   cwd?: string,

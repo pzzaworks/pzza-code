@@ -18,6 +18,19 @@ export const THIS_MAC: Device = { id: "this-mac", name: "This Device", host: "lo
 
 export const DEFAULT_DEVICES: Device[] = [THIS_MAC];
 
+/** Longest device name, the same bound app control's add_device and rename_device accept. */
+export const DEVICE_NAME_MAX = 128;
+
+/**
+ * A device name as it is saved: trimmed, single-line and within
+ * DEVICE_NAME_MAX; undefined when nothing usable is left.
+ */
+export function cleanDeviceName(name: string): string | undefined {
+  // Control characters are dropped: names show in one-line labels and notices.
+  const cleaned = [...name].filter((char) => char >= " " && char !== "\u007f").join("").trim().slice(0, DEVICE_NAME_MAX).trim();
+  return cleaned || undefined;
+}
+
 // Name of the device a session runs on: no host = this device, otherwise the
 // matching device (or the raw host when it is not in the list).
 export function deviceNameFor(devices: Device[], host?: string): string {

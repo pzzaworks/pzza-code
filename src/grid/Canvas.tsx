@@ -39,8 +39,10 @@ import {
 } from "lucide-react";
 import { fileTileFolder, fileTilePath, isFileTile, isSessionTile, sessionTileById, useStore, workspaceSpans, type FileTile, type Session, type Tile } from "../state/store";
 import { openTerminalInFileTile, useFileTileConversions } from "../openFiles";
-import { deviceForHost, deviceNameFor } from "../devices";
+import { deviceForHost, deviceNameFor, hasRemoteDevice } from "../devices";
 import { Modal } from "../ui/Modal";
+import { MoveSessionDialog } from "./MoveSessionDialog";
+import { moveTargets } from "../sessionMove";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { copyToClipboard, Terminal } from "../terminal/Terminal";
 import { TileCodePanel } from "../lazySurfaces";
@@ -481,6 +483,7 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
   const tileTitles = useStore((s) => s.tileTitles);
   const renameTile = useStore((s) => s.renameTile);
   const devices = useStore((s) => s.devices);
+  const activeDevices = useStore((s) => s.activeDevices);
   const tileCode = useStore((s) => s.tileCode);
   const toggleTileCode = useStore((s) => s.toggleTileCode);
   const setTileCodeRoot = useStore((s) => s.setTileCodeRoot);
@@ -530,6 +533,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
   // "Move to workspace" popup, opened from a tile's toolbar button.
   const assignSession = useStore((s) => s.assignSession);
   const [moveFor, setMoveFor] = useState<{ id: string; x: number; y: number } | null>(null);
+  // "Move session" dialog, opened from the same popup's device list.
+  const [moveDevice, setMoveDevice] = useState<{ tileId: string; deviceId: string } | null>(null);
   // Re-render once the full icon set loads, so custom workspace icons show.
   useWorkspaceIconSet();
   const closeTileMenus = useCallback(() => setMoveFor(null), []);
@@ -1554,8 +1559,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
             ...parts.actions,
             move: (<button
               className="tile-btn"
-              title="Move to workspace"
-              aria-label="Move to workspace"
+              title={hasRemoteDevice(activeDevices) ? "Move to workspace or device" : "Move to workspace"}
+              aria-label={hasRemoteDevice(activeDevices) ? "Move to workspace or device" : "Move to workspace"}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1728,6 +1733,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
         </div>
       </Modal>
 
+      {moveDevice ? <MoveSessionDialog tileId={moveDevice.tileId} deviceId={moveDevice.deviceId} onClose={() => setMoveDevice(null)} /> : null}
+
       {moveFor
         ? createPortal(
             <div className="layout-pop-backdrop pzza-portal" onMouseDown={() => setMoveFor(null)}>
@@ -1740,7 +1747,11 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
                   const target = tiles.find((x) => x.id === moveFor.id);
                   const key = target ? wsKeyOf(target) : "";
                   const current = sessionWs[key] ?? DEFAULT_WORKSPACE_ID;
-                  return workspaces.map((w) => {
+                  // A terminal tile can also move to another device (see sessionMove.ts).
+                  const devicesTo = target && isSessionTile(target) ? moveTargets(target.id) : [];
+                  return <>
+                  {devicesTo.length ? <div className="menu-head-title">Workspace</div> : null}
+                  {workspaces.map((w) => {
                     const Icon = workspaceIcon(w.icon);
                     return <button
                       key={w.id}
@@ -1754,7 +1765,23 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
                       <Icon size={14} className="ws-tab-icon" style={w.color ? { color: w.color } : undefined} aria-hidden="true" />
                       {w.name}
                     </button>;
-                  });
+                  })}
+                  {devicesTo.length ? <div className="menu-head-title tile-move-devices">Device</div> : null}
+                  {devicesTo.map((device) => (
+                    <button
+                      key={device.id}
+                      className="menu-item"
+                      title={`Move this session to ${device.name}`}
+                      onClick={() => {
+                        setMoveDevice({ tileId: moveFor.id, deviceId: device.id });
+                        setMoveFor(null);
+                      }}
+                    >
+                      <DeviceIcon device={device} size={14} />
+                      {device.name}
+                    </button>
+                  ))}
+                  </>;
                 })()}
               </div>
             </div>,
