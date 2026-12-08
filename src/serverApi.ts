@@ -4,6 +4,7 @@
 // port, so the agent is reached on the same hostname at its own port.
 import type { RemoteSession } from "./connection";
 import type { DeviceOs } from "./devices";
+import type { DeviceProcessList, DeviceStats, DockerContainerAction, DockerOverview, ProcessSignal } from "./deviceHubTypes";
 import { HAS_TAURI } from "./tauriEnv";
 import { createAgentConnection } from "./agentConnection";
 import { validSessionCreatedAt, validWindowId, type LocatedWindow } from "./windowIdentity";
@@ -952,6 +953,42 @@ export async function deleteFile(root: string, path: string, host?: string): Pro
   return res.json();
 }
 
+/** Makes an empty file or folder at `path` (inside `root`); refused with 409 when anything is already there. */
+export async function createFsEntry(root: string, path: string, kind: "file" | "folder", host?: string): Promise<{ path: string }> {
+  const res = await agentFetch(`${SERVER_HTTP}/fs/create`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ root, path, kind, host }),
+  });
+  const value: unknown = await res.json().catch(() => null);
+  const body = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  if (!res.ok) throw Object.assign(new Error(typeof body.error === "string" && body.error ? body.error : `create ${res.status}`), { status: res.status });
+  if (typeof body.path !== "string") throw new Error("The device did not confirm the new item.");
+  return { path: body.path };
+}
+
+/** One file or folder's metadata. `modified` is milliseconds since the epoch. */
+export interface FsStat {
+  path: string;
+  name: string;
+  type: "file" | "dir" | "link" | "other";
+  size: number;
+  modified: number;
+}
+const FS_STAT_TYPES: readonly FsStat["type"][] = ["file", "dir", "link", "other"];
+
+export async function fetchFileStat(path: string, host?: string, signal?: AbortSignal): Promise<FsStat> {
+  const res = await agentFetch(`${SERVER_HTTP}/fs/stat?path=${encodeURIComponent(path)}${hostQ(host)}`, { signal });
+  const value: unknown = await res.json().catch(() => null);
+  const body = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  if (!res.ok) throw Object.assign(new Error(typeof body.error === "string" && body.error ? body.error : `stat ${res.status}`), { status: res.status });
+  const type = FS_STAT_TYPES.find((entry) => entry === body.type);
+  if (typeof body.path !== "string" || typeof body.name !== "string" || !type || !Number.isFinite(body.size) || !Number.isFinite(body.modified)) {
+    throw new Error("Invalid item details from the device.");
+  }
+  return { path: body.path, name: body.name, type, size: body.size as number, modified: body.modified as number };
+}
+
 export async function listDir(
   path?: string,
   host?: string,
@@ -1787,3 +1824,66 @@ export async function fetchAgentSessions(host: string, query: AgentSessionsQuery
   const total = "total" in value ? count(value.total) : undefined;
   return { sessions, total: total ?? sessions.length, agents, partial: "partial" in value && value.partial === true };
 }
+
+// Devices hub: live stats, processes and Docker on one device. `host` is ""
+// for this device, otherwise the device's user@host.
+async function hubError(response: Response, fallback: string): Promise<Error> {
+  const value: unknown = await response.json().catch(() => null);
+  return new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : fallback);
+}
+const hubQuery = (host: string, extra = "") => `?host=${encodeURIComponent(host)}${extra}`;
+async function hubPost<T>(path: string, body: Record<string, unknown>, fallback: string): Promise<T> {
+  const response = await agentFetch(`${SERVER_HTTP}${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw await hubError(response, fallback);
+  return response.json() as Promise<T>;
+}
+
+export async function fetchDeviceStats(host: string, signal?: AbortSignal): Promise<DeviceStats> {
+  const response = await agentFetch(`${SERVER_HTTP}/device/stats${hubQuery(host)}`, { signal });
+  if (!response.ok) throw await hubError(response, "Live stats are unavailable from this device.");
+  return response.json() as Promise<DeviceStats>;
+}
+
+export async function fetchDeviceProcesses(host: string, limit = 200, signal?: AbortSignal): Promise<DeviceProcessList> {
+  const response = await agentFetch(`${SERVER_HTTP}/device/processes${hubQuery(host, `&limit=${limit}`)}`, { signal });
+  if (!response.ok) throw await hubError(response, "Processes are unavailable from this device.");
+  return response.json() as Promise<DeviceProcessList>;
+}
+
+/** Signals one process; `name` must still match the running process, so a reused PID is never hit. */
+export const signalDeviceProcess = (host: string, pid: number, name: string, signal: ProcessSignal) =>
+  hubPost<{ pid: number; signal: ProcessSignal }>("/device/process/signal", { host, pid, name, signal }, "Could not signal the process.");
+
+export async function fetchDockerOverview(host: string, signal?: AbortSignal): Promise<DockerOverview> {
+  const response = await agentFetch(`${SERVER_HTTP}/device/docker${hubQuery(host)}`, { signal });
+  if (!response.ok) throw await hubError(response, "Docker is unavailable on this device.");
+  return response.json() as Promise<DockerOverview>;
+}
+
+export const dockerContainerAction = (host: string, id: string, action: DockerContainerAction) =>
+  hubPost<{ id: string; action: DockerContainerAction }>("/device/docker/container", { host, id, action }, `Could not ${action} the container.`);
+
+/** The last `lines` log lines of a container, with secrets redacted. */
+export async function fetchDockerLogs(host: string, id: string, lines = 300, signal?: AbortSignal): Promise<string[]> {
+  const response = await agentFetch(`${SERVER_HTTP}/device/docker/logs${hubQuery(host, `&id=${encodeURIComponent(id)}&lines=${lines}`)}`, { signal });
+  if (!response.ok) throw await hubError(response, "Container logs are unavailable.");
+  const value: unknown = await response.json();
+  return value && typeof value === "object" && "lines" in value && Array.isArray(value.lines) ? value.lines.filter((line): line is string => typeof line === "string") : [];
+}
+
+export interface DeviceReconnect {
+  host: string;
+  /** False when no shared connection was open (the next one signs in fresh anyway). */
+  closed: boolean;
+  detail: string;
+}
+/**
+ * Retires the shared SSH connection to another device (`ssh -O stop`) so the
+ * next command signs in again, e.g. to pick up a new docker group membership.
+ * Open terminal tiles keep their connection; port forwards on it end once its
+ * last session closes, so after `closed: true` release and reconcile that
+ * device's forwards to re-create them on the new connection.
+ */
+export const reconnectDevice = (host: string) => hubPost<DeviceReconnect>("/device/reconnect", { host }, "Could not reconnect to this device.");

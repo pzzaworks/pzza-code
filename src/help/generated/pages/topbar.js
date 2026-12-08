@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -17,13 +18,26 @@ function _createMdxContent(props) {
         children: "Agent sessions"
       }), " lists past agent conversations from every session so you can resume one, and ", _jsx(_components.strong, {
         children: "Quick Chat"
-      }), " opens a small chat with your agent right in a dropdown. Once you add a remote device, ", _jsx(_components.strong, {
+      }), " opens a small chat with your agent right in a dropdown. ", _jsx(_components.strong, {
+        children: "Devices"
+      }), " shows every device with live meters and opens the ", _jsx(_components.a, {
+        href: "/docs/devices-hub",
+        children: "Devices hub"
+      }), ". It also holds ", _jsx(_components.strong, {
+        children: "Sync"
+      }), ", which lines up your repositories across devices, ", _jsx(_components.strong, {
+        children: "Ports"
+      }), ", which lists open ports and the ones you forward, and ", _jsx(_components.strong, {
+        children: "Desktop"
+      }), ", which shows a remote Linux desktop. Prefer separate buttons for those? Turn on ", _jsx(_components.strong, {
         children: "Sync projects"
-      }), " lines up your repositories with it and ", _jsx(_components.strong, {
+      }), ", ", _jsx(_components.strong, {
         children: "Remote desktop"
-      }), " shows its Linux desktop. ", _jsx(_components.strong, {
+      }), " or ", _jsx(_components.strong, {
         children: "Port manager"
-      }), " lists open ports and what runs on them, plus the ones you forward."]
+      }), " in ", _jsx(_components.strong, {
+        children: "Settings → General → Menu buttons"
+      }), "."]
     }), "\n", _jsxs(_components.p, {
       children: ["The next group keeps you informed: ", _jsx(_components.strong, {
         children: "Agent usage"

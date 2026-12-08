@@ -1,0 +1,55 @@
+/* Devices hub > Files: a path bar, the tree and the picked item's details. */
+.fm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; box-sizing: border-box; padding: 14px 18px 18px; container-type: inline-size; font-size: var(--fs-md); }
+
+.fm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fm-roots { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); background: var(--surface-alt); }
+.fm-roots > button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); padding: 4px 9px; font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.fm-roots > button:hover { color: var(--text); }
+.fm-roots > button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #00000012; }
+.fm-go { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; }
+.fm-go .field-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-sm); font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
+.fm-icon-btn { width: 30px; padding: 0; }
+.fm :is(button, input):focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+
+.fm-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.fm-crumb { display: inline-flex; align-items: center; min-width: 0; }
+.fm-crumb-sep { flex: 0 0 auto; opacity: 0.6; }
+.fm-crumbs button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--r-xs); background: transparent; color: inherit; padding: 2px 5px; font: inherit; cursor: pointer; }
+.fm-crumbs button:hover { background: var(--surface-alt); color: var(--text); }
+.fm-crumbs button[aria-current] { color: var(--text); font-weight: 550; }
+
+.fm-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+.fm-panes { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 320px); flex: 1; min-height: 0; border: 1px solid var(--hairline); border-radius: var(--r-md); overflow: hidden; }
+.fm-tree { min-height: 0; overflow: auto; padding: 6px; border-right: 1px solid var(--divider); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.fm-details { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; overflow: auto; padding: 14px 16px; }
+
+.fm-title { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+.fm-title-icon { flex: 0 0 auto; margin-top: 1px; color: var(--muted); }
+.fm-title > div { display: grid; gap: 3px; min-width: 0; }
+.fm-title strong { font-size: var(--fs-lg); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.fm-path { color: var(--muted); font-family: ui-monospace, monospace; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+
+.fm-rows { display: flex; flex-direction: column; margin: 0; }
+.fm-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; }
+.fm-row + .fm-row { border-top: 1px solid var(--divider); }
+.fm-row dt { color: var(--muted); }
+.fm-row dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+
+.fm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.fm-actions .btn { height: 28px; padding: 0 10px; border-radius: var(--r-sm); font-weight: 500; }
+.fm-status { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.fm-status[role="alert"] { color: var(--danger-foreground, var(--danger)); }
+
+.fm-dialog { display: flex; flex-direction: column; gap: 8px; }
+.fm-field { display: flex; flex-direction: column; gap: 6px; }
+.fm-field > span { font-weight: 500; }
+.fm-field .field-input { width: 100%; font-family: ui-monospace, monospace; font-size: var(--fs-sm); border-radius: var(--r-sm); }
+.fm-dialog-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.fm-dialog-error { margin: 0; color: var(--danger-foreground, var(--danger)); font-size: var(--fs-sm); }
+
+/* A narrow hub stacks the details under the tree. */
+@container (max-width: 560px) {
+  .fm-panes { grid-template-columns: 1fr; grid-template-rows: minmax(160px, 1fr) auto; }
+  .fm-tree { border-right: 0; border-bottom: 1px solid var(--divider); }
+}

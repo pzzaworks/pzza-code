@@ -1,5 +1,8 @@
 import { SESSION_AGENT_IDS } from "./session-agents.js";
 
+// The Devices hub's tabs, as in src/state/deviceHub.ts (server/test/app-control-device.test.js keeps them equal).
+export const DEVICE_HUB_TABS = ["overview", "monitor", "processes", "docker", "files"];
+
 const text = (maxLength = 128) => ({ type: "string", minLength: 1, maxLength, pattern: "^[^\\u0000-\\u001f\\u007f]+$" });
 const boolean = { type: "boolean" };
 const list = (items, maxItems = 64) => ({ type: "array", items, maxItems });
@@ -32,4 +35,8 @@ export const DEVICE_APP_COMMANDS = {
   configure_power: command("Set Keep agents running (the Mac does not sleep while the app is open) and whether it also holds on battery, matching Settings. Turning either on asks the user to confirm. Setting up the lid-close helper is only done from Settings.", { keepAwake: boolean, onBattery: boolean }),
   check_updates: command("Check for a signed app update without installing it. Returns running state; poll get_updates."),
   install_update: command("Begin installing the exact previously checked version. Returns running state; poll get_updates. Does not restart the app.", { version: text(80) }, ["version"]),
+  open_device_hub: command("Open the Devices hub window, optionally on a configured device (from get_state devices) and tab. Keeps the current device or tab when one is omitted. get_state runtime.deviceHub shows what is open.", { deviceId: text(), tab: { type: "string", enum: [...DEVICE_HUB_TABS] } }),
+  configure_device_hub: command("Change what the Devices hub and the top bar's Devices menu may fetch: liveStats (master switch), menuMeters (meters in the Devices menu), interval (refresh in ms: 1000, 2500, 5000 or 10000), pausedDevices (device IDs whose live stats are off; replaces the list) and docker (whether the Docker view loads). Nothing polls in the background either way. Returns the saved preferences.", {
+    liveStats: boolean, menuMeters: boolean, interval: { type: "integer", minimum: 1000, maximum: 10000 }, pausedDevices: { ...list(text(), 64), uniqueItems: true }, docker: boolean,
+  }),
 };

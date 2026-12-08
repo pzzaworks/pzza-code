@@ -73,9 +73,9 @@ function fmtResetShort(iso: string | null): string {
 // number shows - a nearly-exhausted window is red whether it reads "5% left"
 // or "95% used".
 function barColor(used: number): string {
-  if (used >= 90) return "#e5484d";
-  if (used >= 70) return "#d9a441";
-  return "#5fb37f";
+  if (used >= 90) return "var(--level-danger)";
+  if (used >= 70) return "var(--level-warn)";
+  return "var(--level-ok)";
 }
 
 type Mode = UsageMode;

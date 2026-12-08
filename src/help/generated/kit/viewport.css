@@ -20,6 +20,11 @@
 .pz .menu.wtm-setup-pop {
   max-height: calc(calc(100 * var(--pz-vh, 1vh)) - 24px)
 }
+.pz .modal.dh-modal {
+  width: min(1160px, calc(calc(100 * var(--pz-vw, 1vw)) - 32px));
+  height: min(calc(88 * var(--pz-vh, 1vh)), 840px);
+  max-height: calc(calc(100 * var(--pz-vh, 1vh)) - 32px)
+}
 .pz .menu-panel.quick-chat-panel { max-width: calc(calc(100 * var(--pz-vw, 1vw)) - 24px)
 }
 .pz .quick-chat-terminal { height: min(440px, calc(48 * var(--pz-vh, 1vh)))

@@ -127,7 +127,7 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
   // The repository: the task's when retrying, else the last one used on this
   // device, else the active tile's folder, else the most recent folder.
   const activeTile = tiles.find((tile) => tile.id === activeId);
-  const activeFolder = activeTile && isFileTile(activeTile) ? (host ? undefined : fileTileFolder(activeTile))
+  const activeFolder = activeTile && isFileTile(activeTile) ? ((activeTile.host ?? "") === host ? fileTileFolder(activeTile) : undefined)
     : activeTile && (activeTile.host ?? "") === host
     ? activeTile.path ?? allSessions.find((session) => session.name === (activeTile.session ?? activeTile.name))?.path ?? activeTile.cwd : undefined;
   const initialRepo = (id: string) => rememberedRepo(id) ?? (activeFolder?.startsWith("/") ? activeFolder : undefined) ?? readRecentFolders()[id]?.[0] ?? "";

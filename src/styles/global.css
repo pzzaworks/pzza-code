@@ -14,6 +14,13 @@
 
 :root {
   --topbar-h: 42px;
+  /* Fill colors for how full something is (usage limits, CPU, memory, disk):
+     vivid so a bar reads at a glance on any theme; text keeps the theme inks. */
+  --level-ok: #5fb37f;
+  --level-warn: #d9a441;
+  --level-danger: #e5484d;
+  /* The empty part of a level bar until the appearance rules (near the end) set it per theme. */
+  --level-track: color-mix(in srgb, var(--text) 14%, transparent);
   /* Room around and between tiles (Settings → Spacing); set on the root. */
   --space: 10px;
   /* Tiles keep one corner radius from the scale, whatever the spacing. */
@@ -2604,7 +2611,6 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
 .usage-bar {
   height: 6px;
   border-radius: var(--r-xs);
-  background: var(--surface-alt);
   overflow: hidden;
 }
 .usage-bar-fill {
@@ -6082,7 +6088,7 @@ html[data-transparency="on"] .tile-code { background: transparent; }
 .toolbar-icon-anchor { position: relative; display: inline-flex; }
 .corner-badge { position: absolute; top: -6px; left: calc(100% - 7px); display: inline-flex; align-items: center; justify-content: center; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-text); font-size: var(--fs-xs); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
 .usage-chip { display: inline-flex; align-items: center; gap: 5px; }
-.usage-chip-meter { position: relative; width: 22px; height: 4px; border-radius: 2px; overflow: hidden; background: var(--border); }
+.usage-chip-meter { position: relative; width: 22px; height: 4px; border-radius: 2px; overflow: hidden; }
 .usage-chip-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; }
 .usage-chip-pct { min-width: 3ch; text-align: right; }
 .notification-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; }
@@ -6200,18 +6206,19 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
    a raised thumb with a firm edge, full-strength text and a soft shadow. */
 :root[data-appearance="light"] :is(.segmented, .usage-seg, .settings-segment, .code-diff-mode) { background: var(--opaque-surface-alt, var(--surface-alt)); border-color: var(--hairline-strong); }
 :root[data-appearance="light"] :is(.segmented-on, .usage-seg > .on, .settings-segment > button[aria-pressed="true"], .code-diff-mode > button.on) { background: var(--input); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgb(31 35 40 / 16%), 0 1px 1px rgb(31 35 40 / 8%); }
-/* Meters and progress bars: the unfilled part keeps a quiet, visible tone. */
-:root[data-appearance="light"] :is(.usage-bar, .usage-chip-meter) { background: var(--track); }
-/* Dark: the unfilled part is a translucent shade of the bar it sits on, so
-   it reads darker while glass still shows through, with a faint edge so the
-   fill's share reads at a glance. */
-:root[data-appearance="dark"] :is(.usage-bar, .usage-chip-meter) {
-  background: rgb(0 0 0 / 30%);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-:root[data-appearance="light"] .dictation-download progress { -webkit-appearance: none; appearance: none; border: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--track); }
-:root[data-appearance="light"] .dictation-download progress::-webkit-progress-bar { background: var(--track); }
-:root[data-appearance="light"] .dictation-download progress::-webkit-progress-value { background: var(--accent); }
+/* Meters and progress bars, every one in the app: the unfilled part keeps a
+   quiet, visible tone (--level-track). Light: the theme's track ink. Dark: a
+   translucent shade of whatever it sits on, so it reads darker on any card
+   while glass still shows through, with a faint edge so the fill's share
+   reads at a glance. Ring gauges draw the same tone as their stroke. */
+:root[data-appearance="light"] { --level-track: var(--track); }
+:root[data-appearance="dark"] { --level-track: rgb(0 0 0 / 30%); }
+:is(.usage-bar, .usage-chip-meter, .chart-meter-track, .chart-core-bar) { background: var(--level-track); }
+:root[data-appearance="dark"] :is(.usage-bar, .usage-chip-meter, .chart-meter-track, .chart-core-bar) { box-shadow: inset 0 0 0 1px var(--hairline); }
+.dictation-download progress { -webkit-appearance: none; appearance: none; border: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--level-track); }
+.dictation-download progress::-webkit-progress-bar { background: var(--level-track); }
+.dictation-download progress::-webkit-progress-value { background: var(--accent); border-radius: var(--r-xs); }
+:root[data-appearance="dark"] .dictation-download progress { box-shadow: inset 0 0 0 1px var(--hairline); }
 /* The active workspace tab and tile are marked by a line, not only a shade. */
 :root[data-appearance="light"] .ws-tab-active { color: var(--text); font-weight: 600; }
 :root[data-appearance="light"] :where(.tile.tile-active:not(.tile-selected)) { border-color: var(--control-border); }

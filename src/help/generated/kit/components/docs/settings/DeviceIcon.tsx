@@ -15,12 +15,41 @@ const MARKS = {
   },
 } as const;
 
-export function DeviceIcon({ os, size = 14 }: { os: keyof typeof MARKS; size?: number }) {
+type DeviceOs = keyof typeof MARKS;
+
+export function DeviceIcon({ os, size = 14 }: { os: DeviceOs; size?: number }) {
   const { title, path } = MARKS[os];
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className="device-os-icon" role="img" aria-label={title}>
       <title>{title}</title>
       <path d={path} />
+    </svg>
+  );
+}
+
+// Only the macOS mark repeats (on nearly every demo tile), so only it becomes a
+// shared symbol; the rare Linux mark stays inline.
+const MAC_MARK_ID = "device-os-mac";
+
+/** The macOS mark as an SVG symbol, rendered once per page by TileIconSprite. */
+export function MacMarkSymbol() {
+  return (
+    <symbol id={MAC_MARK_ID} viewBox="0 0 24 24">
+      <path d={MARKS.mac.path} />
+    </symbol>
+  );
+}
+
+/**
+ * DeviceIcon for the tile header's device pill: the same element and label,
+ * with the macOS mark drawn from MacMarkSymbol instead of repeating its path.
+ */
+export function TileDeviceIcon({ os, size = 14 }: { os: DeviceOs; size?: number }) {
+  if (os !== "mac") return <DeviceIcon os={os} size={size} />;
+  return (
+    <svg width={size} height={size} fill="currentColor" className="device-os-icon" role="img" aria-label={MARKS.mac.title}>
+      <title>{MARKS.mac.title}</title>
+      <use href={`#${MAC_MARK_ID}`} />
     </svg>
   );
 }

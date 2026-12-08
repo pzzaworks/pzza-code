@@ -60,7 +60,7 @@ function _createMdxContent(props) {
       children: "Open the dev server on localhost"
     }), "\n", _jsx(PortsDemo, {}), "\n", _jsxs(_components.p, {
       children: ["In ", _jsx(_components.strong, {
-        children: "Settings → Connections → Port forwarding"
+        children: "Settings → Devices → Port forwarding"
       }), ", pick the ", _jsx(_components.strong, {
         children: "Source device"
       }), ", where the services listen, and the ", _jsx(_components.strong, {
@@ -69,9 +69,11 @@ function _createMdxContent(props) {
         children: "localhost"
       }), ". Then turn it on."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Press ", _jsx(_components.strong, {
-        children: "Port manager"
-      }), " in the menu bar. Forwarded ports appear under ", _jsx(_components.strong, {
+      children: ["Open ", _jsx(_components.strong, {
+        children: "Devices"
+      }), " in the menu bar and press ", _jsx(_components.strong, {
+        children: "Ports"
+      }), ". Forwarded ports appear under ", _jsx(_components.strong, {
         children: "Forwarded"
       }), ", grouped by the session that started them, and ", _jsx(_components.strong, {
         children: "Open localhost"

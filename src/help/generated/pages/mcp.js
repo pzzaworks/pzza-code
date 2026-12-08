@@ -14,7 +14,7 @@ function _createMdxContent(props) {
       children: ["PzzaCode ships an MCP server, ", _jsx(_components.code, {
         children: "pzzacode-mcp"
       }), ", that lets your agents work with your devices, files and sessions. Set it up in ", _jsx(_components.strong, {
-        children: "Settings → Connections → MCP integrations"
+        children: "Settings → Connections"
       }), "."]
     }), "\n", _jsxs(_components.p, {
       children: ["Under ", _jsx(_components.strong, {

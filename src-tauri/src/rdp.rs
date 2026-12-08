@@ -234,15 +234,15 @@ pub struct RdpFailure {
 
 pub(crate) fn failure(code: &'static str) -> RdpFailure {
     let message = match code {
-        "RDP_INVALID_OPTIONS" => "Check the remote server address and desktop account in Settings → Connections → Remote desktop.",
+        "RDP_INVALID_OPTIONS" => "Check the remote server address and desktop account in Settings → Devices → Remote desktop.",
         "RDP_CREDENTIALS" => "Could not read the remote desktop credentials. Check the saved account and Keychain access, then try again.",
-        "RDP_SETUP_FAILED" => "Remote Login is not set up on the server. Set it up in Settings → Connections → Remote desktop, then try again.",
-        "RDP_DEVICE_SETUP_FAILED" => "Remote Login setup did not finish on the server. Run it in Terminal from Settings → Connections → Remote desktop to see why.",
+        "RDP_SETUP_FAILED" => "Remote Login is not set up on the server. Set it up in Settings → Devices → Remote desktop, then try again.",
+        "RDP_DEVICE_SETUP_FAILED" => "Remote Login setup did not finish on the server. Run it in Terminal from Settings → Devices → Remote desktop to see why.",
         "RDP_DEVICE_UNSUPPORTED" => "This server cannot run Remote Login. It needs GNOME 46 or newer with GDM, installed with apt or dnf.",
         "RDP_CHECK_FAILED" => "Could not check the server. Check its SSH connection, then try again.",
         "RDP_DESKTOP_LOCKED" => "The server's desktop is locked. Enable Remote Login on the server, or unlock its desktop before connecting.",
         "RDP_SSH_FAILED" => "Could not reach the server over SSH. Check its SSH connection, then try again.",
-        "RDP_VIEWER_MISSING" => "The desktop viewer is missing. Install it in Settings → Connections → Remote desktop, then try again.",
+        "RDP_VIEWER_MISSING" => "The desktop viewer is missing. Install it in Settings → Devices → Remote desktop, then try again.",
         "RDP_AUTH_FAILED" => "The server rejected the desktop login. Check its Remote Login credentials, then try again.",
         _ => "The remote desktop connection closed. Check Remote Login on the server and its SSH connection, then try again.",
     };

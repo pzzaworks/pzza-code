@@ -1,0 +1,168 @@
+/* Small charts (Sparkline, Meter, RingGauge, CoreGrid). One series color per
+   tone from the theme: accent for plain values, a quiet text-derived second
+   series, and the reserved status colors only past warning and danger marks.
+   Values and labels keep the text inks; only marks carry color. */
+
+.chart-tone-accent { --chart-color: var(--accent); }
+.chart-tone-secondary { --chart-color: color-mix(in oklab, var(--accent) 30%, var(--text)); }
+/* Levels (meters, gauges, cores) share the usage bars' vivid fills. */
+.chart-tone-ok { --chart-color: var(--level-ok); }
+.chart-tone-warn { --chart-color: var(--level-warn); }
+.chart-tone-danger { --chart-color: var(--level-danger); }
+
+/* ---------- Sparkline ---------- */
+.chart-spark {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  color: var(--chart-color);
+}
+.chart-spark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.chart-spark-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-spark-cross {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--hairline-strong);
+  pointer-events: none;
+}
+.chart-spark-readout {
+  position: absolute;
+  top: -2px;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.chart-spark-readout.is-left { translate: calc(-100% - 12px) 0; }
+
+/* ---------- Meter ---------- */
+.chart-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.chart-meter-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.chart-meter-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-meter-value {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chart-meter-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  /* A solid track, like the usage bars, so the empty part reads too. */
+  background: var(--level-track);
+}
+.chart-meter.is-compact .chart-meter-track { height: 4px; border-radius: 2px; }
+.chart-meter-fill {
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--chart-color);
+  transition: width 0.4s ease-out, background-color 0.2s;
+}
+
+/* ---------- Ring gauge ---------- */
+.chart-ring {
+  position: relative;
+  flex: 0 0 auto;
+  color: var(--chart-color);
+}
+.chart-ring > svg { display: block; }
+.chart-ring-track { stroke: var(--level-track); }
+.chart-ring-fill {
+  stroke: currentColor;
+  transition: stroke-dasharray 0.4s ease-out, stroke 0.2s;
+}
+.chart-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Core grid ---------- */
+.chart-cores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14px, 1fr));
+  gap: 6px 4px;
+}
+.chart-core {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.chart-core-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 18px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--level-track);
+}
+.chart-core-fill {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: var(--chart-color);
+  transition: height 0.4s ease-out, background-color 0.2s;
+}
+.chart-core-index {
+  color: var(--muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-meter-fill,
+  .chart-ring-fill,
+  .chart-core-fill { transition: none; }
+}

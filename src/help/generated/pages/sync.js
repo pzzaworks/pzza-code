@@ -13,9 +13,15 @@ function _createMdxContent(props) {
   if (!SyncDemo) _missingMdxReference("SyncDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(SyncDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Sync keeps the Git projects under one folder the same on all your devices. Once you add a remote device, a ", _jsx(_components.strong, {
-        children: "Sync projects"
-      }), " button shows up in the menu bar. Press it and PzzaCode scans every device, then asks you to confirm: the dialog lists the devices, how many projects are enabled and exactly what the sync will change. Confirm with ", _jsx(_components.strong, {
+      children: ["Sync keeps the Git projects under one folder the same on all your devices. Once you add a remote device, open ", _jsx(_components.strong, {
+        children: "Devices"
+      }), " in the menu bar and press ", _jsx(_components.strong, {
+        children: "Sync"
+      }), ". PzzaCode scans every device, then asks you to confirm: the dialog lists the devices, how many projects are enabled and each thing a sync does, marked ", _jsx(_components.strong, {
+        children: "On"
+      }), " or ", _jsx(_components.strong, {
+        children: "Off"
+      }), ". Confirm with ", _jsx(_components.strong, {
         children: "Sync projects"
       }), "."]
     }), "\n", _jsxs(_components.p, {
@@ -36,14 +42,24 @@ function _createMdxContent(props) {
       children: "Repositories"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
-        children: "Settings → Sync → Repositories"
+        children: "Settings → Devices → Sync → Repositories"
       }), " shows one card per project, found on any device. Expand a card to compare each device's branch, commit, uncommitted and untracked files, and how far it is ahead of or behind its upstream, along with the project's remote, baseline and env files. The ", _jsx(_components.strong, {
         children: "attention"
       }), " filter narrows the list to projects Sync cannot handle on its own. ", _jsx(_components.strong, {
         children: "Rescan"
       }), " checks every device again, and ", _jsx(_components.strong, {
         children: "Sync all"
-      }), " opens the same confirmation as the menu bar button."]
+      }), " opens the same confirmation as ", _jsx(_components.strong, {
+        children: "Sync"
+      }), " in the Devices menu."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["A device that cannot reach your private repositories says so in its row. ", _jsx(_components.strong, {
+        children: "GitHub sign-in needed"
+      }), " offers ", _jsx(_components.strong, {
+        children: "Set up GitHub"
+      }), ", and a device without git offers ", _jsx(_components.strong, {
+        children: "Install git"
+      }), ". Either one opens a terminal on that device to finish the setup, and the note clears on the next scan."]
     }), "\n", _jsxs(_components.p, {
       children: ["Every card has a ", _jsx(_components.strong, {
         children: "sync"
@@ -58,7 +74,7 @@ function _createMdxContent(props) {
       children: "Preferences"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
-        children: "Settings → Sync → Preferences"
+        children: "Settings → Devices → Sync → Preferences"
       }), " sets what a sync may do:"]
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsxs(_components.li, {

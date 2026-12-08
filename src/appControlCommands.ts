@@ -55,9 +55,9 @@ export function appControlSnapshot(context: AppControlContext) {
       return {
         id: tile.id,
         name: state.tileTitles[tile.id] || tile.name,
-        // A file or folder tile is an editor on this device's file or folder, with no terminal.
+        // A file or folder tile is an editor on a device's file or folder, with no terminal; host "" is this device.
         ...(tile.kind === "file"
-          ? tile.folder !== undefined ? { kind: "folder" as const, folder: tile.folder } : { kind: "file" as const, file: tile.file }
+          ? tile.folder !== undefined ? { kind: "folder" as const, folder: tile.folder, host: tile.host ?? "" } : { kind: "file" as const, file: tile.file, host: tile.host ?? "" }
           : { kind: "session" as const, session: tile.session ?? tile.name, window: tile.window, host: tile.host ?? state.connection.host ?? "" }),
         workspaceId: workspaceFor(state, tile, context.defaultWorkspaceId),
         hidden: state.hiddenTiles.includes(tile.id),

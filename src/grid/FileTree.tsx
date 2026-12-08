@@ -240,6 +240,8 @@ interface TreeActions {
   drag: (item: TreeItem | null) => void;
   drop: (directory: string) => void;
   canDrop: (directory: string) => boolean;
+  // Set when folders are selectable too (a click opens them and picks them).
+  selectDir?: (item: TreeItem) => void;
 }
 const TreeContext = createContext<TreeActions | null>(null);
 const FILE_DRAG = "application/x-pzza-file";
@@ -264,12 +266,16 @@ function TreeNode({ path, name, isDir, depth, activePath, onOpenFile, host }: {
   const item = { path, name, isDir };
   return <>
     <button
-      className={`ft-row ${!isDir && activePath === path ? "on" : ""} ${over ? "ft-drop-target" : ""}`}
+      className={`ft-row ${activePath === path && (!isDir || actions?.selectDir) ? "on" : ""} ${over ? "ft-drop-target" : ""}`}
       style={{ paddingLeft: 8 + depth * 12 }}
       title={name}
       disabled={actions?.busy}
       aria-expanded={isDir ? expanded : undefined}
-      onClick={() => isDir ? actions?.toggle(path) : onOpenFile(path)}
+      onClick={() => {
+        if (!isDir) return onOpenFile(path);
+        actions?.toggle(path);
+        actions?.selectDir?.(item);
+      }}
       onMouseDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); actions?.menu(item, event.clientX, event.clientY); }}
       onKeyDown={(event) => {
@@ -310,8 +316,10 @@ function TreeNode({ path, name, isDir, depth, activePath, onOpenFile, host }: {
   </>;
 }
 
-export function FolderTree({ root, activePath, onOpenFile, onPickRoot, host, control }: {
+export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRoot, host, control }: {
   root: string; activePath?: string; onOpenFile: (path: string) => void; host?: string;
+  // With it, a click on a folder also picks it (and activePath marks it).
+  onSelectDir?: (path: string, name: string) => void;
   // Clicking the root row picks a different root folder.
   onPickRoot: () => void;
   control?: { revision: number; path?: string; expanded?: boolean };
@@ -373,6 +381,7 @@ export function FolderTree({ root, activePath, onOpenFile, onPickRoot, host, con
   };
   const actions: TreeActions = {
     revision, busy, expanded,
+    ...(onSelectDir ? { selectDir: (item: TreeItem) => onSelectDir(item.path, item.name) } : {}),
     toggle: path => setExpanded(current => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next; }),
     menu: (item, x, y) => { if (!busy) setMenu({ item, x, y }); },
     drag: (item) => { dragged.current = item; setMenu(null); },
@@ -409,14 +418,15 @@ export function FolderTree({ root, activePath, onOpenFile, onPickRoot, host, con
   };
   return <TreeContext.Provider value={actions}>
     <div className="ft-body">
-      <button className="ft-row ft-root" disabled={busy}
-        title={`${resolvedRoot}\nClick to open a different folder; drop files here to move them into this one`}
-        aria-label={`Change folder (current: ${resolvedRoot.split("/").pop() || resolvedRoot})`}
+      <button className={`ft-row ft-root ${onSelectDir && activePath === resolvedRoot ? "on" : ""}`} disabled={busy}
+        // With selectable folders the root row picks the root itself.
+        title={onSelectDir ? `${resolvedRoot}\nDrop files here to move them into this folder` : `${resolvedRoot}\nClick to open a different folder; drop files here to move them into this one`}
+        aria-label={onSelectDir ? resolvedRoot.split("/").pop() || resolvedRoot : `Change folder (current: ${resolvedRoot.split("/").pop() || resolvedRoot})`}
         onClick={onPickRoot}
         onDragOver={(event) => { if (canDrop(resolvedRoot)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "move"; } }}
         onDrop={(event) => { event.preventDefault(); event.stopPropagation(); actions.drop(resolvedRoot); }}>
         <FolderOpen size={15} /><span className="ft-name">{resolvedRoot.split("/").pop() || resolvedRoot}</span>
-        <span className="ft-root-hint" aria-hidden="true">Change…</span>
+        {onSelectDir ? null : <span className="ft-root-hint" aria-hidden="true">Change…</span>}
       </button>
       {children === null ? <div className="ft-loading"><Loader2 size={12} className="sw-spin" /></div>
         : listingError ? <div className="ft-loading" role="alert">{listingError}</div>

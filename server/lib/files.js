@@ -1,5 +1,6 @@
-// File access for the code view: directory listing, text read, raw byte stream
-// and write, plus pasted-image save. Each has a local branch (this device) and
+// File access for the code view and the Devices hub: directory listing, item
+// details, text read, raw byte stream and write, create, move and delete, plus
+// pasted-image save. Each has a local branch (this device) and
 // an ssh-proxied branch to another device, both bounded to the user's home tree
 // by the guards in paths.js (locally, plus what the user opened in the app).
 import fs from "node:fs";
@@ -15,7 +16,17 @@ import { denied, grantedPath, mimeType, realSafePath, refusalReason, remoteGuard
 import { FILE_MUTATION_SCRIPT } from "./file-mutations.js";
 import { terminalDropRouter } from "./terminal-drop.js";
 
-const FS_ROUTES = new Set(["/fs/move", "/fs/delete", "/fs/list", "/file/read", "/file/raw", "/file/write", "/paste-image"]);
+const FS_ROUTES = new Set(["/fs/move", "/fs/delete", "/fs/create", "/fs/list", "/fs/stat", "/file/read", "/file/raw", "/file/write", "/paste-image"]);
+// The guarded mutation each POST route runs (see FILE_MUTATION_SCRIPT).
+const MUTATION_ROUTES = new Set(["/fs/move", "/fs/delete", "/fs/create"]);
+
+// A device host as a request gives it: "" for this device, the ssh target for
+// another, or null when it is not one (never silently treated as this device).
+const requestHost = (value) => (value === undefined || value === "" ? "" : typeof value === "string" && SSH_TOKEN.test(value) ? value : null);
+
+// One item's metadata as /fs/stat answers it: type is file, dir, link (this
+// device only; another device reports what a link resolves to) or other.
+const statReply = (p, type, size, modified) => ({ path: p, name: path.posix.basename(p) || p, type, size, modified });
 
 const IMAGE_LIMIT = 20 * 1024 * 1024;
 
@@ -356,15 +367,15 @@ export async function filesRouter(req, res, url) {
   if (url.pathname === "/terminal-drop") return terminalDropRouter(req, res, url, json);
   if (!FS_ROUTES.has(url.pathname)) return false;
 
-  if (url.pathname === "/fs/move" || url.pathname === "/fs/delete") {
+  if (MUTATION_ROUTES.has(url.pathname)) {
     if (req.method !== "POST") return json(res, 405, { error: "POST required" }), true;
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "Invalid request" }), true;
-    if (body.host !== undefined && (typeof body.host !== "string" || (body.host && !SSH_TOKEN.test(body.host)))) {
-      return json(res, 400, { error: "Invalid device host" }), true;
-    }
-    const operation = url.pathname === "/fs/move" ? "move" : "delete";
-    const host = body.host || "";
+    const host = requestHost(body.host);
+    if (host === null) return json(res, 400, { error: "Invalid device host" }), true;
+    // /fs/create makes an empty file or folder, never replacing anything there.
+    if (url.pathname === "/fs/create" && body.kind !== "file" && body.kind !== "folder") return json(res, 400, { error: "Invalid kind" }), true;
+    const operation = url.pathname === "/fs/move" ? "move" : url.pathname === "/fs/delete" ? "delete" : body.kind === "folder" ? "mkdir" : "create";
     const command = host ? "ssh" : "python3";
     const args = host
       ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, `python3 -c ${shQuote(FILE_MUTATION_SCRIPT)}`]
@@ -389,8 +400,41 @@ export async function filesRouter(req, res, url) {
     return true;
   }
 
-  const hostParam = url.searchParams.get("host") || "";
-  const fsHost = SSH_TOKEN.test(hostParam) ? hostParam : "";
+  // A host that is not an ssh target is refused: falling back to this device
+  // would read or write a local file the caller meant to reach on another one.
+  const fsHost = requestHost(url.searchParams.get("host") ?? undefined);
+  if (fsHost === null) return json(res, 400, { error: "Invalid device host" }), true;
+
+  if (url.pathname === "/fs/stat") {
+    const requested = url.searchParams.get("path");
+    if (fsHost) {
+      const p = remotePath(requested);
+      if (!p) return json(res, 400, { error: "invalid path" }), true;
+      // Exit 4: nothing there. GNU stat first, then BSD stat (macOS).
+      const cmd = remoteGuard(p, { listOnly: true }) +
+        `if [ -d "$p" ]; then t=dir; elif [ -f "$p" ]; then t=file; elif [ -e "$p" ]; then t=other; else exit 4; fi; ` +
+        `s=$(stat -c '%s %Y' -- "$p" 2>/dev/null || stat -f '%z %m' -- "$p" 2>/dev/null) || exit 5; printf '%s %s %s\\n' "$t" "$s" "$p"`;
+      shOn(fsHost, cmd, (err, out) => {
+        if (denied(out)) return json(res, 403, { error: "outside home" });
+        if (err?.code === 4) return json(res, 404, { error: "Not found" });
+        if (err) return json(res, 502, { error: "Could not read this item on the device" });
+        const match = /^(file|dir|other) (\d+) (\d+) (\/.*)\n?$/.exec(String(out || ""));
+        if (!match) return json(res, 502, { error: "Invalid reply from the device" });
+        return json(res, 200, statReply(match[4], match[1], Number(match[2]), Number(match[3]) * 1000));
+      });
+      return true;
+    }
+    // Metadata only, like a listing: a name the tree shows can be described.
+    const p = safePath(requested, { listOnly: true }) || grantedPath(requested);
+    if (!p) return json(res, 403, { error: "outside home" }), true;
+    try {
+      const st = fs.lstatSync(p);
+      const type = st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+      return json(res, 200, statReply(p, type, st.size, Math.round(st.mtimeMs))), true;
+    } catch (e) {
+      return json(res, e.code === "ENOENT" ? 404 : 500, { error: e.code === "ENOENT" ? "Not found" : String(e.message || e) }), true;
+    }
+  }
 
   if (url.pathname === "/fs/list" && fsHost) {
     const raw = url.searchParams.get("path") || "";
@@ -489,7 +533,8 @@ export async function filesRouter(req, res, url) {
     const expected = body.expectedSha256;
     if (expected !== undefined && (typeof expected !== "string" || !SHA256.test(expected))) return json(res, 400, { error: "invalid file version" }), true;
     const content = body.content ?? "";
-    const writeHost = SSH_TOKEN.test(String(body.host || "")) ? String(body.host) : "";
+    const writeHost = requestHost(body.host);
+    if (writeHost === null) return json(res, 400, { error: "Invalid device host" }), true;
     if (writeHost) {
       const rp = remotePath(body.path);
       if (!rp) return json(res, 400, { error: "invalid path" }), true;

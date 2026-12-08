@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // How long a quit, or a restore at launch, waits for the terminal service
 // start still running from launch: its login-shell probe, launchctl calls and
@@ -18,6 +18,14 @@ const JOURNAL_WAIT: Duration = Duration::from_secs(60);
 // the terminal service (one 4 s tmux call) take at most this long.
 #[cfg(target_os = "macos")]
 const SYSTEM_QUIT_RESERVE: Duration = Duration::from_secs(35);
+
+// How long a quit whose window is already closed may take before the app ends
+// itself anyway: the steps above normally take a few seconds, and nothing the
+// user can see is left to wait for.
+const WINDOWLESS_QUIT_LIMIT: Duration = Duration::from_secs(20);
+
+// How long the process may outlive a finished cleanup before it ends itself.
+const EXIT_AFTER_CLEANUP_LIMIT: Duration = Duration::from_secs(3);
 
 // Whether the app is shutting down: cleanup started, and was not called off.
 // A logout waiting on the app is then answered by cleanup itself.
@@ -141,8 +149,24 @@ fn stop_or_resume(stops: &[Stop<'_>]) -> Result<(), String> {
     Ok(())
 }
 
+/// One line in shutdown.log (the app's log directory): what quitting did and
+/// how long each step took, so a quit that hangs or fails can be traced.
+fn quit_log(app: &tauri::AppHandle, message: impl AsRef<str>) {
+    crate::voice_log::append(app, "shutdown.log", message);
+}
+
+/// Runs one cleanup step and logs how long it took.
+fn timed<T>(app: &tauri::AppHandle, step: &str, run: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let value = run();
+    quit_log(app, format!("{step}: {} ms", started.elapsed().as_millis()));
+    value
+}
+
 fn cleanup(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
+    let started = Instant::now();
+    quit_log(app, "quit: cleanup started");
     // A quit during launch lets the terminal service start finish first, so
     // the stop below releases what that start claims.
     // During a logout, restart or shut down each wait leaves room for the
@@ -151,8 +175,8 @@ fn cleanup(app: &tauri::AppHandle) -> Result<(), String> {
     let budget = |wait: Duration| quit_wait(wait, system_quit::remaining(), SYSTEM_QUIT_RESERVE);
     #[cfg(target_os = "macos")]
     if let Some(startup) = app.try_state::<TerminalStartup>() {
-        if !startup.wait(budget(LAUNCH_WAIT)) {
-            eprintln!("PzzaCode: the local terminal service is still starting; shutting down anyway");
+        if !timed(app, "wait for the terminal service start", || startup.wait(budget(LAUNCH_WAIT))) {
+            quit_log(app, "the local terminal service is still starting; shutting down anyway");
         }
     }
     // A refresh or restore that is running (in any app copy) finishes its
@@ -160,31 +184,35 @@ fn cleanup(app: &tauri::AppHandle) -> Result<(), String> {
     // after this. The hold is released when cleanup fails (the app stays
     // open) and kept until exit otherwise.
     #[cfg(target_os = "macos")]
-    let journal = crate::session_refresh::hold_journal_for_quit(app, budget(JOURNAL_WAIT));
+    let journal = timed(app, "wait for session refresh or restore", || crate::session_refresh::hold_journal_for_quit(app, budget(JOURNAL_WAIT)));
     #[cfg(target_os = "macos")]
     let speech = Stop {
-        stop: &|| app.state::<crate::speech::SpeechState>().shutdown(Duration::from_secs(15)),
+        stop: &|| timed(app, "stop dictation", || app.state::<crate::speech::SpeechState>().shutdown(Duration::from_secs(15))),
         resume: &|| app.state::<crate::speech::SpeechState>().resume(),
     };
-    let rdp = Stop { stop: &crate::rdp::shutdown, resume: &crate::rdp::resume };
+    let rdp = Stop { stop: &|| timed(app, "stop remote desktops", crate::rdp::shutdown), resume: &crate::rdp::resume };
     let agent = Stop {
-        stop: &|| crate::agent::stop(app),
+        stop: &|| timed(app, "stop the device agent", || crate::agent::stop(app)),
         resume: &|| crate::agent::resume(app),
     };
-    stop_or_resume(&[
+    if let Err(error) = stop_or_resume(&[
         #[cfg(target_os = "macos")]
         speech,
         rdp,
         agent,
-    ])?;
+    ]) {
+        quit_log(app, format!("quit: cleanup failed after {} ms: {error}", started.elapsed().as_millis()));
+        return Err(error);
+    }
     // These cannot fail, so they run only once nothing can be called off.
-    app.state::<crate::pty::PtyState>().shutdown();
+    timed(app, "close terminals", || app.state::<crate::pty::PtyState>().shutdown());
     #[cfg(target_os = "macos")]
-    crate::local_tmux::stop();
+    timed(app, "release the terminal service", crate::local_tmux::stop);
     #[cfg(target_os = "macos")]
     if let Some(journal) = journal {
         journal.keep_until_exit();
     }
+    quit_log(app, format!("quit: cleanup finished in {} ms", started.elapsed().as_millis()));
     Ok(())
 }
 
@@ -220,6 +248,9 @@ pub fn handle_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
             app.exit(0);
         }
     }
+    if matches!(event, tauri::RunEvent::Exit) {
+        quit_log(app, "quit: event loop ended");
+    }
     if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
         let shutdown = app.state::<ShutdownState>();
         if shutdown.complete() {
@@ -227,25 +258,64 @@ pub fn handle_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
             // then ends the app itself.
             #[cfg(target_os = "macos")]
             if system_quit::answer(true) {
+                quit_log(app, "quit: answered the system's quit; AppKit ends the app");
                 api.prevent_exit();
             }
             return;
         }
         api.prevent_exit();
+        // Once the window is gone the user has quit: staying alive would only
+        // leave a windowless app in the Dock. Then a failed cleanup still
+        // exits, and a stuck one is ended after WINDOWLESS_QUIT_LIMIT (the
+        // services it stops end with the app: the agent exits when its input
+        // closes, terminals live on in the terminal service, and the session
+        // journal is crash-safe).
+        let windowless = app.webview_windows().is_empty();
+        if windowless {
+            let watchdog_app = app.clone();
+            let watched = shutdown.inner().clone();
+            // A normal exit ends this thread with the process, so waking up at
+            // all means the app is stuck, whether in cleanup or after it.
+            std::thread::spawn(move || {
+                std::thread::sleep(WINDOWLESS_QUIT_LIMIT);
+                let stage = if watched.complete() { "the app had not exited after cleanup" } else { "cleanup was still running" };
+                quit_log(&watchdog_app, format!("quit: {stage} {} s after the window closed; ending the process", WINDOWLESS_QUIT_LIMIT.as_secs()));
+                std::process::exit(code.unwrap_or(0));
+            });
+        }
         let cleanup_app = app.clone();
         let exit_app = app.clone();
         shutdown.start(
             move || {
                 let result = cleanup(&cleanup_app);
-                #[cfg(target_os = "macos")]
                 if let Err(error) = &result {
+                    if windowless {
+                        quit_log(&cleanup_app, format!("quit: exiting although cleanup failed, since no window is open: {error}"));
+                        return Ok(());
+                    }
                     // The app stays open, so the logout or restart cannot go on.
-                    system_quit::answer(false);
-                    show_shutdown_error(&cleanup_app, error);
+                    #[cfg(target_os = "macos")]
+                    {
+                        system_quit::answer(false);
+                        show_shutdown_error(&cleanup_app, error);
+                    }
                 }
                 result
             },
-            move || exit_app.exit(code.unwrap_or(0)),
+            move || {
+                let code = code.unwrap_or(0);
+                quit_log(&exit_app, "quit: exit requested");
+                exit_app.exit(code);
+                // Cleanup is done, so nothing is left to protect: if the event
+                // loop does not end the process shortly (the native Quit
+                // decision can call an exit off), end it here.
+                let fallback_app = exit_app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(EXIT_AFTER_CLEANUP_LIMIT);
+                    quit_log(&fallback_app, format!("quit: still running {} s after cleanup finished; ending the process", EXIT_AFTER_CLEANUP_LIMIT.as_secs()));
+                    std::process::exit(code);
+                });
+            },
         );
     }
 }

@@ -64,7 +64,12 @@ function _createMdxContent(props) {
         children: "⌘O"
       }), ", ", _jsx(Kbd, {
         children: "⌥⌘O"
-      }), ") get a tile of their own, without a terminal. ", _jsx(_components.strong, {
+      }), ") get a tile of their own, without a terminal. The ", _jsx(_components.strong, {
+        children: "Files"
+      }), " tab of the ", _jsx(_components.a, {
+        href: "/docs/devices-hub",
+        children: "Devices hub"
+      }), " opens them the same way on any device. ", _jsx(_components.strong, {
         children: "Open terminal here"
       }), " in that tile's header starts a session in its folder and keeps the file open beside it."]
     }), "\n", _jsxs(_components.p, {

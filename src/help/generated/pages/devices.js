@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
     p: "p",
     strong: "strong",
@@ -30,7 +31,10 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Click a device to expand it. You see its system, whether it is reachable, its uptime, CPU and memory, with ", _jsx(_components.strong, {
         children: "More details"
-      }), " for the hostname, addresses, kernel and connection time. These refresh every 10 seconds. Below them are the device's live tmux sessions, including ones PzzaCode never opened: add one to a workspace from its menu, or terminate it after a confirmation. Terminating kills the tmux session and everything running in it, and cannot be undone."]
+      }), " for the hostname, addresses, kernel and connection time. These refresh every 10 seconds. For live charts, processes, Docker and files, open the device in the ", _jsx(_components.a, {
+        href: "/docs/devices-hub",
+        children: "Devices hub"
+      }), ". Below them are the device's live tmux sessions, including ones PzzaCode never opened: add one to a workspace from its menu, or terminate it after a confirmation. Terminating kills the tmux session and everything running in it, and cannot be undone."]
     }), "\n", _jsx(_components.p, {
       children: "Sessions live in tmux on their own device, so they keep running when PzzaCode closes or the connection drops. The switch next to a device turns it off without removing it: it then leaves pickers, usage, sync, forwarding, remote desktop and the grid until you turn it back on."
     })]

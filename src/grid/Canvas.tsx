@@ -81,6 +81,7 @@ import { compactPath } from "./compactPath";
 import { BroadcastBar, useBroadcastPresence } from "./BroadcastBar";
 import { CheckpointsButton, TileCheckpoints } from "./Checkpoints";
 import { AgentSessionsHost } from "./AgentSessions";
+import { DevicesHubHost } from "../hub/DevicesHubHost";
 import { WorktreesButton, WorktreesHost } from "./Worktrees";
 import { TILES_RENAMED_EVENT, followRenamedSessions, moveAgentToWorktree, movedTilesOf, renameSessionTile } from "../sessionActions";
 import { landWorktree, useWorktreeInfo, useWorktreeTaskTitle, type LandKind, type LandResult } from "../worktreeLand";
@@ -121,9 +122,13 @@ const PreviewSessionIcon = sessionIcon();
 // What differs between a terminal tile and a file tile: its icon, device
 // badge, own header actions, body and footer. Move, maximize and hide are
 // shared (see Canvas's `tile`).
+// The device badge: its OS logo and name, and how the tile relates to it
+// (`title`, "Running on …" by default).
+interface TileDeviceBadge { host?: string; name: string; title?: string }
+
 interface TileParts {
   icon: ReactNode;
-  device?: { host?: string; name: string };
+  device?: TileDeviceBadge;
   actions: Partial<Record<HeaderAction, ReactNode>>;
   bodyClass: string;
   body: ReactNode;
@@ -138,7 +143,7 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, ...even
   icon: ReactNode;
   title: ReactNode;
   shortcut?: number;
-  device?: { host?: string; name: string };
+  device?: TileDeviceBadge;
   actions?: Partial<Record<HeaderAction, ReactNode>>;
 }) {
   // Items can be turned off in Settings; the title, Close and a file tile's
@@ -150,7 +155,7 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, ...even
     <span className="tile-icon">{icon}</span>
     {title}
     {shortcut && shown("shortcut") ? <kbd className="kbd tile-kbd" title="Activate">{tileBadge(shortcut)}</kbd> : null}
-    {device && shown("device") ? <span className="tile-device" title={`Running on ${device.name}`}>
+    {device && shown("device") ? <span className="tile-device" title={device.title ?? `Running on ${device.name}`}>
       <DeviceIcon host={device.host} size={11} /><span className="tile-device-name">{device.name}</span>
     </span> : null}
     <div className="tile-head-spacer" />
@@ -588,8 +593,9 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
       (activeWorkspaceId === ALL_WORKSPACE_ID ||
         (sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === activeWorkspaceId) &&
       !hiddenTiles.includes(t.id) &&
-      // Sessions on a disabled device stay running there but leave the grid.
-      !(isSessionTile(t) && t.host && deviceForHost(devices, t.host)?.disabled),
+      // Sessions on a disabled device stay running there but leave the grid,
+      // and so do file and folder tiles on it.
+      !(t.host && deviceForHost(devices, t.host)?.disabled),
   );
 
   // The grid runs at half resolution: every column unit is at least two CSS
@@ -1354,10 +1360,14 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
     };
   };
 
-  // A file or folder tile is only its editor, full-tile, on this device: no
-  // terminal, footer or device. Its first action turns it into a session.
+  // A file or folder tile is only its editor, full-tile: no terminal or
+  // footer. One on another device wears that device's badge, and its editor
+  // reads and writes there (TileCodePanel takes the tile's host). Its first
+  // action turns it into a session on the same device.
   const fileParts = (t: FileTile): TileParts => {
     const converting = convertingFiles.includes(t.id);
+    const kind = t.folder !== undefined ? "folder" : "file";
+    const deviceName = t.host ? tileDevice(t.host) : "";
     const close = () => {
       void confirmEditorDiscard([t.id]).then((confirmed) => {
         if (!confirmed) return;
@@ -1366,11 +1376,12 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
       });
     };
     return {
-      icon: t.folder !== undefined ? <Folder size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />,
+      icon: kind === "folder" ? <Folder size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />,
+      ...(t.host ? { device: { host: t.host, name: deviceName, title: `This ${kind} is on ${deviceName}` } } : {}),
       actions: {
         terminal: (<button
           className="tile-btn"
-          title={`Open terminal here\nStarts a session in ${fileTileFolder(t)} and keeps this ${t.folder !== undefined ? "folder" : "file"} open beside it`}
+          title={`Open terminal here\nStarts a session in ${fileTileFolder(t)}${t.host ? ` on ${deviceName}` : ""} and keeps this ${kind} open beside it`}
           aria-label="Open terminal here"
           disabled={converting}
           aria-busy={converting || undefined}
@@ -1625,6 +1636,7 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
         <div className="modal-actions"><button className="btn" onClick={() => setRenameError(null)}>Dismiss</button></div>
       </Modal>
       <AgentSessionsHost />
+      <DevicesHubHost />
       <WorktreesHost />
       <div
         ref={gridRef}

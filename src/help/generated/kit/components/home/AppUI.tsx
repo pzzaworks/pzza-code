@@ -21,7 +21,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { DeviceIcon } from "../docs/settings/DeviceIcon";
+import { TileDeviceIcon } from "../docs/settings/DeviceIcon";
 import { TileFooter, type TileFooterInfo } from "../docs/git/TileFooter";
 import { AGENTS, catalogAgent, type AgentId } from "./agents";
 import { useTileSlot } from "./Interactive";
@@ -178,7 +178,7 @@ export interface StripInfo {
 export function Device({ device }: { device: DeviceInfo }) {
   return (
     <span className="tile-device" title={`Running on ${device.name}`}>
-      <DeviceIcon os={device.os} size={11} />
+      <TileDeviceIcon os={device.os} size={11} />
       <span className="tile-device-name">{device.name}</span>
     </span>
   );
@@ -211,12 +211,15 @@ interface HeaderButton {
   pressed?: boolean;
 }
 
+/** The id of a header button's symbol in TileIconSprite. */
+export const tileIconId = (id: string) => `tile-icon-${id}`;
+
 /**
  * A terminal tile's header buttons in the app's order and groups (HEADER_ACTIONS
  * and Canvas's sessionParts in src/grid/Canvas.tsx), for a session whose folder
  * is known, with no checkpoints saved yet, not maximized.
  */
-function headerButtons(codeOpen: boolean): HeaderButton[] {
+export function headerButtons(codeOpen: boolean): HeaderButton[] {
   const code = codeOpen ? "Back to terminal" : "Code editor";
   return [
     { id: "mic", group: "input", icon: Mic, title: "Start dictation" },
@@ -285,7 +288,8 @@ export function TileHead({
       <div className="tile-head-spacer" />
       <div className="tile-actions">
         {buttons.map((button, index) => {
-          const { id, group, icon: Icon, title: tip, label, danger, dialog, pressed } = button;
+          const { id, group, title: tip, label, danger, dialog, pressed } = button;
+          const size = id === "close" ? 14 : 13;
           // A divider goes before the first button of every group but the first.
           const groupStart = index > 0 && buttons[index - 1].group !== group;
           return (
@@ -299,7 +303,9 @@ export function TileHead({
                   aria-haspopup={dialog ? "dialog" : undefined}
                   aria-pressed={id === "fullscreen" ? false : undefined}
                 >
-                  <Icon size={id === "close" ? 14 : 13} aria-hidden={dialog ? true : undefined} />
+                  <svg width={size} height={size} aria-hidden="true">
+                    <use href={`#${tileIconId(id)}`} />
+                  </svg>
                 </button>
               )}
             </span>

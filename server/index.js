@@ -50,6 +50,10 @@ import { SPEND_FRESH_MS, computeSpend } from "./lib/spend.js";
 import { sessionCostRouter } from "./lib/session-cost.js";
 import { agentSessionsRouter } from "./lib/agent-sessions.js";
 import { deviceInfo } from "./lib/device-info.js";
+import { deviceStatsRouter } from "./lib/device-stats.js";
+import { deviceProcessesRouter } from "./lib/device-processes.js";
+import { deviceDockerRouter } from "./lib/device-docker.js";
+import { deviceReconnectRouter } from "./lib/device-remote.js";
 import { deviceOs, doctor, sshHosts } from "./lib/system.js";
 import { mcpConfigs, mcpInstall } from "./lib/mcp.js";
 import { createAppControl, createAppControlRouter } from "./lib/app-control.js";
@@ -126,6 +130,11 @@ async function handleRequest(req, res) {
   // Past agent conversations, of this device or (with ?host=) another one.
   if (await agentSessionsRouter(req, res, url, json)) return;
   if (await quickChatRouter(req, res, url, json)) return;
+  // Devices hub: live stats, processes and Docker of this device or another one over SSH.
+  if (await deviceStatsRouter(req, res, url, json)) return;
+  if (await deviceProcessesRouter(req, res, url, json)) return;
+  if (await deviceDockerRouter(req, res, url, json)) return;
+  if (await deviceReconnectRouter(req, res, url, json)) return;
 
   if (url.pathname === "/capabilities") {
     return json(res, 200, { role: IS_CLIENT ? "client" : "source", forward: IS_CLIENT, host: DEVBOX || null });

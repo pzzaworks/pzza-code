@@ -21,6 +21,7 @@ mod speech;
 mod speech_model;
 mod sshmux;
 mod sys;
+mod temperatures;
 mod session_refresh;
 mod setup;
 mod tmux;
@@ -525,6 +526,7 @@ pub fn run() {
             forward::forward_set,
             forward::forward_reconcile,
             forward::forward_release,
+            forward::forward_live_count,
             rdp::rdp_launch,
             rdp::rdp_is_open,
             rdp::rdp_focus,
@@ -547,6 +549,7 @@ pub fn run() {
             power::power_status,
             power::power_install_helper,
             power::power_open_login_items,
+            temperatures::mac_temperatures,
             open_files::take_opened_files,
             open_panel::pick_and_open,
             open_files::default_editor_status,

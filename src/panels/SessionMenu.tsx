@@ -142,8 +142,8 @@ export function SessionMenu({ close }: { close: () => void }) {
   // One-click folders: the active tile's folder when it lives on the selected
   // device, then this device's recent session folders.
   const activeTile = tiles.find((t) => t.id === activeId);
-  // A file tile's folder is the one holding its file, on this device.
-  const activeFolder = activeTile && isFileTile(activeTile) ? (host ? undefined : fileTileFolder(activeTile))
+  // A file tile's folder is the one holding its file, on the tile's device.
+  const activeFolder = activeTile && isFileTile(activeTile) ? ((activeTile.host ?? "") === host ? fileTileFolder(activeTile) : undefined)
     : activeTile && (activeTile.host ?? "") === host
     ? activeTile.path ?? allSessions.find((s) => s.name === (activeTile.session ?? activeTile.name))?.path ?? activeTile.cwd
     : undefined;

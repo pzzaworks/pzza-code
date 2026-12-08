@@ -33,7 +33,8 @@ function detect(host: string): Promise<DeviceOs> {
   return result;
 }
 
-export function DeviceIcon({ device, host = "", size = 14 }: { device?: Device; host?: string; size?: number }) {
+/** The operating system of a device ("" host is this one), detected once and cached for an hour. */
+export function useDeviceOs(device?: Device, host = ""): DeviceOs {
   const target = device ? deviceHost(device) : host;
   const [detected, setDetected] = useState<{ host: string; os: DeviceOs }>();
   useEffect(() => {
@@ -49,8 +50,14 @@ export function DeviceIcon({ device, host = "", size = 14 }: { device?: Device; 
     refresh();
     return () => { disposed = true; clearTimeout(retry); };
   }, [target]);
-  const os = detected?.host === target ? detected.os : cache.get(target)?.os ?? "unknown";
-  const title = { macos: "macOS", linux: "Linux", windows: "Windows", freebsd: "FreeBSD", unknown: "Operating system unavailable" }[os];
+  return detected?.host === target ? detected.os : cache.get(target)?.os ?? "unknown";
+}
+
+export const DEVICE_OS_LABELS: Record<DeviceOs, string> = { macos: "macOS", linux: "Linux", windows: "Windows", freebsd: "FreeBSD", unknown: "Operating system unavailable" };
+
+export function DeviceIcon({ device, host = "", size = 14 }: { device?: Device; host?: string; size?: number }) {
+  const os = useDeviceOs(device, host);
+  const title = DEVICE_OS_LABELS[os];
   const icon = os === "macos" ? siApple : os === "linux" ? siLinux : os === "freebsd" ? siFreebsd : null;
   if (!icon && os !== "windows") return <Monitor size={size} className="device-os-icon" aria-label={title} />;
   return (

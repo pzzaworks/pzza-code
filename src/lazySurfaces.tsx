@@ -31,7 +31,9 @@ export const ONBOARDING: readonly LazySurface<never>[] = [SetupScreen, Onboardin
 // Settings pages. The Settings window itself stays in the shell: it registers
 // app-control handlers while closed.
 export const SettingsMenu = lazySurface(() => import("./panels/SettingsMenu").then((module) => module.SettingsMenu));
-export const DevicesMenu = lazySurface(() => import("./panels/DevicesMenu").then((module) => module.DevicesMenu));
+export const AllDevicesSettings = lazySurface(() => import("./panels/devices/DevicesSettings").then((module) => module.AllDevicesSettings));
+export const DeviceSettingsPage = lazySurface(() => import("./panels/devices/DevicesSettings").then((module) => module.DeviceSettingsPage));
+export const DeviceLiveSettings = lazySurface(() => import("./panels/DeviceLiveSettings").then((module) => module.DeviceLiveSettings));
 export const ProjectsMenu = lazySurface(() => import("./panels/ProjectsMenu").then((module) => module.ProjectsMenu));
 export const McpMenu = lazySurface(() => import("./panels/McpMenu").then((module) => module.McpMenu));
 export const SetupSettings = lazySurface(() => import("./panels/SetupSettings").then((module) => module.SetupSettings));
@@ -39,7 +41,7 @@ export const About = lazySurface(() => import("./panels/About").then((module) =>
 export const HelpContent = lazySurface(() => import("./panels/HelpModal").then((module) => module.HelpContent));
 export const HelpNav = lazySurface(() => import("./panels/HelpModal").then((module) => module.HelpNav));
 /** Settings opens once all of its pages are loaded, so switching pages never waits either. */
-export const SETTINGS_PAGES: readonly LazySurface<never>[] = [SettingsMenu, DevicesMenu, ProjectsMenu, McpMenu, SetupSettings, About, HelpContent, HelpNav];
+export const SETTINGS_PAGES: readonly LazySurface<never>[] = [SettingsMenu, AllDevicesSettings, DeviceSettingsPage, DeviceLiveSettings, ProjectsMenu, McpMenu, SetupSettings, About, HelpContent, HelpNav];
 
 // Workspace settings and the icon picker (with the full lucide icon set).
 export const WorkspaceSettings = lazySurface(() => import("./panels/WorkspaceSettings").then((module) => module.WorkspaceSettings));

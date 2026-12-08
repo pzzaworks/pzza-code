@@ -10,7 +10,7 @@ import {
 import { fetchSessions, fetchWindows, locateWindows, type RemoteWindow } from "../serverApi";
 import { refreshedIdentity, validSessionCreatedAt, validWindowId, type LocatedWindow } from "../windowIdentity";
 import { HAS_TAURI } from "../tauriEnv";
-import { validHiddenBarItems, type BarItemId } from "../barItems";
+import { DEFAULT_HIDDEN_BAR_ITEMS, validHiddenBarItems, type BarItemId } from "../barItems";
 import {
   ALL_WORKSPACE_ID,
   DEFAULT_WORKSPACES,
@@ -26,8 +26,8 @@ import { AUTO_COLUMNS } from "../grid/autoLayout";
 // A tile open on the canvas: a terminal (Session) or a file shown in the
 // inline editor (FileTile). Tile order IS the grid arrangement - the canvas is
 // a uniform N-column grid, never free-floating. A file tile has no tmux
-// session, PTY or device: code that only makes sense for terminals narrows
-// with isSessionTile.
+// session or PTY (its `host`, like a session's, names the device holding it):
+// code that only makes sense for terminals narrows with isSessionTile.
 export type Tile = Session | FileTile;
 
 // A terminal tile. id === tmux session name (host-namespaced for another device).
@@ -50,18 +50,20 @@ export interface Session {
   host?: string; // ssh target for a session that lives on another device
 }
 
-// A file or folder opened on this device, shown full-tile in the inline
-// editor (its state lives in tileCode like any tile's editor) until it is
-// turned into a terminal. A file tile opens on its file; a folder tile on its
-// folder's tree, with no file open. Their ids are FILE_TILE_PREFIX + file and
-// FOLDER_TILE_PREFIX + folder: session names never contain ":" or "/", so
-// neither can collide with a session tile or with each other.
+// A file or folder opened on this device or another one, shown full-tile in
+// the inline editor (its state lives in tileCode like any tile's editor) until
+// it is turned into a terminal. A file tile opens on its file; a folder tile on
+// its folder's tree, with no file open. Their ids are FILE_TILE_PREFIX + file
+// and FOLDER_TILE_PREFIX + folder, with "host:" before the path on another
+// device (see fileTileId): session names never contain ":" or "/", hosts never
+// contain ":" or "/" and paths start with "/", so no two can collide.
 export type FileTile = OpenedFileTile | FolderTile;
 
 interface EditorTileBase {
   kind: "file";
   id: string;
   name: string; // the file or folder name
+  host?: string; // ssh target of the device holding it; absent for this device
 }
 
 export interface OpenedFileTile extends EditorTileBase {
@@ -76,8 +78,19 @@ export interface FolderTile extends EditorTileBase {
 
 export const FILE_TILE_PREFIX = "file:";
 export const FOLDER_TILE_PREFIX = "folder:";
-export const fileTileId = (file: string): string => `${FILE_TILE_PREFIX}${file}`;
-export const folderTileId = (folder: string): string => `${FOLDER_TILE_PREFIX}${folder}`;
+// An ssh target as the server accepts it (server/lib/shell.js SSH_TOKEN).
+const SSH_TARGET = /^[A-Za-z0-9._][A-Za-z0-9._@-]{0,127}$/;
+/**
+ * The device host a file tile keeps: undefined for this device ("" or
+ * undefined), the ssh target for another one, null when it is not one.
+ */
+export function validFileTileHost(value: unknown): string | undefined | null {
+  if (value === undefined || value === "") return undefined;
+  return typeof value === "string" && SSH_TARGET.test(value) ? value : null;
+}
+const hostPart = (host?: string): string => (host ? `${host}:` : "");
+export const fileTileId = (file: string, host?: string): string => `${FILE_TILE_PREFIX}${hostPart(host)}${file}`;
+export const folderTileId = (folder: string, host?: string): string => `${FOLDER_TILE_PREFIX}${hostPart(host)}${folder}`;
 export const isFileTile = (tile: Tile): tile is FileTile => tile.kind === "file";
 export const isFolderTile = (tile: Tile): tile is FolderTile => tile.kind === "file" && tile.folder !== undefined;
 /** The path a file or folder tile was opened on. */
@@ -245,14 +258,19 @@ const untiedWindowTile = (tile: Tile): boolean => isSessionTile(tile) && tile.wi
 function parseTile(value: unknown): Tile | undefined {
   if (!isFields(value) || !text(value.id)) return undefined;
   if (value.kind === "file") {
+    // A host that is not an ssh target is dropped with its tile: reading it
+    // as this device would show a local file under another device's name.
+    const host = validFileTileHost(value.host);
+    if (host === null) return undefined;
+    const onHost = host ? { host } : {};
     if (value.folder !== undefined) {
       const folder = validFilePath(value.folder);
-      if (!folder || value.file !== undefined || value.id !== folderTileId(folder)) return undefined;
-      return { kind: "file", id: value.id, name: fileBaseName(folder) || folder, folder };
+      if (!folder || value.file !== undefined || value.id !== folderTileId(folder, host)) return undefined;
+      return { kind: "file", id: value.id, name: fileBaseName(folder) || folder, folder, ...onHost };
     }
     const file = validFilePath(value.file);
-    if (!file || value.id !== fileTileId(file)) return undefined;
-    return { kind: "file", id: value.id, name: fileBaseName(file), file };
+    if (!file || value.id !== fileTileId(file, host)) return undefined;
+    return { kind: "file", id: value.id, name: fileBaseName(file), file, ...onHost };
   }
   if (value.kind !== undefined || !text(value.name) || value.id.startsWith(FILE_TILE_PREFIX) || value.id.startsWith(FOLDER_TILE_PREFIX)) return undefined;
   const tile: Session = { id: value.id, name: value.name };
@@ -368,6 +386,17 @@ function loadTileSpans(): WorkspaceTileSpans {
   persist(TILESPAN_KEY, spans);
   try { localStorage.removeItem(LEGACY_TILESPAN_KEY); } catch { /* preview / private mode */ }
   return spans;
+}
+
+// The path and device a new file or folder tile opens on, checked as
+// parseTile checks a stored one, so a tile never opens that would be dropped
+// on the next launch.
+function editorTileTarget(path: string, host: string | undefined): { path: string; host?: string; onHost: { host?: string } } {
+  const valid = validFilePath(path);
+  if (!valid) throw new Error("Choose an absolute file or folder path.");
+  const device = validFileTileHost(host);
+  if (device === null) throw new Error("This device has an unsupported SSH host.");
+  return { path: valid, host: device, onHost: device ? { host: device } : {} };
 }
 
 // Adds a file or folder tile to `workspaceId` with a full-tile editor. Every
@@ -544,12 +573,13 @@ interface ConsoleState {
   closeTile: (id: string) => void;
   /** Opens a file tile for `file` in `workspaceId`, its editor on the file at
    *  full size and rooted at `root`; a tile already open for it is only
-   *  revealed. Returns the tile id. */
-  openFileTile: (file: string, root: string, workspaceId: string) => string;
+   *  revealed. `host` is the ssh target of the device holding the file
+   *  (omitted or "" for this device); an invalid one throws. Returns the tile id. */
+  openFileTile: (file: string, root: string, workspaceId: string, host?: string) => string;
   /** Opens a folder tile for `folder` in `workspaceId`, its editor rooted at
    *  the folder with the tree shown and no file open; a tile already open for
-   *  it is only revealed. Returns the tile id. */
-  openFolderTile: (folder: string, workspaceId: string) => string;
+   *  it is only revealed. `host` as for openFileTile. Returns the tile id. */
+  openFolderTile: (folder: string, workspaceId: string, host?: string) => string;
   /** Shows a tile: switches to its workspace, unhides and focuses it. */
   revealTile: (id: string) => void;
   /** Puts session tile `sessionId` in file or folder tile `fileId`'s grid
@@ -657,7 +687,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     persist(GRAYSCALE_KEY, enabled);
     set({ grayscale: enabled });
   },
-  hiddenBarItems: validHiddenBarItems(load<unknown>(HIDDEN_BAR_ITEMS_KEY, [])),
+  hiddenBarItems: validHiddenBarItems(load<unknown>(HIDDEN_BAR_ITEMS_KEY, DEFAULT_HIDDEN_BAR_ITEMS)),
   setBarItemShown: (id, shown) => {
     const hidden = get().hiddenBarItems.filter(item => item !== id);
     const next = shown ? hidden : [...hidden, id];
@@ -1215,18 +1245,20 @@ export const useStore = create<ConsoleState>((set, get) => ({
       return { tiles, activeId, tileObserved, refreshNonce: state.refreshNonce + 1 };
     }),
 
-  openFileTile: (file, root, workspaceId) => {
-    const id = fileTileId(file);
+  openFileTile: (file, root, workspaceId, host) => {
+    const target = editorTileTarget(file, host);
+    const id = fileTileId(target.path, target.host);
     // A single file reads best on its own; the tree stays a click away.
-    if (!get().tiles.some((tile) => tile.id === id)) set((state) => withEditorTile(state, { kind: "file", id, name: fileBaseName(file), file }, workspaceId, { root, path: file, tree: false }));
+    if (!get().tiles.some((tile) => tile.id === id)) set((state) => withEditorTile(state, { kind: "file", id, name: fileBaseName(target.path), file: target.path, ...target.onHost }, workspaceId, { root, path: target.path, tree: false }));
     get().revealTile(id);
     return id;
   },
 
-  openFolderTile: (folder, workspaceId) => {
-    const id = folderTileId(folder);
+  openFolderTile: (folder, workspaceId, host) => {
+    const target = editorTileTarget(folder, host);
+    const id = folderTileId(target.path, target.host);
     // A folder opens on its tree, ready to pick a file from.
-    if (!get().tiles.some((tile) => tile.id === id)) set((state) => withEditorTile(state, { kind: "file", id, name: fileBaseName(folder) || folder, folder }, workspaceId, { root: folder }));
+    if (!get().tiles.some((tile) => tile.id === id)) set((state) => withEditorTile(state, { kind: "file", id, name: fileBaseName(target.path) || target.path, folder: target.path, ...target.onHost }, workspaceId, { root: target.path }));
     get().revealTile(id);
     return id;
   },

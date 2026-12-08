@@ -231,3 +231,102 @@ print("ok")
   });
   assert.equal(output.trim(), "ok");
 });
+
+test("an invalid device host is refused on every file route instead of falling back to this device", async (t) => {
+  const { root } = await fixture(t);
+  const file = path.join(root, "file.txt");
+  await writeFile(file, "keep\n");
+  for (const host of ["bad host", "-oProxyCommand=bad", "a/b", "x".repeat(200)]) {
+    const query = `path=${encodeURIComponent(file)}&host=${encodeURIComponent(host)}`;
+    for (const route of ["/fs/list", "/fs/stat", "/file/read", "/file/raw"]) {
+      const response = await fetch(`${endpoint}${route}?${query}`);
+      assert.equal(response.status, 400, `${route} with ${host}`);
+      assert.deepEqual(await response.json(), { error: "Invalid device host" });
+    }
+  }
+  for (const host of ["bad host", "-oProxyCommand=bad", 1, null, {}]) {
+    const response = await fetch(`${endpoint}/file/write`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: file, content: "replaced\n", host }),
+    });
+    assert.equal(response.status, 400, `write with ${JSON.stringify(host)}`);
+    assert.equal((await request("create", { root, path: path.join(root, "new"), kind: "file", host })).status, 400);
+  }
+  assert.equal(await readFile(file, "utf8"), "keep\n");
+  await missing(path.join(root, "new"));
+  // No host, or an empty one, still means this device.
+  for (const suffix of ["", "&host="]) {
+    const response = await fetch(`${endpoint}/file/read?path=${encodeURIComponent(file)}${suffix}`);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).content, "keep\n");
+  }
+});
+
+test("create makes an empty file or folder and never replaces anything already there", async (t) => {
+  const { root } = await fixture(t);
+  const file = path.join(root, "notes 'quoted' $(x).md");
+  assert.deepEqual(await request("create", { root, path: file, kind: "file" }), { status: 200, body: { path: file } });
+  assert.equal(await readFile(file, "utf8"), "");
+  const folder = path.join(root, "folder");
+  assert.deepEqual(await request("create", { root, path: folder, kind: "folder" }), { status: 200, body: { path: folder } });
+  assert.ok((await lstat(folder)).isDirectory());
+  await writeFile(file, "keep\n");
+  assert.equal((await request("create", { root, path: file, kind: "file" })).status, 409);
+  assert.equal((await request("create", { root, path: file, kind: "folder" })).status, 409);
+  assert.equal((await request("create", { root, path: folder, kind: "file" })).status, 409);
+  assert.equal(await readFile(file, "utf8"), "keep\n");
+  // A link in the new item's place is never followed.
+  const outside = await mkdtemp(path.join(tmpdir(), "pzza-files-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await symlink(path.join(outside, "target"), path.join(root, "link"));
+  assert.equal((await request("create", { root, path: path.join(root, "link"), kind: "file" })).status, 409);
+  await missing(path.join(outside, "target"));
+  await symlink(outside, path.join(root, "linked-folder"));
+  assert.equal((await request("create", { root, path: path.join(root, "linked-folder", "inside"), kind: "file" })).status, 403);
+  assert.deepEqual(await readdir(outside), []);
+  for (const body of [{ kind: "dir" }, {}, { kind: "file", path: root }, { kind: "file", path: path.join(root, "..", "escape") }, { kind: "folder", path: path.join(root, ".git") }]) {
+    const result = await request("create", { root, path: path.join(root, "unused"), ...body });
+    assert.ok(result.status >= 400 && result.status < 500, JSON.stringify(body));
+  }
+  await missing(path.join(root, "unused"));
+  await missing(path.join(root, ".git"));
+});
+
+test("stat describes an item on this device and over ssh, inside home only", async (t) => {
+  const { root } = await fixture(t);
+  const file = path.join(root, "data.bin");
+  await writeFile(file, "12345");
+  const stat = async (target, host) => {
+    const response = await fetch(`${endpoint}/fs/stat?path=${encodeURIComponent(target)}${host ? `&host=${host}` : ""}`);
+    return { status: response.status, body: await response.json() };
+  };
+  const local = await stat(file);
+  assert.equal(local.status, 200);
+  assert.deepEqual({ ...local.body, modified: typeof local.body.modified }, { path: file, name: "data.bin", type: "file", size: 5, modified: "number" });
+  assert.ok(Math.abs(local.body.modified - Date.now()) < 60_000);
+  assert.equal((await stat(root)).body.type, "dir");
+  assert.equal((await stat(path.join(root, "missing"))).status, 404);
+  assert.equal((await stat("/etc/hosts")).status, 403);
+
+  const execute = childProcess.execFile;
+  const transport = t.mock.method(childProcess, "execFile", (command, args, options, callback) => {
+    if (command !== "ssh") return execute(command, args, options, callback);
+    assert.equal(args.at(-2), "test-device");
+    return execute("sh", ["-c", args.at(-1)], options, callback);
+  });
+  syncBuiltinESMExports();
+  try {
+    const remote = await stat(file, "test-device");
+    assert.equal(remote.status, 200);
+    assert.equal(remote.body.type, "file");
+    assert.equal(remote.body.size, 5);
+    assert.equal(remote.body.name, "data.bin");
+    assert.ok(Math.abs(remote.body.modified - local.body.modified) < 2000);
+    assert.equal((await stat(root, "test-device")).body.type, "dir");
+    // GNU realpath -m resolves a missing path (404); BSD tools cannot, so the guard refuses it (403).
+    assert.ok([403, 404].includes((await stat(path.join(root, "missing"), "test-device")).status));
+    assert.equal((await stat("/etc/hosts", "test-device")).status, 403);
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
+  }
+});

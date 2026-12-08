@@ -1,0 +1,55 @@
+/* The top bar's Devices menu: device cards with live meters, a tools row and
+   footer links, or the port manager as a second view. */
+.menu-panel.devices-menu-panel { padding: 8px; }
+.devices-menu { display: flex; flex-direction: column; gap: 8px; }
+/* Title on the left, the view switch on the right, on one line. */
+.devices-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding: 2px 2px 2px 8px; }
+.devices-menu-title { color: var(--text); font-size: var(--fs-md); font-weight: 600; line-height: 22px; }
+/* The Port manager drops its own inset inside this menu. */
+.devices-menu > .menu-body .ports-tabs { padding-top: 0; }
+
+.devices-menu-cards { display: flex; flex-direction: column; gap: 6px; }
+.devices-card {
+  display: flex; flex-direction: column; gap: 9px; padding: 10px 10px 6px;
+  border: 1px solid var(--hairline); border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-alt) 35%, transparent);
+}
+.devices-card-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.devices-card-icon { display: inline-flex; flex: 0 0 auto; color: var(--muted); }
+.devices-card-name { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+.devices-card-title { overflow: hidden; color: var(--text); font-size: var(--fs-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.devices-card-sub { overflow: hidden; color: var(--muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+
+.devices-status { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.devices-status > i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: 0.6; }
+.devices-status.is-up > i { background: var(--success); opacity: 1; }
+.devices-status.is-down { color: var(--danger-foreground, var(--danger)); }
+.devices-status.is-down > i { background: var(--danger); opacity: 1; }
+.devices-status.is-wait > i { animation: devices-status-pulse 1.2s ease-in-out infinite; }
+@keyframes devices-status-pulse { 50% { opacity: 0.2; } }
+
+.devices-meters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; transition: opacity 0.2s ease; }
+.devices-meters.is-stale { opacity: 0.45; }
+
+.devices-card-actions { display: flex; align-items: center; gap: 2px; margin: 0 -4px; }
+.devices-card-actions .icon-btn { width: 26px; height: 26px; }
+.devices-card-spacer { flex: 1 1 auto; }
+
+.devices-menu-tools { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
+.devices-menu-tool {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 8px;
+  border: 1px solid var(--hairline); border-radius: var(--r-md); background: transparent; color: var(--text);
+  font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.devices-menu-tool:hover:not(:disabled) { background: var(--surface-alt); }
+.devices-menu-tool:disabled { color: var(--muted); cursor: default; opacity: 0.6; }
+.devices-menu-tool > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.devices-menu-footer { display: flex; gap: 2px; padding-top: 6px; border-top: 1px solid var(--divider); }
+.devices-menu-footer > .menu-item { flex: 1 1 0; min-width: 0; padding: 0 6px; justify-content: center; gap: 7px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.devices-menu-footer > .menu-item:hover { color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .devices-status.is-wait > i { animation: none; }
+  .devices-meters { transition: none; }
+}

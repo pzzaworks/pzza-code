@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { HAS_TAURI } from "./tauriEnv";
 import { IS_MAC } from "./shortcuts";
 import { fileBaseName, fileFolder, isFileTile, isFolderTile, useStore, validFilePath } from "./state/store";
-import { THIS_MAC } from "./devices";
+import { THIS_MAC, deviceForHost } from "./devices";
 import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID } from "./workspaces";
 import { createSessionInApp, creationIdle, enqueueLaunch, sessionNameBase, takenSessionNames, uniqueSessionName } from "./sessionActions";
 import { fetchDoctor, fetchGitChanges } from "./serverApi";
@@ -74,10 +74,10 @@ export async function openFileTile(file: OpenedFile, dependencies: OpenFileDepen
   return dependencies.addTile(file.path, editorRoot(file.folder, repository));
 }
 
-/** The file tile showing `path`: opened on it, or with it open in its editor now. */
+/** The file tile on this device showing `path`: opened on it, or with it open in its editor now. */
 export function fileTileFor(path: string): string | null {
   const { tiles, tileCode } = useStore.getState();
-  return tiles.find((tile) => isFileTile(tile) && (tile.file === path || tileCode[tile.id]?.path === path))?.id ?? null;
+  return tiles.find((tile) => isFileTile(tile) && !tile.host && (tile.file === path || tileCode[tile.id]?.path === path))?.id ?? null;
 }
 
 export interface OpenFolderDependencies {
@@ -113,13 +113,13 @@ export async function openFolderTile(folder: string, dependencies: OpenFolderDep
   return dependencies.addTile(folder);
 }
 
-/** The folder tile opened on `folder`, or null. */
+/** The folder tile opened on `folder` on this device, or null. */
 export function folderTileFor(folder: string): string | null {
-  return useStore.getState().tiles.find((tile) => isFolderTile(tile) && tile.folder === folder)?.id ?? null;
+  return useStore.getState().tiles.find((tile) => isFolderTile(tile) && !tile.host && tile.folder === folder)?.id ?? null;
 }
 
 // New tiles go to the active workspace; All stands for the default one.
-function targetWorkspace(): string {
+export function targetWorkspace(): string {
   const { activeWorkspaceId, workspaces } = useStore.getState();
   const selected = activeWorkspaceId === ALL_WORKSPACE_ID ? DEFAULT_WORKSPACE_ID : activeWorkspaceId;
   return workspaces.some((workspace) => workspace.id === selected) ? selected : DEFAULT_WORKSPACE_ID;
@@ -251,6 +251,8 @@ export interface FileTileTerminal {
   /** The file or folder name the session is named after. */
   name: string;
   workspaceId: string;
+  /** The device the tile's file lives on, where the session starts: "" for this device. */
+  host: string;
 }
 
 /** The terminal a file or folder tile opens, or null when `tileId` is not one. */
@@ -259,9 +261,10 @@ export function fileTileTerminal(tileId: string): FileTileTerminal | null {
   const tile = state.tiles.find((entry) => entry.id === tileId);
   if (!tile || !isFileTile(tile)) return null;
   const workspaceId = state.sessionWs[tileId] ?? DEFAULT_WORKSPACE_ID;
-  if (isFolderTile(tile)) return { kind: "folder", cwd: tile.folder, name: tile.name, workspaceId };
+  const host = tile.host ?? "";
+  if (isFolderTile(tile)) return { kind: "folder", cwd: tile.folder, name: tile.name, workspaceId, host };
   const file = validFilePath(state.tileCode[tileId]?.path) ?? tile.file;
-  return { kind: "file", cwd: fileFolder(file), name: fileBaseName(file), workspaceId };
+  return { kind: "file", cwd: fileFolder(file), name: fileBaseName(file), workspaceId, host };
 }
 
 export interface TerminalDependencies {
@@ -273,17 +276,17 @@ export interface TerminalDependencies {
   launch<T>(work: () => Promise<T>): Promise<T>;
   /** Brings the list of sessions on this device up to date. */
   refreshSessions(): Promise<void>;
-  /** Session names already used on this device. */
-  takenNames(): ReadonlySet<string>;
-  /** Creates the session and its tile in `workspaceId`; resolves to the tile id. */
-  createSession(name: string, cwd: string, workspaceId: string): Promise<string>;
+  /** Session names already used on the device `host` names ("" for this one). */
+  takenNames(host: string): ReadonlySet<string>;
+  /** Creates the session and its tile in `workspaceId` on the device `host` names; resolves to the tile id. */
+  createSession(name: string, cwd: string, workspaceId: string, host: string): Promise<string>;
   /** Puts the session tile in the file or folder tile's place, with its editor. */
   replace(fileTileId: string, sessionTileId: string): void;
 }
 
 /**
  * Turns a file or folder tile into a session tile in place: a new session on
- * this device in the file's folder (or the folder itself) takes the tile's
+ * the tile's device in the file's folder (or the folder itself) takes the tile's
  * position and workspace and keeps its editor, split so the terminal shows.
  * Resolves to the session tile id, or null when the user kept unsaved
  * changes. A failure throws and leaves the tile as it was.
@@ -297,8 +300,8 @@ export async function convertFileTile(tileId: string, dependencies: TerminalDepe
     if (!target) throw new Error("This tile is no longer open.");
     await dependencies.refreshSessions().catch(() => {});
     // The name is chosen right before creating, so creations never pick the same one.
-    const name = uniqueSessionName(sessionNameBase(target.name, target.kind), dependencies.takenNames());
-    return dependencies.createSession(name, target.cwd, target.workspaceId);
+    const name = uniqueSessionName(sessionNameBase(target.name, target.kind), dependencies.takenNames(target.host));
+    return dependencies.createSession(name, target.cwd, target.workspaceId, target.host);
   });
   // Edits made while the session started are asked about again; kept, both tiles stay.
   if (dependencies.fileTile(tileId) && await dependencies.confirmDiscard(tileId)) dependencies.replace(tileId, sessionId);
@@ -313,8 +316,13 @@ const TERMINAL_DEPENDENCIES: TerminalDependencies = {
     return work();
   }),
   refreshSessions: () => useStore.getState().loadSessions(),
-  takenNames: () => takenSessionNames(""),
-  createSession: (name, cwd, workspaceId) => createSessionInApp({ name, deviceId: THIS_MAC.id, cwd, workspaceId }),
+  takenNames: host => takenSessionNames(host),
+  createSession: (name, cwd, workspaceId, host) => {
+    // A file tile on a device that is no longer configured (or turned off) has nowhere to start one.
+    const device = host ? deviceForHost(useStore.getState().activeDevices, host) : THIS_MAC;
+    if (!device) throw new Error("This file's device is turned off or no longer configured.");
+    return createSessionInApp({ name, deviceId: device.id, cwd, workspaceId });
+  },
   replace: (fileTileId, sessionTileId) => useStore.getState().replaceFileTile(fileTileId, sessionTileId),
 };
 

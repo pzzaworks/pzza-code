@@ -1,4 +1,3 @@
-import { DeviceIcon } from "../ui/DeviceIcon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleStop, Cpu, Eye, EyeOff, ExternalLink, Globe, LoaderCircle, Search, Server, Settings, SquareTerminal } from "lucide-react";
 import { create } from "zustand";
@@ -8,7 +7,6 @@ import { useScrollEdges } from "../ui/useScrollEdges";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { useStore } from "../state/store";
 import { THIS_MAC, deviceHost, hasRemoteDevice, type Device } from "../devices";
-import { Select } from "../ui/Select";
 import { HAS_TAURI } from "../tauriEnv";
 import {
   fetchCapabilities,
@@ -19,15 +17,15 @@ import {
   stopPortContainer,
   type PortDetails,
   type PortProcess,
-  setForwardEnabled,
   type Capabilities,
 } from "../serverApi";
 import {
   DEFAULT_MIN_PORT,
   DEFAULT_SKIP,
+  forwardLiveCount,
   forwardScan,
   forwardRelease,
-  forwardSet,
+  forwardReconcile,
   openUrl,
   type ForwardStatus,
 } from "../forward";
@@ -95,6 +93,28 @@ export const useForwardedPorts = create<{ count: number | null }>(() => ({ count
 const FORWARD_COUNT_POLL_MS = 60_000;
 export function useForwardedCount(enabled: boolean): number | null {
   const count = useForwardedPorts(state => state.count);
+  const forwarding = useForwardConfig(state => state.enabled);
+  // Native builds: every reconcile publishes the count, but nothing reconciles
+  // while no forwarding view is open, so a tunnel that died meanwhile (its
+  // remote port stopped, its connection closed) would keep its count. A local
+  // check of the app's own forwards keeps it true without opening SSH.
+  useEffect(() => {
+    if (!HAS_TAURI || !enabled) return;
+    if (!forwarding) { useForwardedPorts.setState({ count: 0 }); return; }
+    let alive = true;
+    const tick = () => {
+      void forwardLiveCount().then(live => { if (alive) useForwardedPorts.setState({ count: live }); }).catch(() => undefined);
+    };
+    const onVisibility = () => { if (document.visibilityState === "visible") tick(); };
+    tick();
+    const stop = visibleInterval(tick, FORWARD_COUNT_POLL_MS, { catchUp: false });
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enabled, forwarding]);
   useEffect(() => {
     if (HAS_TAURI || !enabled) return;
     let alive = true;
@@ -132,76 +152,87 @@ function queueForwarding<T>(task: () => Promise<T>): Promise<T> {
   forwardingQueue = operation;
   return operation;
 }
+/** Releases a device's forwards in turn with every other forwarding change (e.g. after its SSH connection was replaced). */
+export const releaseForwardingQueued = (host: string): Promise<void> => queueForwarding(() => forwardRelease(host));
 export function reconcileSelectedForwarding(host: string, enabled: boolean, isActive: () => boolean = () => true): Promise<ForwardStatus> {
   return queueForwarding(async () => {
     const check = () => { if (!isActive()) throw new Error("Forwarding view changed."); };
     check();
     if (enabled) forwardingHost = host;
     else if (forwardingHost === host) forwardingHost = "";
-    const scan = await forwardScan(host, DEFAULT_SKIP, DEFAULT_MIN_PORT);
-    const ports = enabled ? scan.wanted.filter(port => !scan.forwarded.includes(port)) : scan.forwarded;
-    for (const port of ports) { check(); await forwardSet(host, port, enabled); }
+    // On: one native reconcile adds every wanted port and cancels this app's
+    // forwards the device no longer wants (a port that closed, or one that is
+    // not worth mirroring). Off: every forward this app added is cancelled.
+    if (!enabled) { await forwardRelease(host); check(); }
+    const status = enabled
+      ? await forwardReconcile(host, DEFAULT_SKIP, DEFAULT_MIN_PORT)
+      : await forwardScan(host, DEFAULT_SKIP, DEFAULT_MIN_PORT);
     check();
-    const status = ports.length ? await forwardScan(host, DEFAULT_SKIP, DEFAULT_MIN_PORT) : scan;
     // Same number the panel shows: nothing counts as forwarded while disabled.
     useForwardedPorts.setState({ count: enabled ? status.forwarded.length : 0 });
     return status;
   });
 }
 
-function ForwardConfig({
-  serverId,
-  clientId,
-  onServer,
-  onClient,
-}: {
-  serverId: string;
-  clientId: string;
-  onServer: (id: string) => void;
-  onClient: (id: string) => void;
-}) {
-  const devices = useStore((s) => s.activeDevices);
-
-  const server = devices.find((d) => d.id === serverId);
-
-  return (
-    <section className="settings-section" aria-label="Forwarding connection">
-      <div className="settings-form">
-        <div className="settings-field"><span>Source device</span><Select value={serverId} onChange={onServer} options={devices.map(device => ({ value: device.id, label: device.name, sub: device.host, icon: <DeviceIcon device={device} /> }))} /><small>Services listen on this device.</small></div>
-        <div className="settings-field"><span>Receiver</span><Select value={clientId} onChange={onClient} options={devices.map(device => ({ value: device.id, label: device.name, sub: device.host, icon: <DeviceIcon device={device} /> }))} /><small>Forwarded services open on localhost.</small></div>
-      </div>
-      <p className="set-note">This device mirrors listening ports from {server?.name ?? "the source"} through SSH.</p>
-    </section>
-  );
+// Keeps the selected source's forwards in step with the saved switch while a
+// view shows them (the Port manager, a device's Settings page), and reports
+// what is forwarded. Native builds only: they own the SSH tunnels.
+export function useForwardingStatus(host: string | null, active: boolean, refreshToken = 0) {
+  const enabled = useForwardConfig((state) => state.enabled);
+  const [status, setStatus] = useState<ForwardStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const scanQueue = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => { setStatus(null); }, [host]);
+  useEffect(() => {
+    if (!host || !active) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setLoading(true); setError("");
+    const tick = () => {
+      const task = scanQueue.current.then(async () => {
+        if (!alive) return;
+        try {
+          const next = await reconcileSelectedForwarding(host, enabled, () => alive);
+          if (alive) { setStatus(next); setError(""); }
+        } catch {
+          if (alive) setError("Could not update forwarding. Check the source device and SSH connection. Retrying…");
+        } finally {
+          if (alive) { setLoading(false); timer = setTimeout(tick, POLL_MS); }
+        }
+      });
+      scanQueue.current = task;
+      return task;
+    };
+    void tick();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [host, enabled, active, refreshToken]);
+  return { status, loading, error, enabled };
 }
 
-export function PortsMenu({ active = true, onLoadingChange, onOpenSettings }: {
+/** The device whose ports are forwarded here: the saved source, else the first enabled remote device. */
+export function forwardingSourceId(serverId: string, devices: readonly Device[]): string {
+  return serverId && devices.some((device) => device.id === serverId) ? serverId : devices.find((device) => device.id !== THIS_MAC.id)?.id ?? "";
+}
+
+// The Port manager: the forwarded services of the saved source device, or this
+// device's own listeners. Which device forwards is chosen on its Settings page.
+export function PortsMenu({ active = true, onLoadingChange, onOpenSettings, heading = true }: {
   active?: boolean;
   onLoadingChange?: (loading: boolean) => void;
   onOpenSettings?: () => void;
+  /** Its own "Port manager" title; off where the surrounding menu titles it. */
+  heading?: boolean;
 }) {
   const devices = useStore((s) => s.activeDevices);
   const configuredServer = useForwardConfig((state) => state.serverId);
-  const serverId = configuredServer || devices.find((device) => device.id !== "this-mac")?.id || devices[0]?.id || "";
+  const serverId = forwardingSourceId(configuredServer, devices) || devices[0]?.id || "";
   const clientId = useForwardConfig((state) => state.clientId);
-  const onServer = (v: string) => {
-    updateForwardConfig({ serverId: v });
-  };
-  const onClient = (v: string) => {
-    updateForwardConfig({ clientId: v });
-  };
-
   const server = devices.find((d) => d.id === serverId);
   // The app runs the tunnel on this Mac, so it can only forward a remote server's
   // ports here. A local server (this Mac) has nothing to tunnel.
-  const serverHost =
-    server && server.id !== "this-mac"
-      ? server.user
-        ? `${server.user}@${server.host}`
-        : server.host
-      : null;
-  const clientIsLocal = clientId === "this-mac";
-  const showControls = !onOpenSettings;
+  const serverHost = server && server.id !== THIS_MAC.id ? deviceHost(server) : null;
+  const clientIsLocal = clientId === THIS_MAC.id;
   const routeLabel = `${server?.name ?? "Source device"} → ${devices.find(device => device.id === clientId)?.name ?? "Receiver"}`;
   const [selectedView, setView] = useState<PortView>("forwarded");
   // Forwarding needs an enabled remote source; without one only local ports remain.
@@ -211,10 +242,8 @@ export function PortsMenu({ active = true, onLoadingChange, onOpenSettings }: {
   const refresh = () => setRefreshToken(value => value + 1);
 
   return (
-    <div className={showControls ? "settings-page ports-settings" : "menu-body"}>
-      {showControls ? (canForward ? <ForwardConfig serverId={serverId} clientId={clientId} onServer={onServer} onClient={onClient} /> : null) : <>
-        <div className="menu-head-title">Port manager</div>
-      </>}
+    <div className="menu-body">
+      {heading ? <div className="menu-head-title">Port manager</div> : null}
       {canForward ? <div className="ports-tabs" role="tablist" aria-label="Port views">
         <div className="usage-seg" role="group">
           <button type="button" role="tab" aria-selected={view === "forwarded"} className={view === "forwarded" ? "on" : ""} onClick={() => setView("forwarded")}>Forwarded</button>
@@ -222,15 +251,15 @@ export function PortsMenu({ active = true, onLoadingChange, onOpenSettings }: {
         </div>
       </div> : null}
       {view === "forwarded" ? <>
-        <section className={showControls ? "settings-section" : "ports-menu-services"} aria-label="Forwarded services">
+        <section className="ports-menu-services" aria-label="Forwarded services">
         {HAS_TAURI ? (
-          <TauriPorts pollingActive={active} serverHost={serverHost} hostName={server?.name ?? "Source device"} clientIsLocal={clientIsLocal} showControls={showControls} onLoadingChange={onLoadingChange} route={showControls ? undefined : routeLabel} refreshToken={refreshToken} onChanged={refresh} />
+          <TauriPorts pollingActive={active} serverHost={serverHost} hostName={server?.name ?? "Source device"} clientIsLocal={clientIsLocal} onLoadingChange={onLoadingChange} route={routeLabel} refreshToken={refreshToken} onChanged={refresh} />
         ) : (
-          <ServerPorts pollingActive={active} showControls={showControls} onLoadingChange={onLoadingChange} route={showControls ? undefined : routeLabel} refreshToken={refreshToken} onChanged={refresh} />
+          <ServerPorts pollingActive={active} onLoadingChange={onLoadingChange} route={routeLabel} refreshToken={refreshToken} onChanged={refresh} />
         )}
         </section>
       </> : (
-        <section className={showControls ? "settings-section" : "ports-menu-services"} aria-label="This device services">
+        <section className="ports-menu-services" aria-label="This device services">
           <LocalPorts pollingActive={active} onLoadingChange={onLoadingChange} refreshToken={refreshToken} onChanged={refresh} native={HAS_TAURI} />
         </section>
       )}
@@ -239,25 +268,6 @@ export function PortsMenu({ active = true, onLoadingChange, onOpenSettings }: {
         Settings
       </button> : null}
     </div>
-  );
-}
-
-function ForwardSwitch({ enabled, onToggle, loading = false }: { enabled: boolean; onToggle: () => void; loading?: boolean }) {
-  const showLoading = useDelayedLoading(loading);
-  return (
-    <button
-      type="button"
-      className={`switch ${enabled ? "switch-on" : ""}`}
-      onClick={onToggle}
-      role="switch"
-      aria-checked={enabled}
-      aria-busy={loading}
-      disabled={loading}
-      title={enabled ? "Disable forwarding" : "Enable forwarding"}
-      aria-label={enabled ? "Disable forwarding" : "Enable forwarding"}
-    >
-      <span className="switch-knob async-switch-knob">{showLoading ? <LoaderCircle size={12} className="async-spinner" /> : null}</span>
-    </button>
   );
 }
 
@@ -585,8 +595,8 @@ function StopServiceButton({ port, host, hostName, containers, processes, onStop
   );
 }
 
-function ServerPorts({ pollingActive, showControls, onLoadingChange, route, refreshToken, onChanged }: {
-  pollingActive: boolean; showControls: boolean; onLoadingChange?: (loading: boolean) => void; route?: string;
+function ServerPorts({ pollingActive, onLoadingChange, route, refreshToken, onChanged }: {
+  pollingActive: boolean; onLoadingChange?: (loading: boolean) => void; route?: string;
   refreshToken: number; onChanged: () => void;
 }) {
   const { details, unavailable, loading: detailsLoading } = usePortDetails(undefined, pollingActive, refreshToken);
@@ -595,13 +605,10 @@ function ServerPorts({ pollingActive, showControls, onLoadingChange, route, refr
   const [enabled, setEnabled] = useState(true);
   const [active, setActive] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
-  const [toggling, setToggling] = useState(false);
-  const togglingRef = useRef(false);
-  const mutationVersion = useRef(0);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const showLoading = useDelayedLoading(loading);
-  useLoadingReport(pollingActive && (loading || detailsLoading || toggling), onLoadingChange);
+  useLoadingReport(pollingActive && (loading || detailsLoading), onLoadingChange);
 
   useEffect(() => {
     if (!pollingActive) return;
@@ -615,10 +622,9 @@ function ServerPorts({ pollingActive, showControls, onLoadingChange, route, refr
     let alive = true;
     let cancelTimer: (() => void) | undefined;
     const tick = async () => {
-      const version = mutationVersion.current;
       try {
         const s = await fetchForwardState();
-        if (alive && !togglingRef.current && version === mutationVersion.current) {
+        if (alive) {
           setEnabled(s.enabled);
           setActive(s.active);
           if (caps.forward) useForwardedPorts.setState({ count: s.enabled ? s.active.length : 0 });
@@ -647,21 +653,6 @@ function ServerPorts({ pollingActive, showControls, onLoadingChange, route, refr
   const stoppable = !isClient;
   const rowDetail = (port: number) => details.find(entry => entry.port === port);
 
-  const toggle = async () => {
-    if (togglingRef.current) return;
-    mutationVersion.current++;
-    togglingRef.current = true; setToggling(true); setActionError("");
-    const next = !enabled;
-    try {
-      await setForwardEnabled(next);
-      const s = await fetchForwardState();
-      setEnabled(s.enabled);
-      setActive(s.active);
-      useForwardedPorts.setState({ count: s.enabled ? s.active.length : 0 });
-    } catch { setActionError("Could not change forwarding. Retry after checking the device connection."); }
-    finally { togglingRef.current = false; setToggling(false); }
-  };
-
   return (
     <>
       <div className="settings-row ports-status">
@@ -675,7 +666,6 @@ function ServerPorts({ pollingActive, showControls, onLoadingChange, route, refr
             : `source · ${caps.host ?? "server"}`}
         </span>
         <div className="ports-status-spacer" />
-        {isClient && showControls ? <ForwardSwitch enabled={enabled} onToggle={toggle} loading={toggling || loading} /> : null}
       </div>
       {error ? <p className="small pad" role="alert">{error}</p> : null}
       {actionError ? <p className="small pad" role="alert">{actionError}</p> : null}
@@ -715,44 +705,16 @@ function NativeOpenLink({ port, onError }: { port: number; onError: (message: st
   return <AsyncButton className="tile-btn" iconSize={13} loading={loading} icon={ExternalLink} title={`Open localhost:${port}`} aria-label={`Open localhost:${port}`} onClick={() => void open()} />;
 }
 
-function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, showControls, onLoadingChange, route, refreshToken, onChanged }: {
-  serverHost: string | null; hostName: string; clientIsLocal: boolean; pollingActive: boolean; showControls: boolean; onLoadingChange?: (loading: boolean) => void; route?: string;
+function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoadingChange, route, refreshToken, onChanged }: {
+  serverHost: string | null; hostName: string; clientIsLocal: boolean; pollingActive: boolean; onLoadingChange?: (loading: boolean) => void; route?: string;
   refreshToken: number; onChanged: () => void;
 }) {
   const host = serverHost;
   const { details, unavailable, loading: detailsLoading } = usePortDetails(host ?? undefined, !!host && clientIsLocal && pollingActive, refreshToken);
-  const [status, setStatus] = useState<ForwardStatus | null>(null);
-  const enabled = useForwardConfig((state) => state.enabled);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { status, loading, error, enabled } = useForwardingStatus(clientIsLocal ? host : null, pollingActive, refreshToken);
   const [actionError, setActionError] = useState("");
   const showLoading = useDelayedLoading(loading);
-  const scanQueue = useRef<Promise<void>>(Promise.resolve());
   useLoadingReport(pollingActive && !!host && clientIsLocal && (loading || detailsLoading), onLoadingChange);
-
-  useEffect(() => { setStatus(null); }, [host, clientIsLocal]);
-  useEffect(() => {
-    if (!host || !clientIsLocal || !pollingActive) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    setLoading(true); setError("");    const tick = () => {
-      const task = scanQueue.current.then(async () => {
-        if (!alive) return;
-        try {
-          const next = await reconcileSelectedForwarding(host, enabled, () => alive);
-          if (alive) { setStatus(next); setError(""); }
-        } catch {
-          if (alive) setError("Could not update forwarding. Check the source device and SSH connection. Retrying…");
-        } finally {
-          if (alive) { setLoading(false); timer = setTimeout(tick, POLL_MS); }
-        }
-      });
-      scanQueue.current = task;
-      return task;
-    };
-    void tick();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [host, enabled, clientIsLocal, pollingActive, refreshToken]);
 
   if (!clientIsLocal) return <p className="settings-empty">Forwarding runs on this device - select it as the client.</p>;
   if (!host) return <p className="settings-empty">Pick a remote device as the server to mirror its ports here.</p>;
@@ -767,10 +729,6 @@ function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, showCo
         {!status ? (showLoading ? "Checking ports…" : "\u00a0") : !up ? "SSH connection unavailable" : enabled ? `forwarding ${forwarded.length} ports` : "forwarding off"}
       </span>
       <div className="ports-status-spacer" />
-      {showControls ? <ForwardSwitch enabled={enabled} loading={loading} onToggle={() => {
-        setLoading(true);
-        updateForwardConfig({ enabled: !enabled });
-      }} /> : null}
     </div>
     {error ? <p className="small pad" role="alert">{error}</p> : null}
     {actionError ? <p className="small pad" role="alert">{actionError}</p> : null}

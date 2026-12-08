@@ -33,19 +33,15 @@ function _createMdxContent(props) {
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Devices"
-        }), ": your machines and the sessions on them."]
-      }), "\n", _jsxs(_components.li, {
-        children: [_jsx(_components.strong, {
-          children: "Sync"
-        }), ": your repositories and the sync preferences."]
+        }), ": your machines and the sessions on them, Live stats, Port forwarding, Remote desktop (once you add a remote device), Sync with its Repositories and Preferences, and Setup & health for this device."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Connections"
-        }), ": MCP integrations, Remote desktop (once you add a remote device) and Port forwarding."]
+        }), ": MCP integrations."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Security"
-        }), ": tools, permissions, the default editor and this device's health."]
+        }), ": tools, permissions and the default editor."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Help"

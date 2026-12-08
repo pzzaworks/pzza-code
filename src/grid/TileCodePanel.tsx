@@ -244,8 +244,9 @@ const gotoHoverField = StateField.define<DecorationSet>({
 // editor and terminal without discarding the editor's unsaved buffer.
 export function TileCodePanel({ tileId }: { tileId: string }) {
   const code = useStore((s) => s.tileCode[tileId]);
-  // A remote tile edits files on its own device over ssh; a file tile edits this device's.
-  const host = useStore((s) => sessionTileById(s.tiles, tileId)?.host);
+  // A tile on another device (terminal, file or folder tile) edits that
+  // device's files over ssh; one without a host edits this device's.
+  const host = useStore((s) => s.tiles.find((tile) => tile.id === tileId)?.host);
   // Questions about diff lines go to the coding agent in this tile's terminal.
   const tileSession = useStore((s) => { const tile = sessionTileById(s.tiles, tileId); return tile ? tile.session ?? tile.name : ""; });
   const tileWindow = useStore((s) => sessionTileById(s.tiles, tileId)?.window);

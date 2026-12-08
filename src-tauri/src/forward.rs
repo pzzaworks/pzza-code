@@ -75,38 +75,70 @@ fn ensure_master(host: &str) -> bool {
     master_up(host)
 }
 
-// Listening TCP ports on the devbox, IPv4 and IPv6, deduplicated and sorted.
-fn remote_ports(host: &str) -> Vec<u16> {
+// The devbox's listening TCP ports (IPv4 and IPv6), and the ones worth
+// mirroring automatically: those the SSH user's own processes listen on (`ss
+// -p` names a process only for them) and those a Docker or Podman container
+// publishes (they show under root's docker-proxy). System daemons, such as
+// containerd's stream port on a random loopback port, are never mirrored.
+struct RemotePorts {
+    all: Vec<u16>,
+    eligible: Vec<u16>,
+}
+
+// Separates the `ss` listing from the container port lines in one ssh call.
+const PORTS_SEPARATOR: &str = "--pzza-container-ports--";
+
+fn remote_ports(host: &str) -> RemotePorts {
+    let script = format!(
+        "ss -tlnpH 2>/dev/null; echo {PORTS_SEPARATOR}; \
+         {{ docker ps --format '{{{{.Ports}}}}'; podman ps --format '{{{{.Ports}}}}'; }} 2>/dev/null"
+    );
     let out = Command::new("ssh")
         .args(sshmux::control_args())
-        .args([
-            "-o",
-            "BatchMode=yes",
-            host,
-            "ss -tlnH 2>/dev/null | awk '{print $4}'",
-        ])
+        .args(["-o", "BatchMode=yes", host, &script])
         .output();
+    match out {
+        Ok(out) if out.status.success() => parse_remote_ports(&String::from_utf8_lossy(&out.stdout)),
+        _ => RemotePorts { all: Vec::new(), eligible: Vec::new() },
+    }
+}
 
-    let mut ports: Vec<u16> = Vec::new();
-    if let Ok(out) = out {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            for line in text.lines() {
-                if let Some(idx) = line.rfind(':') {
-                    if let Ok(p) = line[idx + 1..].trim().parse::<u16>() {
-                        ports.push(p);
-                    }
+fn port_after_colon(address: &str) -> Option<u16> {
+    address.rfind(':').and_then(|index| address[index + 1..].trim().parse::<u16>().ok())
+}
+
+fn parse_remote_ports(text: &str) -> RemotePorts {
+    let (listing, containers) = text.split_once(PORTS_SEPARATOR).unwrap_or((text, ""));
+    let mut all = Vec::new();
+    let mut eligible = Vec::new();
+    for line in listing.lines() {
+        // State, Recv-Q, Send-Q, local address, peer address, then the process (own processes only).
+        let Some(port) = line.split_whitespace().nth(3).and_then(port_after_colon) else { continue };
+        all.push(port);
+        if line.contains("users:((") {
+            eligible.push(port);
+        }
+    }
+    // Lines like "0.0.0.0:5432->5432/tcp, :::5432->5432/tcp": the host side of each mapping.
+    for mapping in containers.split([',', '\n']) {
+        if let Some((host_side, _)) = mapping.split_once("->") {
+            if let Some(port) = port_after_colon(host_side) {
+                if all.contains(&port) {
+                    eligible.push(port);
                 }
             }
         }
     }
-    ports.sort_unstable();
-    ports.dedup();
-    ports
+    for ports in [&mut all, &mut eligible] {
+        ports.sort_unstable();
+        ports.dedup();
+    }
+    RemotePorts { all, eligible }
 }
 
-fn wanted_from(remote: &[u16], skip: &[u16], min_port: u16) -> Vec<u16> {
+fn wanted_from(remote: &RemotePorts, skip: &[u16], min_port: u16) -> Vec<u16> {
     remote
+        .eligible
         .iter()
         .copied()
         .filter(|p| *p >= min_port && !skip.contains(p))
@@ -145,8 +177,9 @@ fn do_cancel(host: &str, port: u16) -> bool {
 
 fn status(active: &Mutex<HashSet<u16>>, host: &str, skip: &[u16], min_port: u16) -> ForwardStatus {
     let up = ensure_master(host);
-    let remote = if up { remote_ports(host) } else { Vec::new() };
+    let remote = if up { remote_ports(host) } else { RemotePorts { all: Vec::new(), eligible: Vec::new() } };
     let wanted = wanted_from(&remote, skip, min_port);
+    let remote = remote.all;
     // Report every wanted port that is actually reachable on localhost now,
     // whoever forwarded it - so the panel shows what the user can open, not just
     // what this process bound. Union with `active` covers the brief gap between
@@ -241,6 +274,29 @@ pub async fn forward_release(
     .map_err(|error| error.to_string())
 }
 
+// How many of the forwards console added are still reachable on this Mac's
+// loopback, for the top bar's count. Local only: it never opens or touches an
+// ssh connection, so it is cheap enough to poll while no forwarding view is
+// open. A forward whose listener is gone (its master closed, the remote port
+// stopped) is dropped from `active`, so the next reconcile adds it again
+// instead of believing it still exists.
+#[tauri::command]
+pub async fn forward_live_count(state: tauri::State<'_, ForwardState>) -> Result<usize, String> {
+    let active = state.active.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ports: Vec<u16> = active.lock().unwrap().iter().copied().collect();
+        // Probe without holding the lock: each check can take up to 120 ms.
+        let gone: Vec<u16> = ports.into_iter().filter(|port| !local_listening(*port)).collect();
+        let mut set = active.lock().unwrap();
+        for port in gone {
+            set.remove(&port);
+        }
+        set.len()
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 // One auto-forward reconcile cycle: add every wanted port not yet forwarded,
 // cancel every forwarded port the remote no longer listens on.
 #[tauri::command]
@@ -275,4 +331,36 @@ pub async fn forward_reconcile(
     })
     .await
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_own_and_container_ports_are_eligible() {
+        let text = "\
+LISTEN 0 4096 127.0.0.1:37181 0.0.0.0:*
+LISTEN 0 511 0.0.0.0:3000 0.0.0.0:* users:((\"node\",pid=4242,fd=21))
+LISTEN 0 511 [::]:3000 [::]:* users:((\"node\",pid=4242,fd=22))
+LISTEN 0 4096 0.0.0.0:5432 0.0.0.0:*
+LISTEN 0 4096 [::]:5432 [::]:*
+LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
+--pzza-container-ports--
+0.0.0.0:5432->5432/tcp, :::5432->5432/tcp
+0.0.0.0:9999->80/tcp
+";
+        let ports = parse_remote_ports(text);
+        assert_eq!(ports.all, vec![22, 3000, 5432, 37181]);
+        // 9999 is published but nothing listens on it, so it is not mirrored either.
+        assert_eq!(ports.eligible, vec![3000, 5432]);
+        assert_eq!(wanted_from(&ports, &[22, 5190], 1024), vec![3000, 5432]);
+    }
+
+    #[test]
+    fn a_listing_without_containers_still_parses() {
+        let ports = parse_remote_ports("LISTEN 0 5 127.0.0.1:8080 0.0.0.0:* users:((\"python3\",pid=1,fd=3))\n");
+        assert_eq!(ports.all, vec![8080]);
+        assert_eq!(ports.eligible, vec![8080]);
+    }
 }

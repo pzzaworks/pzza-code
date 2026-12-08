@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { isIP } from "node:net";
 import { SSH_TOKEN, shQuote } from "./shell.js";
+import { SSH_MUX_OPTIONS } from "./device-remote.js";
 
 // This read-only probe also runs on SSH devices. It never reads environment
 // variables, process arguments, credentials, or terminal content.
@@ -86,8 +87,7 @@ export function deviceInfo(host = "", { fresh = false } = {}) {
   const request = !host ? collectDeviceInfo().then((info) => result("reachable", sanitizedInfo(info), null))
     .catch(() => result("reachable", null, "Device information probe failed")) : new Promise((resolve) => {
     const command = `if command -v node >/dev/null 2>&1; then node -e ${shQuote(PROBE_SCRIPT)}; else printf '%s' '{"error":"Node.js is required on this device to inspect system details"}'; fi`;
-    const args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes",
-      "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", host, command];
+    const args = [...SSH_MUX_OPTIONS, host, command];
     execFile("ssh", args,
     { timeout: 8_000, maxBuffer: 128 * 1024 }, (error, stdout) => {
       if (error) {

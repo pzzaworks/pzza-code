@@ -12,7 +12,7 @@ export const DOCS_SECTIONS = [
   { id: "terminal", title: "Terminal & editor", pages: ["links", "paths", "paste", "drop", "find", "search", "prompts", "editor"] },
   { id: "agents", title: "Agents & activity", pages: ["tasks", "best-of-n", "quickchat", "agent-tools", "notifications", "usage", "multiaccount"] },
   { id: "voice", title: "Voice dictation", pages: ["dictation", "languages"] },
-  { id: "connections", title: "Connections", pages: ["devices", "sync", "ports", "rdp", "mcp"] },
+  { id: "connections", title: "Connections", pages: ["devices", "devices-hub", "sync", "ports", "rdp", "mcp"] },
   { id: "tips", title: "Shortcuts & tips", pages: ["shortcuts", "terminal-keys", "tips"] },
 ] as const;
 
@@ -79,6 +79,7 @@ export const DOCS_PAGES: Record<DocSlug, DocMeta> = {
   "dictation": { title: "Dictation", description: "Speak instead of typing into any terminal; recognition runs on this Mac and audio never leaves it." },
   "languages": { title: "Languages & mic", description: "Dictate in your own languages, mixed if you like, with clear audio from the right microphone." },
   "devices": { title: "Devices", description: "Add your other machines over SSH and run sessions on all of them from one grid." },
+  "devices-hub": { title: "Devices hub", description: "See what every device is doing: live stats, processes, Docker and files, from the menu bar." },
   "sync": { title: "Sync", description: "Keep your Git projects aligned across devices in one reviewed step." },
   "ports": { title: "Ports", description: "Open a remote dev server on localhost, so OAuth callbacks and cookies keep working." },
   "rdp": { title: "Remote desktop", description: "Open a remote Linux desktop over SSH in one click, without exposing it to the network." },

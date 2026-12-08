@@ -24,6 +24,9 @@ import { useRemoteDesktop } from "./panels/RdpMenu";
 import { hasRemoteDevice } from "./devices";
 import { watchDisabledDevices } from "./deviceFallbacks";
 import { PortsMenu, useForwardedCount } from "./panels/PortsMenu";
+import { DevicesDropdown } from "./panels/DevicesDropdown";
+import { isDeviceSection } from "./panels/settingsSections";
+import { useDeviceHub } from "./state/deviceHub";
 import { SessionMenu } from "./panels/SessionMenu";
 import { useNewSessionRequest } from "./state/newSession";
 import { Dropdown } from "./ui/Dropdown";
@@ -291,7 +294,7 @@ export default function App() {
       if (payload === "new-workspace") { openNewWorkspace(); return; }
       if (payload === "command-palette") { openPalette(); return; }
       if (payload === "search-terminals") { whenLoaded([TerminalSearch], () => setTerminalSearchOpen(true)); return; }
-      if (["general", "about", "notifications", "devices", "sync", "remote", "mcp", "help", "quick-chat"].includes(payload)) {
+      if (isDeviceSection(payload) || ["general", "about", "notifications", "mcp", "help", "quick-chat"].includes(payload)) {
         setSessionDialogOpen(false);
         openSettings(payload as SettingsSection);
       } else if (payload === "font-increase" || payload === "font-decrease") {
@@ -306,13 +309,22 @@ export default function App() {
   useEffect(() => {
     const section = (event: Event) => {
       const value: unknown = (event as CustomEvent).detail;
-      if (value === "quick-chat" || value === "sync" || value === "mcp" || value === "devices" || value === "general") openSettings(value);
+      // Saved notices keep their section; sync, ports and remote are Devices pages now and open there.
+      if (value === "quick-chat" || value === "mcp" || value === "general" || isDeviceSection(value)) openSettings(value);
     };
     const terminal = () => setSettingsOpen(false);
     window.addEventListener("pzza-notification-section", section);
     window.addEventListener("pzza-notification-terminal", terminal);
     return () => { window.removeEventListener("pzza-notification-section", section); window.removeEventListener("pzza-notification-terminal", terminal); };
   }, []);
+  // The Devices hub opens over the app (from the Devices menu, Settings, the
+  // palette or app control), so Settings and the session form step aside.
+  useEffect(() => useDeviceHub.subscribe((state, previous) => {
+    if (!state.open || previous.open) return;
+    setSettingsOpen(false);
+    setSessionDialogOpen(false);
+    setToolsOpen(false);
+  }), []);
   const [nativeCloseError, setNativeCloseError] = useState<string | null>(null);
   // Set while a close (window close, Quit, app control) waits for a local
   // session refresh or restore to finish; calling it keeps the window open.
@@ -541,6 +553,9 @@ export default function App() {
                 {barShown("top:tasks") ? <ErrorBoundary label="Tasks"><TasksButton /></ErrorBoundary> : null}
                 {barShown("top:agent-sessions") ? <AgentSessionsButton onOpen={() => setToolsOpen(false)} /> : null}
                 {barShown("top:quick-chat") ? <ErrorBoundary label="Quick Chat"><QuickChat onOpenSettings={() => openSettings("quick-chat")} /></ErrorBoundary> : null}
+                {barShown("top:devices") ? <ErrorBoundary label="Devices"><DevicesDropdown settingsOpen={settingsOpen} syncing={syncing}
+                  onSync={() => setSyncRequest(value => value + 1)} onOpenSettings={openSettings} onAddDevice={() => setWizardOpen(true)} onLeave={() => setToolsOpen(false)}
+                  portsMenuAlias={!barShown("top:ports")} remoteMenuAlias={!(hasRemote && barShown("top:remote"))} /></ErrorBoundary> : null}
                 {(hasRemote || syncing) && barShown("top:sync") ? <div className="toolbar-action-status">
                   <IconButton icon={FolderSync} title={syncing ? "Sync in progress" : "Sync projects"} onClick={() => {
                     setToolsOpen(false);

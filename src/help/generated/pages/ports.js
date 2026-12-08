@@ -13,16 +13,18 @@ function _createMdxContent(props) {
       children: ["Port forwarding mirrors the ports a remote device listens on to localhost on this Mac, over SSH, so a dev server on Devbox opens at ", _jsx(_components.code, {
         children: "localhost:3000"
       }), " and OAuth callbacks and cookies keep working. Set it up in ", _jsx(_components.strong, {
-        children: "Settings → Connections → Port forwarding"
+        children: "Settings → Devices → Port forwarding"
       }), ": pick the ", _jsx(_components.strong, {
         children: "Source device"
       }), " where the services run and the ", _jsx(_components.strong, {
         children: "Receiver"
       }), " where they should open, then turn forwarding on. Listening ports are forwarded automatically, so there is no list to maintain."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Press ", _jsx(_components.strong, {
-        children: "Port manager"
-      }), " in the menu bar to see them. Forwarded ports are under ", _jsx(_components.strong, {
+      children: ["Open ", _jsx(_components.strong, {
+        children: "Devices"
+      }), " in the menu bar and press ", _jsx(_components.strong, {
+        children: "Ports"
+      }), " to see them. Forwarded ports are under ", _jsx(_components.strong, {
         children: "Forwarded"
       }), ", and the open button on a row opens that port on localhost in your browser. ", _jsx(_components.strong, {
         children: "This device"

@@ -13,6 +13,8 @@ import { DEFAULT_MIN_PORT, DEFAULT_SKIP, forwardScan } from "./forward";
 import { fetchForwardState, setForwardEnabled, type DeviceClonePolicy, type RepoSyncOptions, type SyncOptions } from "./serverApi";
 import { projectSettings } from "./projectSettings";
 import { HAS_TAURI } from "./tauriEnv";
+import { isDeviceHubTab, useDeviceHub } from "./state/deviceHub";
+import { LIVE_INTERVALS, useDeviceHubPrefs, type DeviceHubPrefs } from "./state/deviceHubPrefs";
 
 const tasks = new Map<string, { id: string; status: "running" | "complete" | "failed"; error?: string }>();
 function startTask(name: string, work: () => Promise<unknown>) {
@@ -65,7 +67,8 @@ async function forwarding(reconcile = false) {
   if (!host) return { ...config, operation: tasks.get("forwarding"), status: null };
   return { ...config, operation: tasks.get("forwarding"), status: reconcile ? await reconcileSelectedForwarding(host, config.enabled) : await forwardScan(host, DEFAULT_SKIP, DEFAULT_MIN_PORT) };
 }
-async function configureForwarding(args: Readonly<Record<string, unknown>>) {
+/** Sets the forwarding source, receiver and switch, moving real forwards over (the Settings device pages use it too). */
+export async function configureForwarding(args: Readonly<Record<string, unknown>>) {
   const previous = forwardingConfig();
   const next = { ...previous, ...args } as typeof previous;
   device(next.serverId); device(next.clientId);
@@ -124,6 +127,37 @@ async function configurePower(args: Readonly<Record<string, unknown>>) {
   await usePower.getState().setKeepAwake(patch);
   return power();
 }
+// The Devices hub: what is open, and what it may fetch (no stats themselves).
+function deviceHub() {
+  const { open, deviceId, tab } = useDeviceHub.getState();
+  const { liveStats, menuMeters, interval, pausedDevices, docker } = useDeviceHubPrefs.getState();
+  return { open, deviceId, tab, prefs: { liveStats, menuMeters, interval, pausedDevices, docker } };
+}
+function openDeviceHub(args: Readonly<Record<string, unknown>>) {
+  if (args.tab !== undefined && !isDeviceHubTab(args.tab)) throw new Error("Choose a Devices hub tab: overview, monitor, processes, docker or files.");
+  if (typeof args.deviceId === "string") device(args.deviceId);
+  useDeviceHub.getState().openHub(typeof args.deviceId === "string" ? args.deviceId : undefined, isDeviceHubTab(args.tab) ? args.tab : undefined);
+  return deviceHub();
+}
+function configureDeviceHub(args: Readonly<Record<string, unknown>>) {
+  const patch: Partial<DeviceHubPrefs> = {};
+  if (typeof args.liveStats === "boolean") patch.liveStats = args.liveStats;
+  if (typeof args.menuMeters === "boolean") patch.menuMeters = args.menuMeters;
+  if (typeof args.docker === "boolean") patch.docker = args.docker;
+  if (args.interval !== undefined) {
+    const interval = LIVE_INTERVALS.find(value => value === args.interval);
+    if (interval === undefined) throw new Error(`Choose a refresh interval of ${LIVE_INTERVALS.join(", ")} ms.`);
+    patch.interval = interval;
+  }
+  if (Array.isArray(args.pausedDevices)) {
+    const ids = args.pausedDevices as string[];
+    const configured = useStore.getState().devices;
+    if (ids.some(id => !configured.some(value => value.id === id))) throw new Error("The selected device is not configured in this window.");
+    patch.pausedDevices = ids;
+  }
+  useDeviceHubPrefs.getState().update(patch);
+  return deviceHub().prefs;
+}
 export function initDeviceAppControlHandlers(): () => void {
   const handlers: Record<string, (args: Readonly<Record<string, unknown>>) => unknown | Promise<unknown>> = {
     get_sync_preferences: syncPreferences, configure_sync: configureSync, get_sync_state: projectSyncSnapshot,
@@ -141,8 +175,10 @@ export function initDeviceAppControlHandlers(): () => void {
     configure_updates: args => { desktopUpdates(); useUpdates.getState().setAutoUpdate(args.autoUpdate === true); return updates(); },
     check_updates: () => { desktopUpdates(); void useUpdates.getState().check(true, false); return updates(); },
     install_update: args => { desktopUpdates(); const status = useUpdates.getState().status; if (status.kind !== "available" || status.update.version !== args.version) throw new Error("Check updates and select the exact available version before installing."); void useUpdates.getState().install(); return updates(); },
+    open_device_hub: openDeviceHub, configure_device_hub: configureDeviceHub,
   };
   const cleanups = Object.entries(handlers).map(([action, handler]) => registerAppControlHandler(action, handler));
+  cleanups.push(registerAppControlState("deviceHub", deviceHub));
   cleanups.push(registerAppControlState("devices", () => ({ sync: syncPreferences(), syncActivity: projectSyncSnapshot(), forwarding: forwardingConfig(), remoteDesktop: remoteDesktop(), quickChat: quickChat(), updates: updates(), power: power() })));
   return () => { for (const cleanup of cleanups) cleanup(); };
 }

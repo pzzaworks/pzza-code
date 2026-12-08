@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { DEFAULT_SYNC_OPTIONS, type EnvSyncResult, type ProjectSync, type ProjectSyncResult, type SyncOptions } from "../serverApi";
-import { deviceExclusions, projectSettings } from "../projectSettings";
+import { DEFAULT_SYNC_OPTIONS, type EnvSyncResult, type ProjectScan, type ProjectSync, type ProjectSyncResult, type SyncOptions } from "../serverApi";
+import { deviceExclusions, projectSettings, type DeviceAccessNotice } from "../projectSettings";
+import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
 
 function stored(key: string): unknown {
   try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
@@ -94,3 +95,23 @@ export async function startProjectOperation(action: "scan" | "sync") {
   return { accepted: true, operation: current };
 }
 export async function cancelProjectOperation() { const surface = await ready(); await surface.cancel(); return projectSyncSnapshot(); }
+
+// What the Project sync page last saw, for the Project sync card on each
+// device's Settings page. Written by the page's one mounted instance.
+export interface ProjectSyncView { scan: ProjectScan | null; sync: ProjectSync | null; scanning: boolean; syncing: boolean }
+export const useProjectSyncView = create<ProjectSyncView>(() => ({ scan: null, sync: null, scanning: false, syncing: false }));
+
+/**
+ * Opens a terminal tile on the device running the fixed setup for its access
+ * notice (install git, or install gh and sign git in). The notice clears on
+ * the next scan once the device has what it needed.
+ */
+export async function openDeviceAccessSetup(device: { id: string; host: string }, notice: DeviceAccessNotice): Promise<void> {
+  await enqueueLaunch(async () => {
+    await creationIdle();
+    const name = uniqueSessionName(notice.setup === "git" ? "git-setup" : "github-setup", takenSessionNames(device.host));
+    return createSessionInApp({ name, deviceId: device.id, deviceSetup: notice.setup });
+  });
+  // Settings steps aside so the user can answer sudo and the browser sign-in there.
+  window.dispatchEvent(new Event("pzza-notification-terminal"));
+}

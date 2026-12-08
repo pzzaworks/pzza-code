@@ -40,6 +40,11 @@
 .settings-hub-sublink { padding: 5px 8px 5px 33px; margin: 1px 0; font-size: var(--fs-md); line-height: 1.4; white-space: nowrap; }
 .settings-hub-sublink > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-hub-sublink.active { background: var(--surface-alt); color: var(--text); font-weight: 550; }
+/* Pages under a page (each device under All devices): indented one step, on a
+   thin guide line so the hierarchy reads without an extra nav level. */
+.settings-nav-grandchildren { position: relative; margin: 1px 0 3px; }
+.settings-nav-grandchildren::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 39px; width: 1px; background: var(--divider); }
+.settings-hub-sublink.is-nested { padding-left: 49px; font-size: var(--fs-sm); }
 .settings-hub :is(button, a, summary, input, textarea):focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
 .settings-hub-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
 .settings-hub-content { padding: 22px; min-height: 0; overflow: auto; scrollbar-gutter: stable; font-size: var(--fs-md); line-height: 1.5; }
@@ -308,6 +313,8 @@
   .settings-hub-nav { width: 142px; min-width: 0; padding-inline: 6px; }
   .settings-hub-link { gap: 7px; padding-inline: 6px; font-size: var(--fs-sm); }
   .settings-hub-sublink { padding-left: 29px; font-size: var(--fs-sm); }
+  .settings-hub-sublink.is-nested { padding-left: 43px; }
+  .settings-nav-grandchildren::before { left: 35px; }
   .settings-hub-content .about-links { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -410,3 +417,7 @@
 .theme-swatch { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 18px; padding-bottom: 3px; overflow: hidden; border: 1px solid; border-radius: var(--r-xs); font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: 0.01em; }
 .theme-swatch-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; }
 .theme-swatch-strip i { flex: 1; }
+
+/* Live stats: the per-device rows carry the device icon; rows rest while Live stats is off. */
+.settings-hub-content .device-live-name { display: inline-flex; align-items: center; gap: 7px; }
+.settings-hub-content .device-live-settings .switch:disabled { opacity: 0.5; cursor: default; }

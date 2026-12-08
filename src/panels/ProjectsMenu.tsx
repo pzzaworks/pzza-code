@@ -3,7 +3,7 @@ import { registerAppControlHandler, registerAppControlState } from "../appContro
 import { AsyncButton } from "../ui/AsyncButton";
 import { notify } from "../state/notifications";
 import { Modal } from "../ui/Modal";
-import { DEFAULT_PROJECT_ROOT, bindProjectOperations, hasUnresolvedProjectSync, summarizeProjectSync, updateProjectSyncPreferences, useProjectSyncPreferences } from "../state/projectSync";
+import { DEFAULT_PROJECT_ROOT, bindProjectOperations, hasUnresolvedProjectSync, openDeviceAccessSetup, summarizeProjectSync, updateProjectSyncPreferences, useProjectSyncPreferences, useProjectSyncView } from "../state/projectSync";
 import { hasUnsavedEditors } from "../editorChanges";
 import { syncSkips, syncSteps } from "../appControlConfirmations";
 import { DeviceIcon } from "../ui/DeviceIcon";
@@ -14,7 +14,6 @@ import { THIS_MAC, type Device } from "../devices";
 import { PathField } from "../ui/PathField";
 import { Select } from "../ui/Select";
 import { clonePolicy, clonesOnto, copyChosen, deviceAccessNotice, withClonePolicy, withCopyTo, type DeviceAccessNotice } from "../projectSettings";
-import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
 import {
   listDir,
   scanProjects,
@@ -655,6 +654,8 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
   const [settingUp, setSettingUp] = useState<string | null>(null);
 
   useEffect(() => { onSyncingChange?.(syncing); }, [syncing, onSyncingChange]);
+  // Each device page shows its own part of the last scan and sync.
+  useEffect(() => { useProjectSyncView.setState({ scan, sync, scanning, syncing }); }, [scan, sync, scanning, syncing]);
 
   const patchOpts = (patch: Partial<SyncOptions>) => updateProjectSyncPreferences({ options: { ...opts, ...patch } });
   const setCopy = (projectIds: string[], deviceId: string, chosen: boolean) =>
@@ -785,12 +786,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
     setSettingUp(device.id);
     setError(null);
     try {
-      await enqueueLaunch(async () => {
-        await creationIdle();
-        const name = uniqueSessionName(notice.setup === "git" ? "git-setup" : "github-setup", takenSessionNames(device.host));
-        return createSessionInApp({ name, deviceId: device.id, deviceSetup: notice.setup });
-      });
-      window.dispatchEvent(new Event("pzza-notification-terminal"));
+      await openDeviceAccessSetup(device, notice);
     } catch (e) {
       setError(String((e as Error)?.message || e));
     } finally {

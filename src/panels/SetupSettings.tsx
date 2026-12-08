@@ -5,7 +5,7 @@ import { useSetup } from "../state/setup";
 import { useDefaultEditor } from "../state/defaultEditor";
 import { usePermissionControls } from "./Permissions";
 import { openRefreshSessions, useSessionRefresh } from "../state/sessionRefresh";
-import { AllowAllButton, PermissionGuide, SetupDefaultEditor, SetupHealth, SetupPermissions, SetupRequirements, useRequirementsReady } from "../tour/SetupSteps";
+import { AllowAllButton, PermissionGuide, SetupDefaultEditor, SetupPermissions, SetupRequirements, useRequirementsReady } from "../tour/SetupSteps";
 import type { SecuritySection } from "./settingsSections";
 import "../tour/OnboardingTour.css";
 
@@ -60,17 +60,15 @@ export function SetupSettings({ page }: { page: SecuritySection }) {
           tone: editor.isDefault ? "ok" : "neutral",
           body: <SetupDefaultEditor />,
         }
-        : page === "device"
-          ? { intro: "The agent, storage and terminals on this device.", body: <SetupHealth /> }
-          : {
-            intro: "The tools PzzaCode runs on. The full first-launch setup can be run again from here.",
-            summary: ready ? "Installed" : installing ? "Installing…" : "Something is missing",
-            tone: ready ? "ok" : installing ? "busy" : "action",
-            actions: <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new Event("pzza:start-setup"))}>
-              <RotateCcw size={13} aria-hidden="true" /> Run setup
-            </button>,
-            body: <SetupRequirements />,
-          };
+        : {
+          intro: "The tools PzzaCode runs on. The full first-launch setup can be run again from here.",
+          summary: ready ? "Installed" : installing ? "Installing…" : "Something is missing",
+          tone: ready ? "ok" : installing ? "busy" : "action",
+          actions: <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new Event("pzza:start-setup"))}>
+            <RotateCcw size={13} aria-hidden="true" /> Run setup
+          </button>,
+          body: <SetupRequirements />,
+        };
 
   return <div className="settings-page setup-settings">
     <div className="setup-settings-intro">

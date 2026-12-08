@@ -15,7 +15,7 @@ const SECTIONS = [
   { id: "terminal", icon: SquareTerminal, topics: ["links", "paths", "paste", "drop", "find", "search", "prompts", "code"] },
   { id: "agents", icon: Bot, topics: ["tasks", "best-of-n", "quick-chat", "agent-tools", "notifications", "usage", "multiaccount"] },
   { id: "voice", icon: Mic, topics: ["dictation", "languages"] },
-  { id: "connections", icon: Blocks, topics: ["devices", "sync", "ports", "rdp", "mcp"] },
+  { id: "connections", icon: Blocks, topics: ["devices", "devices-hub", "sync", "ports", "rdp", "mcp"] },
   { id: "tips", icon: Lightbulb, topics: ["shortcuts", "terminal-keys", "tips"] },
 ] as const;
 export type HelpTopic = typeof SECTIONS[number]["topics"][number];

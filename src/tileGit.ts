@@ -23,8 +23,8 @@ export function tileGitTarget(tileId: string): TileGitTarget | null {
   const state = useStore.getState();
   const tile = state.tiles.find((candidate) => candidate.id === tileId);
   if (!tile) return null;
-  // A file tile works in its file's folder on this device, where its editor reads.
-  if (isFileTile(tile)) return { tileId, host: "", folder: fileTileFolder(tile) };
+  // A file tile works in its file's folder on its own device, where its editor reads.
+  if (isFileTile(tile)) return { tileId, host: tile.host ?? "", folder: fileTileFolder(tile) };
   const listed = state.allSessions.find((session) => session.name === (tile.session ?? tile.name));
   const folder = tile.path ?? listed?.path ?? (tile.cwd?.startsWith("/") ? tile.cwd : undefined);
   if (!folder?.startsWith("/")) return null;

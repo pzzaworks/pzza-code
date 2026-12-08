@@ -43,6 +43,11 @@ export function forwardRelease(host: string): Promise<void> {
   return invoke("forward_release", { host });
 }
 
+/** How many forwards this app added are still reachable here; local only, never opens SSH. */
+export function forwardLiveCount(): Promise<number> {
+  return invoke<number>("forward_live_count");
+}
+
 export function openUrl(url: string): Promise<void> {
   return invoke("open_url", { url });
 }

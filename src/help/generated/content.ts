@@ -52,13 +52,14 @@ import page46 from "./pages/multiaccount.js";
 import page47 from "./pages/dictation.js";
 import page48 from "./pages/languages.js";
 import page49 from "./pages/devices.js";
-import page50 from "./pages/sync.js";
-import page51 from "./pages/ports.js";
-import page52 from "./pages/rdp.js";
-import page53 from "./pages/mcp.js";
-import page54 from "./pages/shortcuts.js";
-import page55 from "./pages/terminal-keys.js";
-import page56 from "./pages/tips.js";
+import page50 from "./pages/devices-hub.js";
+import page51 from "./pages/sync.js";
+import page52 from "./pages/ports.js";
+import page53 from "./pages/rdp.js";
+import page54 from "./pages/mcp.js";
+import page55 from "./pages/shortcuts.js";
+import page56 from "./pages/terminal-keys.js";
+import page57 from "./pages/tips.js";
 
 /** Every page's compiled content, by its docs slug. */
 export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
@@ -112,11 +113,12 @@ export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
   "dictation": page47,
   "languages": page48,
   "devices": page49,
-  "sync": page50,
-  "ports": page51,
-  "rdp": page52,
-  "mcp": page53,
-  "shortcuts": page54,
-  "terminal-keys": page55,
-  "tips": page56,
+  "devices-hub": page50,
+  "sync": page51,
+  "ports": page52,
+  "rdp": page53,
+  "mcp": page54,
+  "shortcuts": page55,
+  "terminal-keys": page56,
+  "tips": page57,
 };

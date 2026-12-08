@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  Bell, Blocks, CircleQuestionMark, Code2, Columns2, Columns3, Columns4, Contrast, Copy, EthernetPort, EyeOff, FolderOpen, FolderSync, GitCompare,
+  Activity, Bell, Blocks, CircleQuestionMark, Code2, Columns2, Columns3, Columns4, Container, Contrast, Copy, EthernetPort, EyeOff, FolderOpen, FolderSync, Gauge, GitCompare,
   HardDrive, Info, LayoutDashboard, LayoutGrid, Maximize2, MessageSquare, Mic, Minimize2, Minus, Monitor, Moon, Palette, Plus, Radio, RefreshCw, Rocket, Search,
   Server, Settings, Sparkles, SquareDashed, SquareTerminal, Sun, Type, ShieldCheck, Wand2, FileText, Folder, type LucideIcon,
 } from "lucide-react";
@@ -63,15 +63,17 @@ interface Ranked { item: PaletteItem; score: number; positions: number[] }
 // Labels in the same form as NEW_WORKSPACE_SHORTCUT: "⇧⌘N" on macOS, "Ctrl Shift N" elsewhere.
 const cmdKey = (key: string) => (IS_MAC ? `⌘${key}` : `Ctrl ${key}`);
 const shiftCmdKey = (key: string) => (IS_MAC ? `⇧⌘${key}` : `Ctrl Shift ${key}`);
-const SETTINGS: { section: string; label: string; icon: LucideIcon; shortcut?: string }[] = [
+const SETTINGS: { section: string; label: string; icon: LucideIcon; shortcut?: string; keywords?: string }[] = [
   { section: "general", label: "General", icon: Settings, shortcut: cmdKey(",") },
   { section: "notifications", label: "Notifications", icon: Bell },
   { section: "quick-chat", label: "Quick Chat", icon: MessageSquare },
-  { section: "devices", label: "Devices", icon: HardDrive },
-  { section: "sync", label: "Sync", icon: FolderSync },
-  { section: "mcp", label: "Connections", icon: Blocks },
-  { section: "remote", label: "Remote desktop", icon: Monitor },
-  { section: "ports", label: "Ports", icon: EthernetPort },
+  { section: "devices", label: "All devices", icon: HardDrive, keywords: "devices machines add remove" },
+  { section: "sync", label: "Project sync", icon: FolderSync, keywords: "devices projects repositories git clone" },
+  { section: "live-stats", label: "Live stats", icon: Gauge, keywords: "devices meters cpu memory disk temperature polling refresh interval docker" },
+  { section: "ports", label: "Port forwarding", icon: EthernetPort, keywords: "devices ports forward tunnel localhost" },
+  { section: "remote", label: "Remote desktop", icon: Monitor, keywords: "devices rdp screen" },
+  { section: "device-health", label: "This device's health", icon: Activity, keywords: "devices setup agent storage" },
+  { section: "mcp", label: "Connections", icon: Blocks, keywords: "mcp integrations" },
   { section: "security", label: "Security", icon: ShieldCheck },
   { section: "help", label: "Help", icon: CircleQuestionMark, shortcut: shiftCmdKey("/") },
   { section: "about", label: "About", icon: Info },
@@ -181,6 +183,9 @@ function usePaletteItems(open: boolean): PaletteItem[] {
       action("open-folder", FolderOpen, "Open Folder…", () => showOpenPanel("folder"), { shortcut: "⌥⌘O", keywords: "open folder project directory finder editor tree" });
     }
     action("add-device", Server, "Add a device", command("navigate", { target: "setup" }), { keywords: "ssh remote machine agent install" });
+    action("devices-hub", LayoutDashboard, "Open Devices hub", command("open_device_hub"), { keywords: "devices machines stats overview processes files" });
+    action("device-monitor", Activity, "Device monitor", command("open_device_hub", { tab: "monitor" }), { keywords: "devices cpu memory disk network temperature live stats" });
+    action("device-docker", Container, "Docker", command("open_device_hub", { tab: "docker" }), { keywords: "devices containers images volumes compose" });
     action("quick-chat", MessageSquare, "Open Quick Chat", command("open_quick_chat"), { keywords: "agent ask" });
     action("tasks", ListTodo, "Show tasks", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()), { shortcut: TASKS_SHORTCUT.label, keywords: "sidebar board worktree agents review merge" });
     action("new-task", ListPlus, "New task", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show({ kind: "new" })), { keywords: "agent worktree best of n compare prompt" });
@@ -256,7 +261,10 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     action("spacing-default", SquareDashed, "Spacing: default", () => useStore.getState().setSpacing(SPACING_RANGE.default), { detail: spacing === SPACING_RANGE.default ? "Current" : `${SPACING_RANGE.default}px`, keywords: "gap layout" });
     action("font-up", Type, "Increase terminal font size", () => { const state = useStore.getState(); state.setFontSize(state.fontSize + 1); }, { shortcut: shiftCmdKey("="), keywords: "bigger zoom text" });
     action("font-down", Minus, "Decrease terminal font size", () => { const state = useStore.getState(); state.setFontSize(state.fontSize - 1); }, { shortcut: cmdKey("-"), keywords: "smaller zoom text" });
-    for (const entry of SETTINGS) action(`settings-${entry.section}`, entry.icon, `Settings: ${entry.label}`, command("open_settings", { section: entry.section }), { shortcut: entry.shortcut, keywords: "preferences" });
+    for (const entry of SETTINGS) action(`settings-${entry.section}`, entry.icon, `Settings: ${entry.label}`, command("open_settings", { section: entry.section }), { shortcut: entry.shortcut, keywords: ["preferences", entry.keywords].filter(Boolean).join(" ") });
+    // Each device's own page under Settings > Devices.
+    for (const device of devices) action(`settings-device-${device.id}`, HardDrive, `Settings: ${device.name}`, command("open_settings", { section: "devices", page: device.id }),
+      { detail: device.disabled ? "Off" : undefined, keywords: `preferences device ${device.host}` });
     for (const page of generalSections) action(`settings-general-${page.id}`, page.id === "appearance" ? Palette : Settings, `Settings: ${page.label}`,
       command("open_settings", { section: "general", page: page.id }), { keywords: "preferences general" });
     // The default editor page is offered once Settings has seen the app can change default apps.

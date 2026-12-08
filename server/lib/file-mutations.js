@@ -122,7 +122,7 @@ def mutate(body):
         raise Refused("Selected root is outside home")
     protected(home, root)
     operation = body.get("operation")
-    if operation not in ("move", "delete"):
+    if operation not in ("move", "delete", "create", "mkdir"):
         raise Refused("Invalid operation", 400)
 
     def resolve(value):
@@ -154,6 +154,16 @@ def mutate(body):
     try:
         source_fd, source_name = parent_descriptor(root_fd, relative)
         try:
+            # New entries are made exclusively in the already opened parent:
+            # an existing file, folder or link of that name is never replaced
+            # or followed (EEXIST).
+            if operation == "mkdir":
+                os.mkdir(source_name, 0o777, dir_fd=source_fd)
+                return {"path": source}
+            if operation == "create":
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                os.close(os.open(source_name, flags, 0o666, dir_fd=source_fd))
+                return {"path": source}
             device = os.fstat(root_fd).st_dev
             inspect_tree(source_fd, source_name, home, source, device)
             if operation == "delete":

@@ -12,7 +12,7 @@ import { landWorktree, worktreeTask, type LandRequest, type LandResult } from ".
 import { useTasks } from "../tasks/taskStore";
 import { openWebPage } from "../tileGit";
 import { confirmAction } from "../ui/ConfirmDialog";
-import { isFileTile, sessionTileById, tileFolder, useStore, type Tile } from "../state/store";
+import { sessionTileById, tileFolder, useStore, type Tile } from "../state/store";
 import { deviceNameFor } from "../devices";
 import { Modal } from "../ui/Modal";
 import { IconButton } from "../ui/IconButton";
@@ -156,7 +156,7 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
     const sessionPaths = new Map(allSessions.flatMap((session) => (session.path ? [[session.name, session.path] as const] : [])));
     return tiles.flatMap((tile: Tile) => {
       const folder = tileFolder(tile, sessionPaths);
-      return folder ? [{ tileId: tile.id, host: (isFileTile(tile) ? undefined : tile.host) ?? connectionHost, folder }] : [];
+      return folder ? [{ tileId: tile.id, host: tile.host ?? connectionHost, folder }] : [];
     });
   }, [tiles, allSessions, connectionHost]);
 

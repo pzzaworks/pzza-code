@@ -12,18 +12,16 @@ function _createMdxContent(props) {
       children: ["Remote desktop opens a remote Linux device's desktop in a window on this Mac. The connection runs as RDP through an SSH tunnel, so the desktop is never exposed to the network. Choose the ", _jsx(_components.strong, {
         children: "Remote server"
       }), " in ", _jsx(_components.strong, {
-        children: "Settings → Connections → Remote desktop"
+        children: "Settings → Devices → Remote desktop"
       }), "; the page appears once you add a remote device."]
     }), "\n", _jsxs(_components.p, {
-      children: ["After that it is one click: press ", _jsx(_components.strong, {
-        children: "Remote desktop"
-      }), " in the menu bar and then ", _jsx(_components.strong, {
-        children: "Open"
+      children: ["After that it is one click: open ", _jsx(_components.strong, {
+        children: "Devices"
+      }), " in the menu bar and press ", _jsx(_components.strong, {
+        children: "Desktop"
       }), ", or press ", _jsx(_components.strong, {
         children: "Open desktop"
-      }), " on that settings page. ", _jsx(_components.strong, {
-        children: "Open"
-      }), " on a desktop that is already open brings its window to the front, and with no server chosen yet it takes you to the settings page instead."]
+      }), " on that settings page. Opening a desktop that is already open brings its window to the front, and with no server chosen yet it takes you to the settings page instead."]
     }), "\n", _jsx(_components.p, {
       children: "The server needs GNOME Remote Desktop. The desktop password is kept in your keychain and never stored in the app, and a device with GNOME Remote Login set up signs in with its own account."
     })]

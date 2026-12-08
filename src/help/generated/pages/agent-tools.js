@@ -16,7 +16,7 @@ function _createMdxContent(props) {
       }), " can work PzzaCode for you. Turn on ", _jsx(_components.strong, {
         children: "Allow app window control"
       }), " in ", _jsx(_components.strong, {
-        children: "Settings → Connections → MCP integrations"
+        children: "Settings → Connections"
       }), ", confirm, and add the server to your agent with ", _jsx(_components.strong, {
         children: "Add"
       }), " or ", _jsx(_components.strong, {
@@ -24,8 +24,11 @@ function _createMdxContent(props) {
       }), " on the same page."]
     }), "\n", _jsx(_components.p, {
       children: "With window control on, an agent can create sessions with any agent, then focus, rename, hide, resize, move, duplicate or terminate tiles. It can create, switch, reorder and auto arrange workspaces, and save and relaunch snapshots. In terminals it reads output with credentials redacted, types, presses keys, scrolls and searches across them all. In editors it opens files, edits by revision, saves and manages the file tree."
-    }), "\n", _jsx(_components.p, {
-      children: "It also handles Git and review: it reads a tile's Git state, opens its changes or pull request, sends failing checks or review comments to the tile's agent and merges a worktree. It can list past agent conversations and resume one in a new session, and change settings for notifications, dictation, Quick Chat, Power, sync, updates and themes."
+    }), "\n", _jsxs(_components.p, {
+      children: ["It also handles Git and review: it reads a tile's Git state, opens its changes or pull request, sends failing checks or review comments to the tile's agent and merges a worktree. It can list past agent conversations and resume one in a new session, open the ", _jsx(_components.a, {
+        href: "/docs/devices-hub",
+        children: "Devices hub"
+      }), " on any device and tab, and change settings for notifications, dictation, Quick Chat, Power, sync, live stats, updates and themes."]
     }), "\n", _jsx(_components.p, {
       children: "File, device and session tools keep working with window control off. Ending a session is the exception, since you confirm that in the app window."
     }), "\n", _jsx(_components.p, {

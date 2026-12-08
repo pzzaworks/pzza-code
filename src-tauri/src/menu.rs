@@ -188,6 +188,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                     "Connections",
                     &[
                         ("devices", "Devices"),
+                        ("devices-hub", "Devices hub"),
                         ("sync", "Sync"),
                         ("ports", "Ports"),
                         ("rdp", "Remote desktop"),

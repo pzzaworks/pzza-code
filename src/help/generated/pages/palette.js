@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -34,6 +35,19 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Some actions follow the active tile: maximize it, open its editor, show its changes, duplicate it, hide it or send it a saved prompt. They only appear while a tile is active, so click into the tile you mean before you press ", _jsx(Kbd, {
         children: "⌘K"
+      }), "."]
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.strong, {
+        children: "Open Devices hub"
+      }), ", ", _jsx(_components.strong, {
+        children: "Device monitor"
+      }), " and ", _jsx(_components.strong, {
+        children: "Docker"
+      }), " open the ", _jsx(_components.a, {
+        href: "/docs/devices-hub",
+        children: "Devices hub"
+      }), ", and every Settings page has an action of its own, such as ", _jsx(_components.strong, {
+        children: "Settings: Devices · Live stats"
       }), "."]
     }), "\n", _jsxs(_components.p, {
       children: ["Picking a recent folder opens the new-session form already set to it, and picking a help topic opens its page in ", _jsx(_components.strong, {
