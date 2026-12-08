@@ -3964,7 +3964,16 @@ html.is-dragging-tile, html.is-dragging-tile * { cursor: grabbing !important; us
   color: var(--accent-foreground, var(--accent));
 }
 .confirmation-backdrop { z-index: 1000; }
-.confirmation-message { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.confirmation-content { display: flex; flex-direction: column; gap: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.confirmation-message { margin: 0; white-space: pre-wrap; }
+.confirmation-rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--divider); border-radius: var(--r-md); }
+.confirmation-rows > li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 12px; }
+.confirmation-rows > li + li { border-top: 1px solid var(--divider); }
+.confirmation-row-value { min-width: 0; color: var(--muted); text-align: right; }
+.confirmation-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* An On/Off state at the end of a row (confirmations, the Sync projects dialog). */
+.state-badge { flex-shrink: 0; min-width: 34px; padding: 2px 7px; border: 1px solid var(--hairline); border-radius: var(--r-xs); color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; text-align: center; }
+.state-badge.is-on { color: var(--text); border-color: var(--hairline-strong); }
 .modal :is(button, input, textarea, select, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .modal-body {
   min-height: 0;
@@ -5673,6 +5682,8 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 /* A reachable device that has no projects folder yet: calm, with its fix inline. */
 .dot-warn { background: var(--warning); }
 .pj-device-noroot { max-width: 380px; }
+/* A device that needs git or a GitHub sign-in: room for the notice and its setup button. */
+.pj-device-access { max-width: 460px; }
 .pj-device-action {
   display: inline-flex;
   align-items: center;

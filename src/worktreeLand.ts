@@ -130,7 +130,8 @@ export async function openWorktreePr(host: string, path: string): Promise<LandRe
 export async function mergeWorktree(host: string, path: string, branch: string, base: string): Promise<LandResult | null> {
   const accepted = await confirmAction({
     title: `Merge ${branch} into ${base}?`,
-    message: `Runs git merge --no-ff ${branch} in the main checkout of this repository, which must be on ${base} with no uncommitted changes. On a conflict the merge is aborted and ${base} stays as it was. Nothing is pushed.`,
+    message: `Run git merge --no-ff ${branch} in the main checkout?`,
+    note: `The main checkout must be on ${base} and clean. A conflict aborts the merge. Nothing is pushed.`,
     confirmLabel: `Merge into ${base}`,
   });
   if (!accepted) return null;

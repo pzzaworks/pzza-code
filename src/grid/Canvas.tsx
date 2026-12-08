@@ -1713,7 +1713,9 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
                   setClosing(null);
                   if (await confirmAction({
                     title: "Close without terminating?",
-                    message: `Terminating on ${tileDevice(current.host)} failed: ${error instanceof Error ? error.message : String(error)}. Close ${affected.length > 1 ? "these windows" : "this window"} in the app anyway? Anything still running on the device keeps running.`,
+                    message: `Terminating on ${tileDevice(current.host)} failed. Close ${affected.length > 1 ? "these windows" : "this window"} anyway?`,
+                    rows: [{ label: "Error", value: error instanceof Error ? error.message : String(error) }],
+                    note: "Anything still running on the device keeps running.",
                     confirmLabel: "Close anyway",
                     danger: true,
                   })) close();

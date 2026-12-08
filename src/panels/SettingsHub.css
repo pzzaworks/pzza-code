@@ -19,8 +19,6 @@
 .settings-dialog .settings-hub-content .settings-row-copy > span:first-child { font-weight: 400; }
 .sync-devices { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: var(--fs-sm); }
 .sync-devices > span { display: inline-flex; align-items: center; gap: 5px; }
-.sync-step-state { flex-shrink: 0; min-width: 34px; padding: 2px 7px; border: 1px solid var(--hairline); border-radius: var(--r-xs); color: var(--muted); font-size: var(--fs-xs); text-align: center; }
-.sync-step-state.is-on { color: var(--text); border-color: var(--hairline-strong); }
 /* Help's figures (.help-figure) draw other dialogs inside this one: only the
    Settings dialog's own head, or one a scene draws, takes these. */
 .settings-hub .modal-head:where(:not(.help-figure *)), :where(.help-figure) .settings-hub .modal-head { padding: 10px 16px; border-bottom: 1px solid var(--divider); }

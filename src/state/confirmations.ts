@@ -1,6 +1,17 @@
+/** One compact line under a confirmation's question: a label with an On/Off state or a short value. */
+export interface ConfirmationRow {
+  label: string;
+  on?: boolean;
+  value?: string;
+}
 export interface ConfirmationOptions {
   title: string;
+  /** The short lead question. */
   message: string;
+  /** Facts worth a glance, one per line. */
+  rows?: readonly ConfirmationRow[];
+  /** One short, muted line under the rows. */
+  note?: string;
   confirmLabel?: string;
   danger?: boolean;
 }

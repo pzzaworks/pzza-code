@@ -41,7 +41,7 @@ async function checkUnsavedWork(): Promise<boolean> {
   const before = snapshot();
   // Approval authorizes this exit only. Never reset draft/editor state here:
   // another guard may still cancel, and ordinary navigation retains drafts.
-  if (before.length && !await confirmAction({ title: "Discard unsaved settings?", message: `Unsaved changes in ${before.map(state => state.label).join(", ")} will be lost if you close or restart the app. Save them first to keep your work.`, confirmLabel: "Discard and continue", danger: true })) return false;
+  if (before.length && !await confirmAction({ title: "Discard unsaved settings?", message: `Discard unsaved changes in ${before.map(state => state.label).join(", ")}?`, note: "They are lost when the app closes or restarts. Save first to keep them.", confirmLabel: "Discard and continue", danger: true })) return false;
   if (hasPendingSaves() || JSON.stringify(snapshot()) !== JSON.stringify(before)) return false;
   if (!await confirmEditorDiscard()) return false;
   return !hasPendingSaves() && JSON.stringify(snapshot()) === JSON.stringify(before);

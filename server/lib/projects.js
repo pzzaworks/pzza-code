@@ -339,6 +339,46 @@ function prelude(rootE) {
   );
 }
 
+// What the device needs before Sync can clone private repositories:
+//   PZZA_ACCESS  git(0|1)  gh(missing|signed-out|ready)  packageManager(apt|dnf|brew|none)  passwordlessSudo(0|1)  credentialHelper(0|1)
+// Runs in a subshell started before the prelude, so a device without git or
+// without the projects root still reports it. gh never prompts and is stopped
+// after 5 seconds; sudo is only probed when something has to be installed.
+// Nothing here prints a credential: only exit codes are recorded.
+const ACCESS_FUNC =
+  `pz_access() ( PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; ` +
+  `git=0; command -v git >/dev/null 2>&1 && git=1; ` +
+  `helper=0; if [ "$git" = 1 ] && git config --get-urlmatch credential.helper https://github.com >/dev/null 2>&1; then helper=1; fi; ` +
+  `pm=none; if command -v apt-get >/dev/null 2>&1; then pm=apt; elif command -v dnf >/dev/null 2>&1; then pm=dnf; elif command -v brew >/dev/null 2>&1; then pm=brew; fi; ` +
+  `gh=missing; if command -v gh >/dev/null 2>&1; then ` +
+  `GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 gh auth status --hostname github.com </dev/null >/dev/null 2>&1 & pz_gh_pid=$!; ` +
+  `( sleep 5; kill "$pz_gh_pid" 2>/dev/null ) </dev/null >/dev/null 2>&1 & pz_gh_timer=$!; ` +
+  `if wait "$pz_gh_pid"; then gh=ready; else gh=signed-out; fi; kill "$pz_gh_timer" 2>/dev/null; fi; ` +
+  `sudo=0; if { [ "$git" = 0 ] || [ "$gh" = missing ]; } && { [ "$pm" = apt ] || [ "$pm" = dnf ]; } && command -v sudo >/dev/null 2>&1 && sudo -n true </dev/null >/dev/null 2>&1; then sudo=1; fi; ` +
+  `printf 'PZZA_ACCESS\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$git" "$gh" "$pm" "$sudo" "$helper" ); `;
+
+const PACKAGE_MANAGERS = new Set(["apt", "dnf", "brew", "none"]);
+const GH_STATES = new Set(["missing", "signed-out", "ready"]);
+const flag = (value) => (value === "1" ? true : value === "0" ? false : null);
+// Causes a sync result may carry (the optional fifth PZZA_R field).
+const SYNC_CAUSES = new Set(["sign-in", "ssh-key"]);
+
+// Split the PZZA_ACCESS line out of a scan's output. The other markers
+// (PZZA_NOROOT, PZZA_NOGIT...) are read from what remains, since the probe
+// line may arrive before or after them.
+export function parseAccess(stdout) {
+  let access = null;
+  const rest = [];
+  for (const line of String(stdout ?? "").split("\n")) {
+    if (!line.startsWith("PZZA_ACCESS\t")) { rest.push(line); continue; }
+    const [, git, gh, packageManager, sudo, helper] = line.split("\t");
+    const values = { git: flag(git), passwordlessSudo: flag(sudo), credentialHelper: flag(helper) };
+    if (Object.values(values).includes(null) || !GH_STATES.has(gh) || !PACKAGE_MANAGERS.has(packageManager)) continue;
+    access = { git: values.git, gh, packageManager, passwordlessSudo: values.passwordlessSudo, credentialHelper: values.credentialHelper };
+  }
+  return { access, stdout: rest.join("\n") };
+}
+
 // One line per repo, tab-separated:
 //   rel  origin  default  branch  head  modified  untracked  ahead  behind  stash  lastCommitTs  envs
 // "-" marks an unknown value. envs is "name:sha256:mtime" triples joined
@@ -352,7 +392,11 @@ function scanScript(rootE) {
     `-o -path "$h/Library" -o -path "$h/AppData" ` +
     `-o -path "$h/.local/share" -o -path "$h/.local/state" -o -path "$h/.local/lib" ` +
     `-o \\( \\( ${names(SCAN_OUTPUT_DIRS)} \\) ! -exec test -e '{}/.git' \\; \\) \\)`;
+  // The access probe runs alongside the repository walk. It inherits stdout,
+  // so its line is collected even when the prelude exits early (no root, no
+  // git): the command only completes once every writer has closed the pipe.
   return (
+    ACCESS_FUNC + `pz_access & ` +
     prelude(rootE) +
     `printf 'PZZA_ROOT\\t%s\\n' "$root"; ` +
     `pz_scan() { d=$1; pz_linked_worktree "$d" && return; ` +
@@ -379,7 +423,7 @@ function scanScript(rootE) {
     `printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$rel" "$origin" "$def" "$br" "$head" "$mod" "$unt" "$ab" "$stash" "$ts" "$envs"; }; ` +
     `find "$root" -mindepth 1 -maxdepth ${SCAN_DEPTH} ${prune} -prune -o -type d -print 2>/dev/null | ` +
     `{ n=0; while IFS= read -r d; do [ -e "$d/.git" ] || continue; ` +
-    `(pz_scan "$d") & n=$((n + 1)); if [ "$n" -ge ${REPO_CONCURRENCY} ]; then wait; n=0; fi; done; wait; }`
+    `(pz_scan "$d") & n=$((n + 1)); if [ "$n" -ge ${REPO_CONCURRENCY} ]; then wait; n=0; fi; done; wait; }; wait`
   );
 }
 
@@ -387,12 +431,29 @@ function scanScript(rootE) {
 // updated, stashed, current, dirty, skipped, failed. Anything left untouched
 // with its reason is skipped (it retries cleanly on the next sync); failed is
 // reserved for states where preservation could not be proven or local bookkeeping
-// broke. Transient filesystem races (watchers, editors) are retried inside the
-// update before giving up. The work is two shell functions
-// defined once per script so each repo is a one-line call.
+// broke, and for a device that has no credentials for the origin's host: that
+// needs the user, and an optional fifth field names the cause (sign-in for
+// https credentials, ssh-key for an ssh key). Transient filesystem races
+// (watchers, editors) are retried inside the update before giving up. The
+// work is two shell functions defined once per script so each repo is a
+// one-line call.
 const SYNC_FUNCS =
-  `pz_r() { printf 'PZZA_R\t%s\t%s\t%s\n' "$1" "$2" "$3"; }; ` +
+  `pz_r() { if [ -n "$4" ]; then printf 'PZZA_R\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; else printf 'PZZA_R\t%s\t%s\t%s\n' "$1" "$2" "$3"; fi; }; ` +
   `pz_tail() { printf '%s' "$1" | grep -v '^hint:' | tail -n 3 | tr '\n' ' '; }; ` +
+  // pz_origin_issue ORIGIN OUTPUT classifies a failed ls-remote on its whole
+  // output (the tail alone loses "Permission denied (publickey)" above
+  // ssh's closing lines). Missing credentials come first: with prompts off,
+  // https without a token says "could not read Username", ssh without a key
+  // says "Permission denied (publickey)". "Repository not found" only means
+  // missing (or no access) once the device could authenticate. Sets
+  // pz_issue to sign-in, ssh-key, denied, missing or other, and
+  // pz_issue_detail for the first two.
+  `pz_origin_issue() { pz_issue_host="Git host"; case "$1" in *"://github.com/"*|*"://github.com:"*|*"@github.com:"*|*"@github.com/"*) pz_issue_host=GitHub;; esac; pz_issue_detail=; case "$2" in ` +
+  `*"ermission denied (publickey"*) pz_issue=ssh-key; pz_issue_detail="$pz_issue_host SSH key needed on this device";; ` +
+  `*"ould not read Username"*|*"ould not read Password"*|*"terminal prompts disabled"*|*"uthentication failed"*|*"nvalid username or password"*) pz_issue=sign-in; pz_issue_detail="$pz_issue_host sign-in needed on this device";; ` +
+  `*"ermission denied"*) pz_issue=denied;; ` +
+  `*"ot found"*|*"does not appear"*|*"ould not read from remote"*) pz_issue=missing;; ` +
+  `*) pz_issue=other;; esac; }; ` +
   // The selected baseline is deterministic. It deliberately ignores origin/HEAD
   // because hosting defaults and an individual checkout's branch are unrelated
   // to the shared Sync policy.
@@ -401,7 +462,7 @@ const SYNC_FUNCS =
   // Backup refs are SHA-addressed, so running Sync again cannot make an older
   // preservation point unreachable. Each update is verified before checkout.
   `pz_keep_ref() { d=$1; sha=$2; role=$3; ref="refs/pzza-sync/backups/$sha"; git -C "$d" cat-file -e "$sha^{commit}" 2>/dev/null || return 1; existing=$(git -C "$d" rev-parse --verify --quiet "$ref" 2>/dev/null); if [ -n "$existing" ] && [ "$existing" != "$sha" ]; then return 1; fi; if [ -z "$existing" ]; then git -C "$d" update-ref "$ref" "$sha" || return 1; fi; verified=$(git -C "$d" rev-parse --verify --quiet "$ref" 2>/dev/null) || return 1; [ "$verified" = "$sha" ] || return 1; pz_recoveries="$pz_recoveries\${pz_recoveries:+, }$role $ref (git branch recover-$role-$sha $ref)"; }; ` +
-  `pz_clone() { origin=$1; d=$2; if pz_linked_worktree "$d"; then pz_r "$d" skipped "linked worktree; left alone"; return; fi; [ ! -e "$d" ] || { pz_r "$d" skipped "clone destination changed since scan; left alone"; return; }; if ! out=$(git ls-remote --quiet --heads "$origin" 2>&1); then pz_clone_err=$(pz_tail "$out"); case "$pz_clone_err" in *"ot found"*|*"does not appear"*|*"ould not read"*) pz_r "$d" skipped "origin not found: deleted, renamed or no access; nothing cloned"; return;; *"ermission denied"*|*"uthentication failed"*) pz_r "$d" failed "no git access to origin (ssh key or token missing); nothing cloned"; return;; *) pz_r "$d" skipped "cannot reach origin ($pz_clone_err); nothing cloned"; return;; esac; fi; parent=$(dirname "$d"); mkdir -p "$parent" || { pz_r "$d" failed "could not create clone parent"; return; }; tmp=$(mktemp -d "$parent/.pzza-sync-clone.XXXXXX") || { pz_r "$d" failed "could not reserve clone destination"; return; }; repo="$tmp/repo"; if ! out=$(git clone --quiet --no-checkout "$origin" "$repo" 2>&1); then rm -rf "$tmp"; pz_r "$d" failed "$(pz_tail "$out")"; return; fi; if ! pz_pick_tracking "$repo"; then rm -rf "$tmp"; pz_r "$d" skipped "origin has neither development nor main branch; nothing cloned"; return; fi; if ! out=$(git -C "$repo" checkout --no-overwrite-ignore --quiet -B "$pz_baseline" "origin/$pz_baseline" 2>&1); then rm -rf "$tmp"; pz_r "$d" failed "$(pz_tail "$out")"; return; fi; if [ -e "$d" ]; then rm -rf "$tmp"; pz_r "$d" skipped "clone destination changed during sync; left alone"; return; fi; if mv "$repo" "$d"; then rmdir "$tmp" 2>/dev/null || true; pz_r "$d" cloned "$pz_baseline"; else rm -rf "$tmp"; pz_r "$d" failed "could not finalize clone"; fi; }; ` +
+  `pz_clone() { origin=$1; d=$2; if pz_linked_worktree "$d"; then pz_r "$d" skipped "linked worktree; left alone"; return; fi; [ ! -e "$d" ] || { pz_r "$d" skipped "clone destination changed since scan; left alone"; return; }; if ! out=$(git ls-remote --quiet --heads "$origin" 2>&1); then pz_origin_issue "$origin" "$out"; case "$pz_issue" in sign-in|ssh-key) pz_r "$d" failed "$pz_issue_detail; nothing cloned" "$pz_issue";; missing) pz_r "$d" skipped "origin not found: deleted, renamed or no access; nothing cloned";; denied) pz_r "$d" failed "no git access to origin (ssh key or token missing); nothing cloned";; *) pz_r "$d" skipped "cannot reach origin ($(pz_tail "$out")); nothing cloned";; esac; return; fi; parent=$(dirname "$d"); mkdir -p "$parent" || { pz_r "$d" failed "could not create clone parent"; return; }; tmp=$(mktemp -d "$parent/.pzza-sync-clone.XXXXXX") || { pz_r "$d" failed "could not reserve clone destination"; return; }; repo="$tmp/repo"; if ! out=$(git clone --quiet --no-checkout "$origin" "$repo" 2>&1); then rm -rf "$tmp"; pz_r "$d" failed "$(pz_tail "$out")"; return; fi; if ! pz_pick_tracking "$repo"; then rm -rf "$tmp"; pz_r "$d" skipped "origin has neither development nor main branch; nothing cloned"; return; fi; if ! out=$(git -C "$repo" checkout --no-overwrite-ignore --quiet -B "$pz_baseline" "origin/$pz_baseline" 2>&1); then rm -rf "$tmp"; pz_r "$d" failed "$(pz_tail "$out")"; return; fi; if [ -e "$d" ]; then rm -rf "$tmp"; pz_r "$d" skipped "clone destination changed during sync; left alone"; return; fi; if mv "$repo" "$d"; then rmdir "$tmp" 2>/dev/null || true; pz_r "$d" cloned "$pz_baseline"; else rm -rf "$tmp"; pz_r "$d" failed "could not finalize clone"; fi; }; ` +
   // pz_update REL STASH ALIGN EXPECTED. ALIGN=1 makes the checkout exactly
   // match remote development when present, otherwise remote main. ALIGN=0 is an
   // explicit opt-out that leaves the checkout and its working files untouched.
@@ -431,8 +492,9 @@ const SYNC_FUNCS =
   // unresolved, never a reason to overwrite it.
   `tracked=$(git -C "$d" status --porcelain --untracked-files=all 2>/dev/null); if [ -n "$tracked" ]; then n=$(printf '%s\n' "$tracked" | wc -l | tr -d ' '); if [ "$do_stash" != 1 ]; then pz_r "$d" dirty "$n uncommitted change(s) on $was, left alone (stash is off)"; return; fi; fi; ` +
   // The origin is verified before anything is preserved or moved: a deleted,
-  // renamed or unreachable remote skips the repo without touching it.
-  `pz_pick_remote "$d"; picked=$?; if [ "$picked" != 0 ]; then if [ "$picked" = 1 ]; then pz_r "$d" skipped "origin has neither development nor main branch; left alone$stash_note"; else pz_r "$d" skipped "check origin: $(pz_tail "$pz_remote_error"); left alone$stash_note"; fi; return; fi; ` +
+  // renamed or unreachable remote skips the repo without touching it, and a
+  // device without credentials for it reports the sign-in it needs.
+  `pz_pick_remote "$d"; picked=$?; if [ "$picked" != 0 ]; then if [ "$picked" = 1 ]; then pz_r "$d" skipped "origin has neither development nor main branch; left alone$stash_note"; else pz_origin_issue "$expected" "$pz_remote_error"; case "$pz_issue" in sign-in|ssh-key) pz_r "$d" failed "$pz_issue_detail; left alone$stash_note" "$pz_issue";; *) pz_r "$d" skipped "check origin: $(pz_tail "$pz_remote_error"); left alone$stash_note";; esac; fi; return; fi; ` +
   // Aligning resets the local baseline branch to origin, so a local
   // development or main with commits origin does not have (unpushed work, a
   // local "Merge into base") is left alone before anything is stashed. The
@@ -764,8 +826,10 @@ function normalizeDevices(list) {
   return out;
 }
 
-// Scan every device in parallel: { root, devices: [{ id, name, host, error, root, repos }] }
-// where the device root is the path the requested root resolved to there.
+// Scan every device in parallel: { root, devices: [{ id, name, host, error, root, repos, access }] }
+// where the device root is the path the requested root resolved to there and
+// access is what the device has for reaching private origins (see ACCESS_FUNC;
+// absent when the device did not answer).
 // The HTTP route passes `redact` so credentials in origin URLs never reach the
 // app; the sync keeps the raw URL because the clone needs it.
 export async function scanProjects(body, { redact: strip = false, onProgress, freshOrigins = false } = {}) {
@@ -789,7 +853,9 @@ export async function scanProjects(body, { redact: strip = false, onProgress, fr
           .finally(() => pendingScans.delete(key));
         pendingScans.set(key, pending);
       }
-      const res = await pending;
+      const raw = await pending;
+      const { access, stdout } = parseAccess(raw.stdout);
+      const res = { ...raw, stdout };
       const missing = rootMissing(res);
       const error = missing ? null : deviceError(res);
       const parsed = error || missing ? { root: null, repos: [] } : parseScan(res.stdout);
@@ -800,7 +866,7 @@ export async function scanProjects(body, { redact: strip = false, onProgress, fr
       finished.push({ id: d.id, error: Boolean(error) });
       repos += parsed.repos.length;
       report();
-      return { ...d, error, ...(missing ? { rootMissing: true } : {}), root: parsed.root, repos: parsed.repos };
+      return { ...d, error, ...(missing ? { rootMissing: true } : {}), ...(access ? { access } : {}), root: parsed.root, repos: parsed.repos };
     },
   );
   return reconcileGithubOrigins({ root: String(body.root), devices: results }, freshOrigins ? name => githubRepository(name, true) : undefined);
@@ -928,9 +994,9 @@ async function performSync(body, operation, { scan: scanDevices, run, copy, prob
       const results = [];
       for (const line of res.stdout.split("\n")) {
         if (!line.startsWith("PZZA_R\t")) continue;
-        const [, rel, status, detail] = line.split("\t");
+        const [, rel, status, detail, cause] = line.split("\t");
         const step = d.plan.find((p) => p.rel === rel);
-        if (step) results.push({ projectId: step.projectId, rel, status, detail: status === "failed" ? explainGit(redact(detail || "")) : redact(detail || "") + (status === "cloned" && step.note ? step.note : "") });
+        if (step) results.push({ projectId: step.projectId, rel, status, detail: status === "failed" ? explainGit(redact(detail || "")) : redact(detail || "") + (status === "cloned" && step.note ? step.note : ""), ...(SYNC_CAUSES.has(cause) ? { cause } : {}) });
       }
       // A step that produced no report line (killed by the timeout, ssh dropped)
       // must not silently vanish from the summary.

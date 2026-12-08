@@ -12,7 +12,7 @@ export const DEVICE_APP_COMMANDS = {
     root: { ...text(4096), pattern: "^~(?:/[^\\u0000-\\u001f\\u007f]*)?$" }, devicesOff: list(text()),
     options: command("Sync options", { cloneMissing: boolean, switchToDefault: boolean, stashDirty: boolean, syncEnvs: boolean, envExclude: list(text(512), 128), repos: list(repo, 2048), deviceClone: list(deviceClone) }),
   }),
-  get_sync_state: command("Read the current scan, sync result and accepted operation status."),
+  get_sync_state: command("Read the current scan (with each device's git and GitHub CLI access), sync result and accepted operation status."),
   scan_projects: command("Start a scan using saved Settings and managed devices. Returns accepted/running; poll get_sync_state."),
   sync_projects: command("Start sync with the reviewed scan and saved Settings. May clone repositories, stash edits, switch branches and copy environment files when enabled. Returns accepted/running; poll get_sync_state."),
   cancel_sync: command("Request cancellation of the current sync while preserving the repository operation already in progress."),

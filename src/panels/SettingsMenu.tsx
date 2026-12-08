@@ -15,7 +15,7 @@ import { DictationLanguageSelect, SpeechLanguagesSelect } from "../ui/DictationL
 import type { GeneralSection } from "./settingsSections";
 import { Select } from "../ui/Select";
 import { useEffect } from "react";
-import { confirmAction } from "../ui/ConfirmDialog";
+import { confirmAction, type ConfirmationOptions } from "../ui/ConfirmDialog";
 import { SESSION_HEADER_ITEMS, STATUS_BAR_ID, STATUS_BAR_ITEMS, TOP_BAR_ITEMS, type BarItemId } from "../barItems";
 import { hasRemoteDevice } from "../devices";
 import { POWER_SUPPORTED, usePower, type PowerStatus } from "../state/power";
@@ -315,7 +315,13 @@ function AppearanceSection() {
 // (those whose trust prompt the app can read, see folderTrustPrompts).
 const AUTO_TRUST_AGENT_LABELS = FOLDER_TRUST_AGENTS.map((id) => sessionAgent(id)?.label ?? id).join(", ");
 const AUTO_TRUST_HINT = `Agents start without asking whether to trust a folder. A repository you don't know can then run its own agent hooks and tools. Only turn on if you only open code you trust. Works with ${AUTO_TRUST_AGENT_LABELS}; tool approvals still ask.`;
-const AUTO_TRUST_CONFIRM = `When ${AUTO_TRUST_AGENT_LABELS} asks whether you trust the folder it starts in, PzzaCode will answer Yes for you. A repository you don't know can then run its own agent hooks, MCP servers and tools on the device it runs on, local or remote. Turn this on only if you only open code you trust.`;
+const AUTO_TRUST_CONFIRM: ConfirmationOptions = {
+  title: "Auto-trust every folder?",
+  message: `Answer Yes when ${AUTO_TRUST_AGENT_LABELS} asks to trust a folder?`,
+  note: "An unknown repository can then run its own hooks, MCP servers and tools on that device. Only for code you trust.",
+  confirmLabel: "Auto-trust folders",
+  danger: true,
+};
 
 function TerminalSection() {
   const fontSize = useStore((s) => s.fontSize);
@@ -354,7 +360,7 @@ function TerminalSection() {
         <button
           className={`switch ${osc52 ? "switch-on" : ""}`}
           onClick={async () => {
-            if (osc52 || await confirmAction({ title: "Allow terminal clipboard writes?", message: "Programs running in your terminals will be able to replace your clipboard using OSC 52. Enable this only for programs you trust.", confirmLabel: "Allow clipboard writes" })) setOsc52(!osc52);
+            if (osc52 || await confirmAction({ title: "Allow terminal clipboard writes?", message: "Let terminal programs replace your clipboard (OSC 52)?", note: "Enable only for programs you trust.", confirmLabel: "Allow clipboard writes" })) setOsc52(!osc52);
           }}
           role="switch"
           aria-label="Programs may set clipboard"
@@ -367,7 +373,7 @@ function TerminalSection() {
         <button
           className={`switch ${autoTrust ? "switch-on" : ""}`}
           onClick={async () => {
-            if (autoTrust || await confirmAction({ title: "Auto-trust every folder?", message: AUTO_TRUST_CONFIRM, confirmLabel: "Auto-trust folders", danger: true })) setAutoTrust(!autoTrust);
+            if (autoTrust || await confirmAction(AUTO_TRUST_CONFIRM)) setAutoTrust(!autoTrust);
           }}
           role="switch"
           aria-label="Auto-trust folders"

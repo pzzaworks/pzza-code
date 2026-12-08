@@ -307,7 +307,8 @@ export async function resumeInTile({ tileId, host, row, mode, loaded = [], confi
   if (confirm) {
     const accepted = await confirmAction({
       title: "Resume this conversation here?",
-      message: `${agent.label} continues "${row.title || row.id}" in ${target.title}. This runs:\n${command}`,
+      message: `Continue "${row.title || row.id}" with ${agent.label} in ${target.title}?`,
+      rows: [{ label: "Runs", value: command }],
       confirmLabel: "Resume here",
     });
     if (!accepted) return false;

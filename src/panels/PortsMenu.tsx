@@ -563,7 +563,8 @@ function StopServiceButton({ port, host, hostName, containers, processes, onStop
       onClick={async () => {
         if (!await confirmAction({
           title: `Stop service on port ${port}?`,
-          message: `This ${containers.length ? "stops" : "terminates"} ${names.join(", ")} on ${hostName}. The service stays down until it is started again.`,
+          message: `${containers.length ? "Stop" : "Terminate"} ${names.join(", ")} on ${hostName}?`,
+          note: "The service stays down until started again.",
           confirmLabel: "Stop service",
           danger: true,
         })) return;

@@ -3,6 +3,7 @@ import { SSH_TOKEN, shQuote, deviceEnv } from "./shell.js";
 import { tmuxArgs } from "./tmux-client.js";
 import { normalizeSessionName } from "./session-name.js";
 import { sessionAgentCommand } from "./session-agents.js";
+import { deviceSetupCommand } from "./device-setup.js";
 import {
   COPY_SETUP_SCRIPT, DEFAULT_COPY_PATTERNS, MAIN_CONFIG_SH, WORKTREE_SETUP_LIMITS,
   parseCopyOutput, readSetupSections, scriptSections, setupApproved, setupCommandLine,
@@ -156,7 +157,7 @@ async function prepareWorktree(host, dir, setup, run, approvals) {
 
 export async function createDeviceSession(body, run = execFile, approvals = {}) {
   const invalid = message => Promise.reject(Object.assign(new Error(message), { status: 400 }));
-  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["name", "cwd", "account", "host", "agent", "worktree", "base"].includes(key))) return invalid("Invalid session request.");
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["name", "cwd", "account", "host", "agent", "worktree", "base", "deviceSetup"].includes(key))) return invalid("Invalid session request.");
   if (body.worktree !== undefined && typeof body.worktree !== "boolean") return invalid("Invalid worktree choice.");
   if (body.base !== undefined && (body.worktree !== true || !validBranchName(body.base))) return invalid("Choose an existing local branch as the base of a new worktree.");
   if (body.worktree && (typeof body.cwd !== "string" || !body.cwd.startsWith("/"))) return invalid("Choose a folder inside a git repository to create a worktree.");
@@ -169,6 +170,13 @@ export async function createDeviceSession(body, run = execFile, approvals = {}) 
     // A reopened conversation belongs to the folder it ran in, never a new worktree.
     if (body.agent.session !== undefined && body.worktree) return invalid("Reopen a conversation in its own folder, not in a new worktree.");
   }
+  // A device setup (install git, sign in to GitHub) is a fixed command from
+  // device-setup.js, typed into a plain terminal of its own.
+  let setupCommand;
+  if (body.deviceSetup !== undefined) {
+    if (body.agent !== undefined || body.worktree) return invalid("A device setup runs in a plain terminal of its own.");
+    try { setupCommand = deviceSetupCommand(body.deviceSetup); } catch (error) { return invalid(error.message); }
+  }
   if (body.host !== undefined && (typeof body.host !== "string" || (body.host && !SSH_TOKEN.test(body.host)))) return invalid("Invalid session device.");
   if (body.cwd !== undefined && (typeof body.cwd !== "string" || body.cwd.length > 4096 || /[\x00-\x1f\x7f]/.test(body.cwd) || (body.cwd && !body.cwd.startsWith("/") && body.cwd !== "~" && !body.cwd.startsWith("~/")))) return invalid("Choose an absolute or home-relative working directory.");
   if (body.account !== undefined && (!body.account || typeof body.account !== "object" || Array.isArray(body.account) || Object.keys(body.account).some(key => !["provider", "dir"].includes(key)) || !["claude", "codex"].includes(body.account.provider) || typeof body.account.dir !== "string" || !body.account.dir.startsWith("/") || body.account.dir.length > 4096 || /[\x00-\x1f\x7f]/.test(body.account.dir))) return invalid("Choose a supported provider and its absolute account directory.");
@@ -179,7 +187,7 @@ export async function createDeviceSession(body, run = execFile, approvals = {}) 
   const cwd = worktree ? worktree.dir : body.cwd;
   const setup = worktree ? await prepareWorktree(host, worktree.dir, worktree.setup, run, approvals) : null;
   // Approved setup commands run first, in the terminal, and the agent after them.
-  const startCommand = setup?.run.length ? setupCommandLine(setup.run, agentCommand) : agentCommand;
+  const startCommand = setup?.run.length ? setupCommandLine(setup.run, agentCommand) : agentCommand ?? setupCommand;
   const tmuxOptions = host ? [] : tmuxArgs([]);
   const args = host ? [...SSH_OPTIONS, host, `python3 -c ${shQuote(SESSION_CREATE_TARGET)}`] : ["-c", SESSION_CREATE_TARGET];
   const created = worktree ? { ok: true, host, name, cwd, ...(setup ? { setup } : {}) } : { ok: true, host, name };
@@ -193,7 +201,7 @@ export async function createDeviceSession(body, run = execFile, approvals = {}) 
       if (!startCommand) return resolve(created);
       // The session already exists, so a failed launch is reported, not thrown.
       void startSessionAgent(host, name, startCommand, tmuxOptions, run).then(started => resolve({
-        ...created, ...(agentCommand ? { agentStarted: started } : {}), ...(setup?.run.length ? { setupStarted: started } : {}),
+        ...created, ...(agentCommand ? { agentStarted: started } : {}), ...(setupCommand ? { deviceSetupStarted: started } : {}), ...(setup?.run.length ? { setupStarted: started } : {}),
       }));
     });
     child.stdin?.on("error", () => {});

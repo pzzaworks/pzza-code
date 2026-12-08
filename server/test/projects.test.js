@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { reconcileGithubOrigins, groupProjects, migrateProjectOptions, normalizeOptions, originKey, paneProbe, planEnvSync, planSync, projectIdFor, rootExpr, scanProjects, syncScript, syncProjects, cancelProjectSync, envWriteScript, createProjectsRoot, createRootScript, normalizeScope } from "../lib/projects.js";
+import { reconcileGithubOrigins, groupProjects, migrateProjectOptions, normalizeOptions, originKey, paneProbe, planEnvSync, planSync, projectIdFor, rootExpr, scanProjects, syncScript, syncProjects, cancelProjectSync, envWriteScript, createProjectsRoot, createRootScript, normalizeScope, parseAccess } from "../lib/projects.js";
 import { shQuote } from "../lib/shell.js";
 
 const exec = promisify(execFile);
@@ -1383,4 +1383,100 @@ test("null and non-object sync requests are refused without running anything", a
     assert.deepEqual(await syncProjects(body, { scan: async () => { throw new Error("must not scan"); } }), { error: "invalid request" });
     assert.deepEqual(await scanProjects(body), { error: "invalid request" });
   }
+});
+
+// A git that fails every ls-remote with the given output and passes every
+// other command to the real git, first on PATH for the sync script.
+async function fakeLsRemote(t, output) {
+  const bin = await mkdtemp(path.join(os.tmpdir(), "pzza-fake-git-"));
+  t.after(() => rm(bin, { recursive: true, force: true }));
+  const real = (await run("sh", ["-c", "command -v git"])).stdout.trim();
+  await writeFile(path.join(bin, "git"), `#!/bin/sh\nfor arg in "$@"; do if [ "$arg" = ls-remote ]; then printf '%s\\n' "$PZZA_FAKE_LS_REMOTE" >&2; exit 128; fi; done\nexec ${shQuote(real)} "$@"\n`, { mode: 0o755 });
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}`, PZZA_FAKE_LS_REMOTE: output };
+}
+
+test("clone failures tell a device without credentials apart from a missing repository", async (t) => {
+  const { projects } = await fixture(t, 0);
+  const https = "https://github.com/example-org/private.git";
+  const cases = [
+    [https, "fatal: could not read Username for 'https://github.com': terminal prompts disabled", ["failed", "GitHub sign-in needed on this device; nothing cloned", "sign-in"]],
+    [https, "remote: Invalid username or token. Password authentication is not supported for Git operations.\nfatal: Authentication failed for 'https://github.com/example-org/private.git/'", ["failed", "GitHub sign-in needed on this device; nothing cloned", "sign-in"]],
+    // ssh prints the reason above three closing lines a tail would keep instead.
+    ["git@github.com:example-org/private.git", "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.", ["failed", "GitHub SSH key needed on this device; nothing cloned", "ssh-key"]],
+    ["https://git.example.com/team/private.git", "fatal: could not read Username for 'https://git.example.com': terminal prompts disabled", ["failed", "Git host sign-in needed on this device; nothing cloned", "sign-in"]],
+    // With working credentials GitHub answers "not found" for a missing or inaccessible repository.
+    [https, "remote: Repository not found.\nfatal: repository 'https://github.com/example-org/private.git/' not found", ["skipped", "origin not found: deleted, renamed or no access; nothing cloned"]],
+    ["git@github.com:example-org/private.git", "ERROR: Repository not found.\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.", ["skipped", "origin not found: deleted, renamed or no access; nothing cloned"]],
+  ];
+  for (const [origin, output, expected] of cases) {
+    const env = await fakeLsRemote(t, output);
+    const { stdout } = await run("sh", ["-c", syncScript(rootExpr(projects), [{ rel: "private", action: "clone", origin }], normalizeOptions())], { env });
+    assert.deepEqual(results(stdout), [["PZZA_R", "private", ...expected]], output);
+  }
+  await assert.rejects(readdir(path.join(projects, "private")), { code: "ENOENT" });
+});
+
+test("an existing checkout without credentials for its origin fails as a sign-in and stays untouched", async (t) => {
+  const { projects, plan } = await fixture(t, 1);
+  const repo = path.join(projects, plan[0].rel);
+  const origin = "https://github.com/example-org/private.git";
+  await git(repo, "remote", "set-url", "origin", origin);
+  await writeFile(path.join(repo, "tracked.txt"), "local edit\n");
+  const env = await fakeLsRemote(t, "fatal: could not read Username for 'https://github.com': terminal prompts disabled");
+  const { stdout } = await run("sh", ["-c", syncScript(rootExpr(projects), [{ ...plan[0], origin }], normalizeOptions())], { env });
+  assert.deepEqual(results(stdout), [["PZZA_R", plan[0].rel, "failed", "GitHub sign-in needed on this device; left alone", "sign-in"]]);
+  assert.equal(await readFile(path.join(repo, "tracked.txt"), "utf8"), "local edit\n");
+  assert.equal((await git(repo, "stash", "list")).stdout, "");
+});
+
+test("sync results carry the sign-in cause and keep its detail", async () => {
+  const scan = { root: "~/Projects", devices: [
+    deviceMetadata("mac", [repoMetadata("team/private", "https://github.com/example-org/private.git")]),
+    deviceMetadata("devbox", []),
+  ] };
+  const result = await syncProjects({ root: "~/Projects", devices: [{ id: "mac", host: "" }, { id: "devbox", host: "devbox" }] }, {
+    scan: async () => structuredClone(scan),
+    probe: () => "",
+    run: async (host) => ({ ok: true, stderr: "", stdout: host === "devbox"
+      ? "PZZA_R\tteam/private\tfailed\tGitHub sign-in needed on this device; nothing cloned\tsign-in\n"
+      : "PZZA_R\tteam/private\tcurrent\tmain\tunknown-cause\n" }),
+    copy: async () => null,
+  });
+  const devbox = result.devices.find((d) => d.id === "devbox");
+  assert.deepEqual(devbox.results.map(({ status, detail, cause }) => ({ status, detail, cause })), [
+    { status: "failed", detail: "GitHub sign-in needed on this device; nothing cloned", cause: "sign-in" },
+  ]);
+  assert.equal("cause" in result.devices.find((d) => d.id === "mac").results[0], false, "only known causes pass through");
+});
+
+test("the access probe line is parsed strictly and never hides the scan markers", () => {
+  assert.deepEqual(parseAccess("PZZA_ACCESS\t1\tsigned-out\tapt\t0\t0\nPZZA_NOROOT\n"), {
+    access: { git: true, gh: "signed-out", packageManager: "apt", passwordlessSudo: false, credentialHelper: false },
+    stdout: "PZZA_NOROOT\n",
+  });
+  assert.deepEqual(parseAccess("PZZA_NOGIT\nPZZA_ACCESS\t0\tmissing\tdnf\t1\t0").access, { git: false, gh: "missing", packageManager: "dnf", passwordlessSudo: true, credentialHelper: false });
+  for (const line of ["PZZA_ACCESS\t1\tunknown\tapt\t0\t0", "PZZA_ACCESS\t1\tready\tpacman\t0\t0", "PZZA_ACCESS\tyes\tready\tbrew\t0\t0", "PZZA_ACCESS\t1\tready\tbrew\t0"]) {
+    assert.equal(parseAccess(line).access, null, line);
+  }
+});
+
+test("scans report the device's git and GitHub CLI access, even without a projects folder", async (t) => {
+  const { root, projects } = await fixture(t, 1);
+  const bin = path.join(root, "bin");
+  await mkdir(bin);
+  await writeFile(path.join(bin, "gh"), `#!/bin/sh\ncase "$1 $2" in "auth status") exit "$PZZA_FAKE_GH_STATUS";; esac\nexit 2\n`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, PZZA_FAKE_GH_STATUS: process.env.PZZA_FAKE_GH_STATUS };
+  t.after(() => { for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  process.env.PZZA_FAKE_GH_STATUS = "0";
+  const ready = await scanProjects({ root: projects, devices: [{ id: "local", host: "" }] });
+  assert.equal(ready.devices[0].repos.length, 1);
+  assert.equal(ready.devices[0].access.git, true);
+  assert.equal(ready.devices[0].access.gh, "ready");
+  assert.ok(["apt", "dnf", "brew", "none"].includes(ready.devices[0].access.packageManager));
+  process.env.PZZA_FAKE_GH_STATUS = "1";
+  const fresh = await scanProjects({ root: path.join(root, "missing"), devices: [{ id: "local", host: "" }] });
+  assert.equal(fresh.devices[0].rootMissing, true);
+  assert.equal(fresh.devices[0].error, null);
+  assert.equal(fresh.devices[0].access.gh, "signed-out");
 });

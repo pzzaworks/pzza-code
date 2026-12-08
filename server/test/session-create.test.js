@@ -10,6 +10,7 @@ import { shQuote } from "../lib/shell.js";
 import { SESSION_NAME_MAX_LENGTH } from "../lib/session-name.js";
 import { SESSION_AGENTS, agentCanAutoResume, agentModeRules, matchAgentMode, sessionAgent, sessionAgentCommand, sessionAgentResumeAllowlist, sessionAgentResumeCommand, validAgentAccount } from "../lib/session-agents.js";
 import { validateAppCommand } from "../lib/app-control-schema.js";
+import { DEVICE_SETUP_IDS, deviceSetupCommand } from "../lib/device-setup.js";
 const exec = promisify(execFile);
 
 test("session creation rejects invalid targets, malformed accounts and extra inputs before executing", async () => {
@@ -273,4 +274,48 @@ test("a new session can reopen a past conversation by id, checked against the ag
     assert.equal(created.agentStarted, true);
     assert.ok(calls[1].args.includes(`claude --resume ${id} --permission-mode plan`));
   } finally { if (prior === undefined) delete process.env.PZZA_TMUX_SOCKET; else process.env.PZZA_TMUX_SOCKET = prior; }
+});
+
+test("a device setup types only its fixed command into a plain new terminal", async () => {
+  const reject = () => { throw new Error("Unexpected process"); };
+  for (const body of [
+    { name: "setup", deviceSetup: "rm -rf ~" },
+    { name: "setup", deviceSetup: "__proto__" },
+    { name: "setup", deviceSetup: ["github"] },
+    { name: "setup", deviceSetup: "github", agent: { id: "claude", mode: "default" } },
+    { name: "setup", deviceSetup: "git", worktree: true, cwd: "/tmp" },
+  ]) await assert.rejects(createDeviceSession(body, reject), { status: 400 });
+  const calls = [];
+  const run = (command, args, options, callback) => {
+    calls.push({ command, args });
+    if (calls.length === 1) return { stdin: { on() {}, end() { callback(null, JSON.stringify({ ok: true })); } } };
+    callback(null, "");
+    return { stdin: null };
+  };
+  const created = await createDeviceSession({ name: "github-setup", host: "devbox", deviceSetup: "github" }, run);
+  assert.deepEqual(created, { ok: true, host: "devbox", name: "github-setup", deviceSetupStarted: true });
+  const typed = calls[1].args.at(-1);
+  assert.ok(typed.startsWith("'tmux' '-u' 'send-keys' '-t' '=github-setup:' '-l' "));
+  assert.ok(typed.includes(shQuote(deviceSetupCommand("github"))));
+});
+
+test("device setup commands are single safe lines that install gh, sign in and connect git", async t => {
+  for (const id of DEVICE_SETUP_IDS) {
+    const line = deviceSetupCommand(id);
+    assert.match(line, /^sh -c '[^'!\n]+'$/);
+    await exec("sh", ["-n", "-c", line.slice("sh -c '".length, -1)]);
+  }
+  assert.throws(() => deviceSetupCommand("other"));
+  // Run the GitHub setup against a fake gh that is installed but signed out.
+  const bin = await fs.mkdtemp(path.join(os.tmpdir(), "pzza-device-setup-"));
+  t.after(() => fs.rm(bin, { recursive: true, force: true }));
+  const log = path.join(bin, "calls");
+  await fs.writeFile(path.join(bin, "gh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\ncase "$1 $2" in "auth status") exit 1;; esac\nexit 0\n`, { mode: 0o755 });
+  const { stdout } = await exec("sh", ["-c", deviceSetupCommand("github").slice("sh -c '".length, -1)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  assert.match(stdout, /GitHub is ready on this device/);
+  assert.deepEqual((await fs.readFile(log, "utf8")).trim().split("\n"), [
+    "auth status --hostname github.com",
+    "auth login --hostname github.com --git-protocol https --web",
+    "auth setup-git --hostname github.com",
+  ]);
 });

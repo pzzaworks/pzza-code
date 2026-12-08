@@ -43,7 +43,7 @@ export function McpMenu() {
     setConsentPending(true);
     setConsentError("");
     try {
-      if (!await confirmAction({ title: next ? "Allow app window control?" : "Disable app window control?", message: next ? "Connected tools can read and control terminals, edit files, change settings and manage sessions in this app window. Only enable this for integrations you trust. Consequential actions still require local confirmation." : "Stop accepting app window commands? Existing terminal sessions and separate file and device tools keep running, but tools can no longer end a session, since that is confirmed in an app window.", confirmLabel: next ? "Allow window control" : "Disable window control", danger: !next })) return;
+      if (!await confirmAction({ title: next ? "Allow app window control?" : "Disable app window control?", message: next ? "Let connected tools control terminals, files, settings and sessions in this window?" : "Stop accepting app window commands?", note: next ? "Enable only for integrations you trust. Risky actions still ask here first." : "Sessions and file and device tools keep running. Tools can no longer end sessions.", confirmLabel: next ? "Allow window control" : "Disable window control", danger: !next })) return;
       localStorage.setItem(ENABLED_KEY, next ? "1" : "0");
       setEnabled(next);
       window.dispatchEvent(new CustomEvent("pzza:mcp-enabled-changed", { detail: { enabled: next } }));

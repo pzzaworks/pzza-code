@@ -55,11 +55,11 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
     if (workspace) options = { title: "Delete workspace?", message: `Delete ${workspace.name}? Its sessions will move to Main and keep running.`, confirmLabel: "Delete workspace", danger: true };
   } else if (action === "remove_device") {
     const device = state.devices.find(item => item.id === args.deviceId);
-    if (device) options = { title: "Remove device?", message: `Remove ${device.name} from this app? The remote machine and its sessions are not deleted.`, confirmLabel: "Remove device", danger: true };
+    if (device) options = { title: "Remove device?", message: `Remove ${device.name} from this app?`, note: "The machine and its sessions are not deleted.", confirmLabel: "Remove device", danger: true };
   } else if (action === "terminate_tile") {
     // A file tile has nothing to terminate; its handler refuses it unasked.
     const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
-    if (tile) options = { title: "Terminate session?", message: `Stop ${state.tileTitles[tile.id] ?? tile.name} and remove its affected tiles? Running processes will be terminated.`, confirmLabel: "Terminate", danger: true };
+    if (tile) options = { title: "Terminate session?", message: `Stop ${state.tileTitles[tile.id] ?? tile.name}?`, note: "Its tiles close and running processes are terminated.", confirmLabel: "Terminate", danger: true };
   } else if (action === "terminate_session") {
     // Always asked, open in a tile or not: this is how a device's own tool ends a session.
     const host = typeof args.host === "string" ? args.host : "";
@@ -71,12 +71,12 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
   } else if (action === "configure_sync") {
     options = configureSyncConfirmation(useProjectSyncPreferences.getState().options, args.options);
   } else if (action === "editor_delete_file") {
-    options = { title: "Delete file or folder?", message: `Permanently delete ${String(args.path)}? A folder and everything inside it will be removed. This cannot be undone.`, confirmLabel: "Delete", danger: true };
+    options = { title: "Delete file or folder?", message: `Permanently delete ${String(args.path)}?`, note: "A folder goes with everything inside. This cannot be undone.", confirmLabel: "Delete", danger: true };
   } else if (action === "editor_discard") {
-    options = { title: "Discard editor changes?", message: "Reload this editor from disk and discard the requested unsaved buffer revision? This cannot be undone.", confirmLabel: "Discard changes", danger: true };
+    options = { title: "Discard editor changes?", message: "Discard unsaved changes and reload this editor from disk?", note: "This cannot be undone.", confirmLabel: "Discard changes", danger: true };
   } else if (action === "close_app" || action === "relaunch_app") {
     if (hasUnsavedWork()) throw new Error("Save or explicitly discard all editor and settings drafts before closing or restarting the app.");
-    options = { title: action === "close_app" ? "Close the app?" : "Restart the app?", message: "This closes the current app window. Your terminal sessions continue running.", confirmLabel: action === "close_app" ? "Close app" : "Restart app" };
+    options = { title: action === "close_app" ? "Close the app?" : "Restart the app?", message: "This closes the app window.", note: "Terminal sessions keep running.", confirmLabel: action === "close_app" ? "Close app" : "Restart app" };
   } else if (action === "delete_saved_prompt") {
     // The same question as the Delete button in Settings > Prompts.
     const prompt = usePrompts.getState().prompts.find(item => item.id === args.promptId);
@@ -84,24 +84,30 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
   } else if (action === "resume_agent_session" && typeof args.tileId === "string") {
     // Typing into an open tile runs a command there; a new tile needs no question.
     const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
-    if (tile) options = { title: "Resume a conversation in this tile?", message: `Types the ${sessionAgent(args.agent)?.label ?? "agent"} resume command for conversation ${String(args.sessionId)} into ${state.tileTitles[tile.id] ?? tile.name} and runs it there.`, confirmLabel: "Resume here" };
+    if (tile) options = { title: "Resume a conversation in this tile?", message: `Run the ${sessionAgent(args.agent)?.label ?? "agent"} resume command in ${state.tileTitles[tile.id] ?? tile.name}?`, rows: [{ label: "Conversation", value: String(args.sessionId) }], confirmLabel: "Resume here" };
   } else if (action === "move_session_to_device") {
     // The same move the tile's Move menu offers: the original session stops afterwards.
     const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
     const device = state.activeDevices.find(item => item.id === args.deviceId);
     if (tile && device) options = {
       title: "Move this session?",
-      message: `Move ${state.tileTitles[tile.id] ?? tile.name} to ${device.name}? Its branch, commits and uncommitted files go along, and a Claude Code conversation is resumed there. Anything the checkout on ${device.name} has of its own is saved as a checkpoint first. The original session stops once the new one runs.${args.waitForIdle === true ? " A busy agent is waited for first." : ""}`,
+      message: `Move ${state.tileTitles[tile.id] ?? tile.name} to ${device.name}?`,
+      rows: [
+        { label: "Goes along", value: "Branch, commits, uncommitted files" },
+        { label: `Checkout on ${device.name}`, value: "Saved as a checkpoint first" },
+        { label: "Original session", value: "Stops once the new one runs" },
+      ],
+      note: `A Claude Code conversation resumes there.${args.waitForIdle === true ? " A busy agent is waited for first." : ""}`,
       confirmLabel: "Move session",
       danger: true,
     };
   } else if (action === "clear_notifications" && useNotifications.getState().items.length) {
-    options = { title: "Clear notification history?", message: "Permanently remove all notification history on this device? This cannot be undone.", confirmLabel: "Clear history", danger: true };
+    options = { title: "Clear notification history?", message: "Remove all notification history on this device?", note: "This cannot be undone.", confirmLabel: "Clear history", danger: true };
   } else if (action === "configure_power" && ((args.keepAwake === true && !usePower.getState().enabled) || (args.onBattery === true && !usePower.getState().onBattery))) {
     // Keeping the Mac awake costs battery and heat, so an agent cannot switch it on unasked.
-    options = { title: "Keep the Mac awake?", message: args.onBattery === true ? "While PzzaCode is open the Mac will not sleep, on battery too (down to 20%). This uses more battery and keeps it warm." : "While PzzaCode is open and on the power adapter, the Mac will not sleep. This keeps it running and warm.", confirmLabel: "Keep awake" };
+    options = { title: "Keep the Mac awake?", message: "Keep the Mac from sleeping while PzzaCode is open?", rows: [{ label: "On power adapter", on: true }, { label: "On battery (down to 20%)", on: args.onBattery === true }], note: args.onBattery === true ? "Uses more battery and keeps the Mac warm." : "Keeps the Mac running and warm.", confirmLabel: "Keep awake" };
   } else if (action === "configure_appearance" && args.osc52Clipboard === true && !state.osc52Clipboard) {
-    options = { title: "Allow terminal clipboard writes?", message: "Programs running in your terminals will be able to replace your clipboard using OSC 52. Enable this only for programs you trust.", confirmLabel: "Allow clipboard writes" };
+    options = { title: "Allow terminal clipboard writes?", message: "Let terminal programs replace your clipboard (OSC 52)?", note: "Enable only for programs you trust.", confirmLabel: "Allow clipboard writes" };
   }
   return !options || await confirmAction(options);
 }

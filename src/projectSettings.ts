@@ -1,4 +1,4 @@
-import type { DeviceClonePolicy, RepoSyncOptions, SyncOptions } from "./serverApi";
+import type { DeviceClonePolicy, DeviceSetupId, ProjectScan, ProjectScanDevice, ProjectSyncResult, RepoSyncOptions, SyncOptions } from "./serverApi";
 
 // Matches the agent's normalizeOptions: device ids are bounded, printable keys.
 const MAX_DEVICES = 64;
@@ -71,4 +71,27 @@ export function withClonePolicy(options: SyncOptions, deviceId: string, policy: 
   if (policy === "chosen") deviceClone[deviceId] = policy;
   else delete deviceClone[deviceId];
   return { ...options, deviceClone };
+}
+
+/** What a device needs before Sync can reach private repositories there, with the setup that fixes it. */
+export interface DeviceAccessNotice { text: string; action: string; setup: DeviceSetupId }
+
+const GITHUB_PROJECT = "origin:github.com/";
+const GITHUB_HTTPS = /^https?:\/\/(?:[^/@\s]*@)?github\.com[/:]/i;
+
+// A notice comes from the last sync's sign-in failures on GitHub projects, or
+// before any sync from the scan's probe: no signed-in gh and no credential
+// helper on a device while the projects use GitHub https origins. Each clears
+// on the next scan once the device has what the failure needed.
+export function deviceAccessNotice(device: ProjectScanDevice, scan: ProjectScan, results: readonly ProjectSyncResult[] = []): DeviceAccessNotice | null {
+  if (device.access?.git === false || device.error === "git is not installed") return { text: "git is not installed", action: "Install git", setup: "git" };
+  if (device.error) return null;
+  const access = device.access;
+  const ghReady = access?.gh === "ready";
+  const github = results.filter((item) => item.cause && item.projectId.startsWith(GITHUB_PROJECT));
+  if (github.some((item) => item.cause === "ssh-key") && !ghReady) return { text: "GitHub SSH key needed", action: "Set up GitHub", setup: "github-ssh" };
+  const signIn: DeviceAccessNotice = { text: "GitHub sign-in needed", action: "Set up GitHub", setup: "github" };
+  if (github.some((item) => item.cause === "sign-in")) return ghReady && access?.credentialHelper ? null : signIn;
+  if (github.length || !access || ghReady || access.credentialHelper) return null;
+  return scan.devices.some((each) => each.repos.some((repo) => GITHUB_HTTPS.test(repo.canonicalOrigin ?? repo.origin ?? ""))) ? signIn : null;
 }

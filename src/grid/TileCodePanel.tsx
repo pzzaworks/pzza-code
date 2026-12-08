@@ -480,7 +480,8 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
     // Only the user's own Save may replace a newer file, after saying yes.
     const overwriteApproved = (path: string) => interactiveSave.current ? confirmAction({
       title: "File changed on disk",
-      message: `${baseName(path)} changed on disk after it was opened here, perhaps by the agent in this tile. Saving replaces those changes with the version in this editor.`,
+      message: `${baseName(path)} changed on disk since you opened it. Save over it?`,
+      note: "Maybe the agent in this tile changed it. Those changes are replaced.",
       confirmLabel: "Overwrite",
       danger: true,
     }) : Promise.resolve(false);

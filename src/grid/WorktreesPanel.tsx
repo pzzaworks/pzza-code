@@ -174,9 +174,9 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
   };
   const removable = repos.flatMap((repo) => repo.worktrees.filter((worktree) => worktree.merged && !blocker(repo, worktree)).map((worktree) => ({ repo, worktree })));
 
-  const remove = async (targets: Array<{ repo: Repo; worktree: GitWorktree }>, confirmMessage: string) => {
+  const remove = async (targets: Array<{ repo: Repo; worktree: GitWorktree }>, confirmMessage: string, confirmNote?: string) => {
     if (!targets.length || busy !== null) return;
-    if (!(await confirmAction({ title: targets.length > 1 ? `Remove ${targets.length} worktrees?` : "Remove worktree?", message: confirmMessage, confirmLabel: "Remove", danger: true }))) return;
+    if (!(await confirmAction({ title: targets.length > 1 ? `Remove ${targets.length} worktrees?` : "Remove worktree?", message: confirmMessage, note: confirmNote, confirmLabel: "Remove", danger: true }))) return;
     setNote(null);
     const failures: string[] = [];
     let deleted = 0;
@@ -295,7 +295,7 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
         </label>
         {removable.length ? <button type="button" className="btn btn-sm" aria-disabled={busy !== null || undefined}
           title="Removes every merged worktree no tile works in, with its merged branch"
-          onClick={() => void remove(removable, `Removes ${removable.length} merged worktree folder${removable.length === 1 ? "" : "s"} and their merged branches. Git refuses anything with uncommitted or unmerged work.`)}>
+          onClick={() => void remove(removable, `Remove ${removable.length} merged worktree${removable.length === 1 ? "" : "s"} and their branches?`, "Git refuses anything with uncommitted or unmerged work.")}>
           <Trash2 size={13} aria-hidden="true" />
           Clean up {removable.length} merged
         </button> : null}

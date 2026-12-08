@@ -687,11 +687,12 @@ export async function createSession(
   agent?: SessionAgentChoice,
   worktree?: boolean,
   base?: string,
-): Promise<{ agentStarted?: boolean; cwd?: string; setup?: WorktreeSetupReport; setupStarted?: boolean }> {
+  deviceSetup?: DeviceSetupId,
+): Promise<{ agentStarted?: boolean; cwd?: string; setup?: WorktreeSetupReport; setupStarted?: boolean; deviceSetupStarted?: boolean }> {
   const response = await agentFetch(`${SERVER_HTTP}/create`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, cwd, account, host, agent, worktree: worktree || undefined, base: worktree && base ? base : undefined }),
+    body: JSON.stringify({ name, cwd, account, host, agent, worktree: worktree || undefined, base: worktree && base ? base : undefined, deviceSetup }),
     // A worktree also copies its setup files before the session starts.
     signal: AbortSignal.timeout(worktree ? 80000 : 20000),
   });
@@ -706,8 +707,13 @@ export async function createSession(
     cwd: "cwd" in value && typeof value.cwd === "string" && value.cwd.startsWith("/") ? value.cwd : undefined,
     setup: "setup" in value ? parseWorktreeSetupReport(value.setup) : undefined,
     setupStarted: "setupStarted" in value && typeof value.setupStarted === "boolean" ? value.setupStarted : undefined,
+    deviceSetupStarted: "deviceSetupStarted" in value && typeof value.deviceSetupStarted === "boolean" ? value.deviceSetupStarted : undefined,
   };
 }
+
+// A fixed setup command a new terminal runs on a device (server/lib/device-setup.js):
+// install git, or install the GitHub CLI and sign git in through it (https or ssh).
+export type DeviceSetupId = "git" | "github" | "github-ssh";
 
 // What a new worktree got from its repository's setup: files copied from the
 // main checkout, files skipped (with why), the commands typed before the
@@ -1225,10 +1231,21 @@ export interface ProjectRepo {
   envs: EnvFile[];
 }
 
+// What a device has for reaching private origins, probed with every scan
+// (server/lib/projects.js ACCESS_FUNC). Absent when the device did not answer.
+export interface DeviceGitAccess {
+  git: boolean;
+  gh: "missing" | "signed-out" | "ready"; // the GitHub CLI and its github.com sign-in
+  packageManager: "apt" | "dnf" | "brew" | "none";
+  passwordlessSudo: boolean; // only probed when git or gh is missing
+  credentialHelper: boolean; // git has a credential helper for https://github.com
+}
+
 export interface ProjectScanDevice extends ProjectDeviceRef {
   error: string | null;
   root: string | null; // where the projects root resolved on this device (case-insensitive match)
   rootMissing?: boolean; // reachable, but the projects root does not exist there yet
+  access?: DeviceGitAccess;
   repos: ProjectRepo[];
 }
 
@@ -1277,6 +1294,9 @@ export interface ProjectSyncResult {
   rel: string;
   status: ProjectSyncStatus;
   detail: string;
+  // Set on a failure because the device has no credentials for the origin's
+  // host: sign-in for https, ssh-key for ssh.
+  cause?: "sign-in" | "ssh-key";
 }
 
 // An env file copied onto this device from the device holding the newest copy.

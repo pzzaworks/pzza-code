@@ -8,12 +8,13 @@ import { hasUnsavedEditors } from "../editorChanges";
 import { syncSkips, syncSteps } from "../appControlConfirmations";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, Folder, FolderPlus, FolderSync, ListChecks, Loader2, RefreshCw, X } from "lucide-react";
+import { ChevronRight, Copy, Download, Folder, FolderPlus, FolderSync, KeyRound, ListChecks, Loader2, RefreshCw, X } from "lucide-react";
 import { useStore } from "../state/store";
 import { THIS_MAC, type Device } from "../devices";
 import { PathField } from "../ui/PathField";
 import { Select } from "../ui/Select";
-import { clonePolicy, clonesOnto, copyChosen, withClonePolicy, withCopyTo } from "../projectSettings";
+import { clonePolicy, clonesOnto, copyChosen, deviceAccessNotice, withClonePolicy, withCopyTo, type DeviceAccessNotice } from "../projectSettings";
+import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
 import {
   listDir,
   scanProjects,
@@ -651,6 +652,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
   // What the running sync is limited to, for its status line.
   const [copying, setCopying] = useState<{ count: number; device: string } | null>(null);
   const [creatingRoot, setCreatingRoot] = useState<string | null>(null);
+  const [settingUp, setSettingUp] = useState<string | null>(null);
 
   useEffect(() => { onSyncingChange?.(syncing); }, [syncing, onSyncingChange]);
 
@@ -771,6 +773,28 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
       setError(explainError(String((e as Error)?.message || e)));
     } finally {
       setCreatingRoot(null);
+    }
+  };
+
+  // Opens a terminal tile on the device running the fixed setup for its
+  // notice (install git, or install gh and sign git in). Settings closes so
+  // the user can answer sudo and the browser sign-in there; the notice clears
+  // on the next rescan once the device has what it needed.
+  const startDeviceSetup = async (device: ProjectDeviceRef, notice: DeviceAccessNotice) => {
+    if (settingUp) return;
+    setSettingUp(device.id);
+    setError(null);
+    try {
+      await enqueueLaunch(async () => {
+        await creationIdle();
+        const name = uniqueSessionName(notice.setup === "git" ? "git-setup" : "github-setup", takenSessionNames(device.host));
+        return createSessionInApp({ name, deviceId: device.id, deviceSetup: notice.setup });
+      });
+      window.dispatchEvent(new Event("pzza-notification-terminal"));
+    } catch (e) {
+      setError(String((e as Error)?.message || e));
+    } finally {
+      setSettingUp(null);
     }
   };
 
@@ -900,13 +924,16 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
           // A fresh device without the projects folder is not a failure: Sync
           // creates the folder there before it copies the first project.
           const noRoot = !scanning && !d.error && Boolean(d.rootMissing);
+          // Missing git, or no way to sign in to GitHub: the device row says so
+          // and offers the setup that opens in a terminal tile there.
+          const access = scan && !scanning ? deviceAccessNotice(d, scan, sync?.devices.find((item) => item.id === d.id)?.results) : null;
           return (
             <div
               key={d.id}
-              className={`pj-device ${d.error ? "pj-device-err" : noRoot ? "pj-device-noroot" : ""}`}
+              className={`pj-device ${d.error ? "pj-device-err" : noRoot ? "pj-device-noroot" : ""} ${access ? "pj-device-access" : ""}`}
               title={d.error ?? (noRoot ? `${root} does not exist on ${d.name} yet. Sync creates it before copying projects there.` : `${d.host || "local"}${d.root ? ` · ${d.root}` : ""}`)}
             >
-              <span className={`dot ${d.error ? "dot-down" : noRoot ? "dot-warn" : "dot-up"}`} />
+              <span className={`dot ${d.error ? "dot-down" : noRoot || access ? "dot-warn" : "dot-up"}`} />
               <span className="pj-device-name"><DeviceIcon host={d.host} />{d.name}</span>
               <span className="pj-device-n">
                 {scanning
@@ -915,11 +942,18 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
                     : scanProgress?.finished.some((device) => device.id === d.id) ? "checked" : "scanning…"
                   : d.error ? d.error : noRoot ? `no ${rootName} folder yet` : scan ? `${d.repos.length} repos` : "not scanned"}
                 {devicesOff.includes(d.id) ? " · sync off" : ""}
+                {access && access.text !== d.error ? ` · ${access.text}` : ""}
               </span>
               {noRoot ? (
                 <AsyncButton className="pj-device-action" loading={creatingRoot === d.id} icon={FolderPlus} iconSize={12}
                   disabled={busy || creatingRoot !== null} onClick={() => void createRoot(d)} title={`Create ${root} on ${d.name}`}>
                   Create folder
+                </AsyncButton>
+              ) : null}
+              {access ? (
+                <AsyncButton className="pj-device-action" loading={settingUp === d.id} icon={access.setup === "git" ? Download : KeyRound} iconSize={12}
+                  disabled={settingUp !== null} onClick={() => void startDeviceSetup(d, access)} title={`Open a terminal on ${d.name} to ${access.setup === "git" ? "install git" : "set up GitHub"}`}>
+                  {access.action}
                 </AsyncButton>
               ) : null}
             </div>
@@ -1131,22 +1165,22 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
                 <span className="sync-devices">
                   {syncRefs.map((device) => <span key={device.id} title={device.host || "This device"}><DeviceIcon host={device.host} /> {device.name}</span>)}
                 </span>
-              ) : <small role="alert">None are in sync. Turn one on under Devices in sync on the Preferences page.</small>}
+              ) : <small role="alert">None in sync. Turn one on under Devices in sync in Preferences.</small>}
             </div>
           </div>
           {scanning ? <ScanProgress progress={scanProgress} /> : null}
-          {syncing ? <p className="set-note" role="status">{cancelling ? "Stopping. Repositories being synced right now finish safely first." : "Cancel sync stops the remaining projects. Repositories being synced right now finish safely first."}</p> : null}
+          {syncing ? <p className="set-note" role="status">{cancelling ? "Stopping. Repositories mid-sync finish safely first." : "Cancel sync stops the rest. Repositories mid-sync finish safely."}</p> : null}
           {error ? <p className="set-note" role="alert">{error}</p> : null}
         </section>
         <section className="settings-section">
           <h3>What sync does</h3>
           {syncSteps(opts).map((step) => (
             <div className="settings-row" key={step.title}>
-              <div className="settings-row-copy"><span>{step.title}</span><small>{step.detail}</small></div>
-              <span className={`sync-step-state ${step.on ? "is-on" : ""}`}>{step.on ? "On" : "Off"}</span>
+              <div className="settings-row-copy"><span>{step.title}</span></div>
+              <span className={`state-badge ${step.on ? "is-on" : ""}`}>{step.on ? "On" : "Off"}</span>
             </div>
           ))}
-          <p className="set-note">Always left as they are: {syncSkips(opts).replace(/^./, (first) => first.toLowerCase())}</p>
+          <p className="set-note">{syncSkips(opts)}</p>
         </section>
         </div>
         <div className="settings-hub-content settings-dialog-actions">

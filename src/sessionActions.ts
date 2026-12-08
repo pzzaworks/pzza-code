@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { isSessionTile, sessionTileById, useStore, type Session } from "./state/store";
 import { deviceForHost, deviceHost } from "./devices";
 import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
-import { SessionRenameRefused, createSession, fetchPreviousNames, locateWindows, renameSession, scanDevice, type WorktreeSetupReport } from "./serverApi";
+import { SessionRenameRefused, createSession, fetchPreviousNames, locateWindows, renameSession, scanDevice, type DeviceSetupId, type WorktreeSetupReport } from "./serverApi";
 import { notify, retargetNotifications } from "./state/notifications";
 import { moveSessionAgents, rememberSessionAgent, useSessionAgents } from "./state/sessionAgents";
 import { moveRecentFiles } from "./code/recentFiles";
@@ -28,6 +28,8 @@ export interface SessionCreationInput {
   worktree?: boolean;
   // The local branch the new worktree branch starts from (worktree only); the repository's HEAD when absent.
   base?: string;
+  // A fixed device setup typed into the new terminal (never with an agent or worktree).
+  deviceSetup?: DeviceSetupId;
 }
 /** What a created session got: its folder (the new worktree, if any) and what the worktree setup copied. */
 export interface SessionCreated { tileId: string; cwd?: string; setup?: WorktreeSetupReport }
@@ -101,7 +103,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
   useSessionCreation.setState({ operation, error: null });
   return (async () => {
     try {
-      const result = await createSession(name, input.cwd, input.account, host, input.agent, input.worktree, input.worktree ? input.base : undefined);
+      const result = await createSession(name, input.cwd, input.account, host, input.agent, input.worktree, input.worktree ? input.base : undefined, input.deviceSetup);
       const cwd = result.cwd ?? input.cwd;
       const current = useStore.getState();
       const destination = current.workspaces.some(item => item.id === workspaceId) ? workspaceId : DEFAULT_WORKSPACE_ID;
@@ -114,6 +116,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
       current.openSession(name, cwd, host);
       if (result.setup) notifyWorktreeSetup(result.setup, result.setupStarted, name, tileId);
       if (input.agent && result.agentStarted === false) notify({ category: "app", event: "agent-start-failed", title: "Agent did not start", body: `${sessionAgent(input.agent.id)?.label ?? "The agent"} could not be started in ${name}. The terminal is open; start it manually.`, target: { tileId } });
+      if (input.deviceSetup && result.deviceSetupStarted === false) notify({ category: "app", event: "setup-failed", title: "Setup did not start", body: `The setup command could not be typed into ${name}. Close the tile and try again.`, target: { tileId } });
       useSessionCreation.setState({ operation: { ...operation, status: "completed", tileId } });
       created?.({ tileId, cwd, setup: result.setup });
       void current.loadSessions().catch(() => {});
@@ -161,7 +164,8 @@ export async function moveAgentToWorktree(input: { tileId: string; session: stri
   const modeLabel = definition.modes.find(item => item.id === mode)?.label ?? mode;
   const accepted = await confirmAction({
     title: "Move this session to its own worktree?",
-    message: `Starts ${definition.label} (${modeLabel}) in a new tile next to this one, in a fresh worktree of this repository on a new pzza/ branch. This session keeps running; close it when you no longer need it.`,
+    message: `Start ${definition.label} (${modeLabel}) in a new worktree?`,
+    note: "It opens in a new tile on a new pzza/ branch. This session keeps running.",
     confirmLabel: "Start in worktree",
   });
   if (!accepted) return null;
