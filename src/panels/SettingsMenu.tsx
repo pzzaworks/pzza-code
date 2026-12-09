@@ -1,5 +1,5 @@
 import { AsyncButton } from "../ui/AsyncButton";
-import { Bell, Clock, Command, Copy, Download, EthernetPort, EyeOff, FileCode, Folder, FolderGit2, FolderInput, FolderSync, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, Monitor, RefreshCw, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bell, Clock, Command, Copy, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
 import { DEFAULT_TRANSPARENCY_OPTIONS, SPACING_RANGE, useStore } from "../state/store";
 import { useUpdates } from "../state/updates";
 import { HAS_TAURI } from "../tauriEnv";
@@ -17,7 +17,6 @@ import { Select } from "../ui/Select";
 import { useEffect } from "react";
 import { confirmAction, type ConfirmationOptions } from "../ui/ConfirmDialog";
 import { SESSION_HEADER_ITEMS, STATUS_BAR_ID, STATUS_BAR_ITEMS, TOP_BAR_ITEMS, type BarItemId } from "../barItems";
-import { hasRemoteDevice } from "../devices";
 import { POWER_SUPPORTED, usePower, type PowerStatus } from "../state/power";
 import { FOLDER_TRUST_AGENTS } from "../terminal/folderTrustPrompts";
 import { sessionAgent } from "../../server/lib/session-agents.js";
@@ -245,6 +244,8 @@ function AppearanceSection() {
   const notice = useStore((state) => state.transparencyNotice);
   const gray = useStore((state) => state.grayscale);
   const setGray = useStore((state) => state.setGrayscale);
+  const animated = useStore((state) => state.animatedBackground);
+  const setAnimated = useStore((state) => state.setAnimatedBackground);
   const spacing = useStore((state) => state.spacing);
   const setSpacing = useStore((state) => state.setSpacing);
   return <Section title="Appearance">
@@ -255,6 +256,13 @@ function AppearanceSection() {
       <button className={`switch ${gray ? "switch-on" : ""}`} type="button"
         role="switch" aria-label="Grayscale mode" aria-checked={gray}
         onClick={() => setGray(!gray)}>
+        <span className="switch-knob" />
+      </button>
+    </Row>
+    <Row label="Animated background" hint="Keeps the animated background behind your sessions; off, it shows only in an empty workspace">
+      <button className={`switch ${animated ? "switch-on" : ""}`} type="button"
+        role="switch" aria-label="Animated background" aria-checked={animated}
+        onClick={() => setAnimated(!animated)}>
         <span className="switch-knob" />
       </button>
     </Row>
@@ -388,10 +396,10 @@ function TerminalSection() {
 
 // The icon each menu bar tool or session bar item shows (see barItems).
 const BAR_ITEM_ICONS: Record<Exclude<BarItemId, typeof STATUS_BAR_ID>, LucideIcon> = {
-  "top:tasks": ListTodo, "top:quick-chat": MessageSquare, "top:agent-sessions": MessagesSquare, "top:devices": HardDrive, "top:sync": FolderSync, "top:remote": Monitor,
-  "top:ports": EthernetPort, "top:usage": Gauge, "top:notifications": Bell,
+  "top:tasks": ListTodo, "top:quick-chat": MessageSquare, "top:agent-sessions": MessagesSquare, "top:devices": HardDrive,
+  "top:usage": Gauge, "top:notifications": Bell,
   "header:device": HardDrive, "header:shortcut": Command, "header:mic": Mic, "header:code": FileCode, "header:worktrees": FolderGit2, "header:checkpoints": History,
-  "header:move": FolderInput, "header:duplicate": Copy, "header:fullscreen": Maximize2, "header:hide": EyeOff,
+  "header:move": FolderInput, "header:duplicate": Copy, "header:detach": PictureInPicture2, "header:fullscreen": Maximize2, "header:hide": EyeOff,
   "status:session": SquareTerminal, "status:git": GitBranch, "status:worktree": GitFork,
   "status:path": Folder, "status:started": Clock,
 };
@@ -401,24 +409,22 @@ const BAR_ITEM_ICONS: Record<Exclude<BarItemId, typeof STATUS_BAR_ID>, LucideIco
 // title and Close in its top bar. The status bar card's own switch turns the
 // whole bar off; its item switches rest disabled meanwhile.
 function BarsSection() {
-  const remote = useStore((state) => hasRemoteDevice(state.devices));
   const statusBar = useStore((state) => !state.hiddenBarItems.includes(STATUS_BAR_ID));
   const setShown = useStore((state) => state.setBarItemShown);
   return <Section title="Menu buttons">
-    <BarItemList title="Menu bar" place="menu bar" hint="New session and Settings always stay." items={TOP_BAR_ITEMS} remote={remote} />
-    <BarItemList title="Session top bar" place="session top bar" hint="The title and Close always stay." items={SESSION_HEADER_ITEMS} remote={remote} />
-    <BarItemList title="Session status bar" place="status bar" hint="The line under each session." items={STATUS_BAR_ITEMS} remote={remote} disabled={!statusBar}
+    <BarItemList title="Menu bar" place="menu bar" hint="New session and Settings always stay." items={TOP_BAR_ITEMS} />
+    <BarItemList title="Session top bar" place="session top bar" hint="The title and Close always stay." items={SESSION_HEADER_ITEMS} />
+    <BarItemList title="Session status bar" place="status bar" hint="The line under each session." items={STATUS_BAR_ITEMS} disabled={!statusBar}
       control={<button className={`switch ${statusBar ? "switch-on" : ""}`} type="button" role="switch" aria-label="Session status bar" aria-checked={statusBar}
         onClick={() => setShown(STATUS_BAR_ID, !statusBar)}><span className="switch-knob" /></button>} />
   </Section>;
 }
 
-function BarItemList({ title, place, hint, items, remote, disabled = false, control }: {
+function BarItemList({ title, place, hint, items, disabled = false, control }: {
   title: string;
   place: string;
   hint: string;
-  items: readonly { id: Exclude<BarItemId, typeof STATUS_BAR_ID>; label: string; needsRemote?: boolean }[];
-  remote: boolean;
+  items: readonly { id: Exclude<BarItemId, typeof STATUS_BAR_ID>; label: string }[];
   disabled?: boolean;
   control?: React.ReactNode;
 }) {
@@ -434,11 +440,9 @@ function BarItemList({ title, place, hint, items, remote, disabled = false, cont
       {items.map((item) => {
         const Icon = BAR_ITEM_ICONS[item.id];
         const shown = !hidden.includes(item.id);
-        // Shown or not, Sync and Remote desktop need a remote device to appear.
-        const waiting = item.needsRemote && !remote;
         return <div key={item.id} className="bar-item-row">
           <Icon size={15} className="bar-item-icon" aria-hidden="true" />
-          <span className="bar-item-label">{item.label}{waiting ? <span className="set-hint">Appears once you add a remote device</span> : null}</span>
+          <span className="bar-item-label">{item.label}</span>
           <button className={`switch ${shown ? "switch-on" : ""}`} type="button" role="switch" disabled={disabled}
             aria-label={`Show ${item.label} in the ${place}`} aria-checked={shown} onClick={() => setShown(item.id, !shown)}>
             <span className="switch-knob" />

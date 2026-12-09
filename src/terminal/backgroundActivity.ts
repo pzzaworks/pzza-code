@@ -117,7 +117,9 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
   const state = useStore.getState();
   const known = new Set(state.tiles.map((t) => t.id));
   prune(known);
-  const isHiddenTile = (id: string) => state.tileObserved[id] === false;
+  // A detached tile is off the grid but on screen in its own window, which
+  // streams its output and raises its own notices.
+  const isHiddenTile = (id: string) => state.tileObserved[id] === false && !state.detachedTiles.includes(id);
   const hidden = state.tiles.filter(isSessionTile).filter(
     (t) => !t.id.startsWith("quick-chat:") && isHiddenTile(t.id),
   );

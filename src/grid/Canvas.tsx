@@ -30,6 +30,7 @@ import {
   Maximize2,
   Minimize2,
   Mic,
+  PictureInPicture2,
   Plus,
   Send,
   SquareTerminal,
@@ -54,6 +55,8 @@ import { registerAppControlHandler, registerAppControlState } from "../appContro
 import { confirmEditorDiscard, hasUnsavedEditors } from "../editorChanges";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { attachCommand, sessionConnection } from "../connection";
+import { HAS_TAURI } from "../tauriEnv";
+import { placeTileWindow } from "../tileWindows";
 import {
   renameStartValue,
   SESSION_FOLLOWED_EVENT,
@@ -86,6 +89,7 @@ import { WorktreesButton, WorktreesHost } from "./Worktrees";
 import { TILES_RENAMED_EVENT, followRenamedSessions, moveAgentToWorktree, movedTilesOf, renameSessionTile } from "../sessionActions";
 import { landWorktree, useWorktreeInfo, useWorktreeTaskTitle, type LandKind, type LandResult } from "../worktreeLand";
 import { installPathDrops, usePathDrag } from "../terminal/folderDrop";
+import { AsciiBackdrop } from "../ui/AsciiBackdrop";
 
 // Header buttons in display order, in groups split by a short divider: input
 // (dictation, editor) | Git (worktrees, checkpoints) | session (move,
@@ -99,6 +103,7 @@ const HEADER_ACTIONS = [
   { id: "worktrees", Icon: FolderGit2, group: "git" },
   { id: "checkpoints", Icon: History, group: "git" },
   { id: "move", Icon: FolderInput, group: "session" },
+  { id: "detach", Icon: PictureInPicture2, group: "session" },
   { id: "duplicate", Icon: Copy, group: "session" },
   { id: "fullscreen", Icon: Maximize2, group: "view" },
   { id: "hide", Icon: EyeOff, group: "view" },
@@ -138,8 +143,10 @@ interface TileParts {
 // Every header button stays visible: narrow tiles make them compact, group
 // them, and move the whole row under the title (container queries on .tile).
 // Without `actions` it is a static preview; with them, only the given ones show.
-function SessionHeader({ status, icon, title, shortcut, device, actions, ...events }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
+function SessionHeader({ status, icon, title, shortcut, device, actions, dragRegion = false, ...events }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   status: TileStatus;
+  /** The header is a native window's title bar (a detached session window): its free space moves the window (src/tileWindow). */
+  dragRegion?: boolean;
   icon: ReactNode;
   title: ReactNode;
   shortcut?: number;
@@ -149,8 +156,10 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, ...even
   // Items can be turned off in Settings; the title, Close and a file tile's
   // way to a terminal always stay.
   const hidden: readonly string[] = useStore((s) => s.hiddenBarItems);
-  const shown = (id: HeaderAction | "device" | "shortcut") => id === "close" || id === "terminal" || !hidden.includes(`header:${id}`);
-  return <div className="tile-head" {...events}>
+  // A detached window's own buttons (in the detach slot) stay too.
+  const shown = (id: HeaderAction | "device" | "shortcut") => id === "close" || id === "terminal" || (dragRegion && id === "detach") || !hidden.includes(`header:${id}`);
+  const drag = dragRegion ? { "data-tile-window-drag": true } : {};
+  return <div className="tile-head" {...events} {...drag}>
     <span className={`stat stat-${status}`} title={status} />
     <span className="tile-icon">{icon}</span>
     {title}
@@ -158,7 +167,7 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, ...even
     {device && shown("device") ? <span className="tile-device" title={device.title ?? `Running on ${device.name}`}>
       <DeviceIcon host={device.host} size={11} /><span className="tile-device-name">{device.name}</span>
     </span> : null}
-    <div className="tile-head-spacer" />
+    <div className="tile-head-spacer" {...drag} />
     <div className="tile-actions">
       {actions
         ? headerActionClasses(HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined)).map(({ id, className }) => <span key={id} className={className}>{actions[id]}</span>)
@@ -457,8 +466,18 @@ function escapeIsFree(event: KeyboardEvent): boolean {
 // Uniform N-column grid, filtered to the active workspace. One tile can be
 // maximized (animated). Tiles reorder by dragging their header onto another
 // tile, or move to a workspace by dragging onto a top-bar tab.
-export function Canvas({ onNewSession }: { onNewSession: () => void }) {
-  const tiles = useStore((s) => s.tiles);
+/**
+ * A detached session window shows the grid with only its own tile, always
+ * maximized: same header, body and footer as in the grid, with the window's
+ * own buttons (Reattach) in place of detach, maximize and hide, and the header
+ * dragging the native window.
+ */
+export interface CanvasWindowTile { tileId: string; actions: ReactNode }
+
+export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void; windowTile?: CanvasWindowTile }) {
+  const storeTiles = useStore((s) => s.tiles);
+  const windowTileId = windowTile?.tileId;
+  const tiles = useMemo(() => (windowTileId === undefined ? storeTiles : storeTiles.filter((t) => t.id === windowTileId)), [storeTiles, windowTileId]);
   const allSessions = useStore((s) => s.allSessions);
   const workspaceColumns = useStore((s) => s.workspaceColumns);
   const defaultColumns = useStore((s) => s.defaultColumns);
@@ -481,6 +500,10 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
   const workspaces = useStore((s) => s.workspaces);
   const statusBarShown = useStore((s) => !s.hiddenBarItems.includes(STATUS_BAR_ID));
   const hiddenTiles = useStore((s) => s.hiddenTiles);
+  // Tiles in their own window (src/tileWindows.ts) leave the grid but stay
+  // mounted, hidden, so their terminal hands tmux over to the window.
+  const detachedTiles = useStore((s) => s.detachedTiles);
+  const detachTile = useStore((s) => s.detachTile);
   const hideTile = useStore((s) => s.hideTile);
   const tileSpan = useStore((s) => s.tileSpan);
   const setTileSpan = useStore((s) => s.setTileSpan);
@@ -588,11 +611,12 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
   }, []);
   const dragId = drag?.id ?? null;
 
-  const wsTiles = tiles.filter(
+  const wsTiles = windowTileId !== undefined ? tiles : tiles.filter(
     (t) =>
       (activeWorkspaceId === ALL_WORKSPACE_ID ||
         (sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === activeWorkspaceId) &&
       !hiddenTiles.includes(t.id) &&
+      !detachedTiles.includes(t.id) &&
       // Sessions on a disabled device stay running there but leave the grid,
       // and so do file and folder tiles on it.
       !(t.host && deviceForHost(devices, t.host)?.disabled),
@@ -760,6 +784,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
     };
     const onScroll = () => { scrollTop = canvas.scrollTop; };
     const insideCanvas = () => pointer.x >= canvasBox.left && pointer.x <= canvasBox.right && pointer.y >= canvasBox.top && pointer.y <= canvasBox.bottom;
+    // Past the window's own edges (the pointer is captured, so it still reports there).
+    const outsideWindow = () => pointer.x < 0 || pointer.y < 0 || pointer.x >= window.innerWidth || pointer.y >= window.innerHeight;
     const setOverWorkspace = (id: string | null) => {
       if (useTileDragTarget.getState().overWorkspace !== id) useTileDragTarget.setState({ overWorkspace: id });
     };
@@ -772,6 +798,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
       const current = dragRef.current;
       if (!started || !current) return;
       ghost?.move(pointer.x, pointer.y);
+      // Past the window's edge the ghost is out of sight: a hint says what a release does.
+      if (HAS_TAURI) document.documentElement.classList.toggle("is-tile-detaching", outsideWindow());
       if (!insideCanvas()) {
         // Over a workspace tab or the top bar: the grid shows its real order.
         if (current.to !== current.from) updateDrag({ ...current, to: current.from });
@@ -825,6 +853,7 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
       setTimeout(() => window.removeEventListener("click", swallow, true), 0);
       try { if (header.hasPointerCapture(pointerId)) header.releasePointerCapture(pointerId); } catch { /* released with the pointer */ }
       document.documentElement.classList.remove("is-dragging-tile");
+      document.documentElement.classList.remove("is-tile-detaching");
       ghost?.remove();
       ghost = null;
       const current = dragRef.current;
@@ -833,7 +862,18 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
       if (commit && current) {
         const state = useStore.getState();
         const moved = state.tiles.find((entry) => entry.id === current.id);
-        if (!insideCanvas() && overWorkspace && moved) {
+        if (HAS_TAURI && moved && isSessionTile(moved) && outsideWindow()) {
+          // Dropped outside the window: the session opens in its own window
+          // there, the tile's size, its header under the pointer.
+          const box = header.closest<HTMLElement>(".tile")?.getBoundingClientRect();
+          placeTileWindow(moved.id, {
+            x: window.screenX + pointer.x - (origin.x - (box?.left ?? origin.x)),
+            y: window.screenY + pointer.y - (origin.y - (box?.top ?? origin.y)),
+            width: box?.width ?? 0,
+            height: box?.height ?? 0,
+          });
+          state.detachTile(moved.id);
+        } else if (!insideCanvas() && overWorkspace && moved) {
           useTileDragTarget.setState({ drop: { session: wsKeyOf(moved), tileId: moved.id, wsId: overWorkspace } });
         } else if (insideCanvas() && current.to !== current.from) {
           const target = wsTilesRef.current[current.to];
@@ -986,6 +1026,7 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
   // re-attach the terminal to tmux, renegotiate its size, and paint garbage
   // until a reload; keeping it alive avoids that entirely.
   const noneVisible = wsTiles.length === 0;
+  const animatedBackground = useStore((s) => s.animatedBackground);
 
   // A maximized tile only maximizes within its own workspace. Switching to a
   // different workspace must show that workspace normally, not a blank grid
@@ -996,7 +1037,7 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
     !!fullTile &&
     (activeWorkspaceId === ALL_WORKSPACE_ID ||
       (sessionWs[wsKeyOf(fullTile)] ?? DEFAULT_WORKSPACE_ID) === activeWorkspaceId);
-  const effFull = fullInActiveWs ? fullId : null;
+  const effFull = windowTileId ?? (fullInActiveWs ? fullId : null);
   // Saved spans: a row unit is the height the auto layout gives a row, set
   // from the live canvas height. With 1fr rows the tracks in use stretched to
   // fill the canvas, so a lone tile (or a lone row) never got shorter when
@@ -1313,6 +1354,20 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
         >
           {showDuplicateSpinner && duplicating === t.id ? <Loader2 size={13} className="async-spinner" /> : <Copy size={13} />}
         </button>),
+        // Its own native window, same workspace (src/tileWindows.ts); desktop app only.
+        detach: HAS_TAURI ? (<button
+          className="tile-btn"
+          title="Detach into its own window"
+          aria-label="Detach into its own window"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (fullId === t.id) setFullId(null);
+            detachTile(t.id);
+          }}
+        >
+          <PictureInPicture2 size={13} />
+        </button>) : undefined,
         close: (<button
           className="tile-btn tile-btn-danger"
           title="Terminate"
@@ -1458,7 +1513,7 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
     const tileWs = sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID;
     const inWorkspace =
       activeWorkspaceId === ALL_WORKSPACE_ID || tileWs === activeWorkspaceId;
-    const visible = inWorkspace && !hiddenTiles.includes(t.id) && (!effFull || isFull);
+    const visible = windowTileId !== undefined || (inWorkspace && !hiddenTiles.includes(t.id) && !detachedTiles.includes(t.id) && (!effFull || isFull));
     const isSelected = visible && selectedIds.includes(t.id);
     const parts = isFileTile(t) ? fileParts(t) : sessionParts(t, visible, tileWs);
     const cls = [
@@ -1564,8 +1619,9 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
               {displayName}
             </span>
           )}
-          shortcut={shortcutIdx >= 0 && shortcutIdx < 9 ? shortcutIdx + 1 : undefined}
+          shortcut={windowTileId === undefined && shortcutIdx >= 0 && shortcutIdx < 9 ? shortcutIdx + 1 : undefined}
           device={parts.device}
+          dragRegion={windowTileId !== undefined}
           actions={{
             ...parts.actions,
             move: (<button
@@ -1605,6 +1661,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
             >
               <EyeOff size={13} />
             </button>),
+            // In its own window: the window's buttons instead of detach, maximize and hide.
+            ...(windowTile ? { detach: windowTile.actions, fullscreen: undefined, hide: undefined } : {}),
           }}
         />
         {borderBg ? <div className="tile-color-border" aria-hidden="true" style={{ background: borderBg }} /> : null}
@@ -1669,6 +1727,8 @@ export function Canvas({ onNewSession }: { onNewSession: () => void }) {
       ) : null}
       {noneVisible ? (
         <div className="grid-empty grid-empty-overlay">
+          {/* With the animated background on, the one behind the whole grid shows here. */}
+          {animatedBackground ? null : <AsciiBackdrop theme="graphite" seed={13} scrim="dim" />}
           <section className="tile empty-session-window" aria-label="Empty workspace session preview">
             <SessionHeader
               aria-hidden="true"

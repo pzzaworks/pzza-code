@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { deliverDesktopAlert } from "../desktopNotifications";
+import { TILE_WINDOW_TILE_ID } from "../windowRole";
 import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 export type NotificationCategory = "sync" | "terminal" | "app";
@@ -172,6 +173,9 @@ let persisted: Pick<NotificationState, "items" | "preferences"> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | undefined;
 /** Writes any pending history change now. */
 export function persistNotifications(): void {
+  // The history belongs to the main window; a detached session window hands
+  // what changes in it over instead (see mirrorNoticesTo).
+  if (TILE_WINDOW_TILE_ID !== null) return;
   clearTimeout(persistTimer);
   persistTimer = undefined;
   const { items, preferences } = useNotifications.getState();
@@ -207,8 +211,97 @@ export function noticeAllowed(category: NotificationCategory, event?: Notificati
   const { preferences } = useNotifications.getState();
   return preferences.enabled && preferences.categories[category] && (!event || preferences.events[event] !== false);
 }
+export type NoticeInput = Omit<Notice, "id" | "createdAt" | "read">;
+
+/** One change to the history, as a detached session window hands it to the main window. */
+export type NoticeChange = { kind: "upsert"; notice: Notice } | { kind: "remove"; id: string };
+
+/**
+ * In a detached session window: the notices its terminal raises, resolves and
+ * reads live in its own (unsaved) history like anywhere else, and every change
+ * to it is handed to `send` for the main window, which keeps the real one.
+ * Desktop alerts are decided here, by this window's focus.
+ */
+export function mirrorNoticesTo(send: (changes: NoticeChange[]) => void): () => void {
+  return useNotifications.subscribe((state, previous) => {
+    if (state.items === previous.items) return;
+    const before = new Map(previous.items.map((item) => [item.id, item]));
+    const changes: NoticeChange[] = [];
+    for (const item of state.items) if (before.get(item.id) !== item) changes.push({ kind: "upsert", notice: item });
+    const after = new Set(state.items.map((item) => item.id));
+    for (const id of before.keys()) if (!after.has(id)) changes.push({ kind: "remove", id });
+    if (changes.length) send(changes);
+  });
+}
+
+/** A notice another window handed over, checked as strictly as a saved one; null when it is not one. */
+function mirroredNotice(value: unknown): Notice | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.id !== "string" || !row.id || row.id.length > 64) return null;
+  if (typeof row.createdAt !== "number" || !Number.isFinite(row.createdAt) || row.createdAt > Date.now() + 60000) return null;
+  if (typeof row.read !== "boolean") return null;
+  if (typeof row.category !== "string" || !categories.includes(row.category) || typeof row.title !== "string" || typeof row.body !== "string") return null;
+  const target: NotificationTarget = {};
+  if (row.target && typeof row.target === "object") {
+    const raw = row.target as Record<string, unknown>;
+    if (typeof raw.tileId === "string" && raw.tileId.length <= 512) target.tileId = raw.tileId;
+    if (raw.section === "sync" || raw.section === "mcp" || raw.section === "devices" || raw.section === "general" || raw.section === "quick-chat") target.section = raw.section;
+  }
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    read: row.read,
+    category: row.category as NotificationCategory,
+    title: row.title.slice(0, 160),
+    body: row.body.slice(0, 4000),
+    event: typeof row.event === "string" && Object.hasOwn(NOTIFICATION_EVENTS, row.event) ? row.event as NotificationEvent : undefined,
+    source: typeof row.source === "string" && row.source ? row.source.slice(0, 160) : undefined,
+    device: noticeDevice(row.device),
+    target: target.tileId || target.section ? target : undefined,
+    dedupeKey: typeof row.dedupeKey === "string" ? row.dedupeKey.slice(0, 512) : undefined,
+    action: liveAction(row.action),
+  };
+}
+
+// A live notice's action as it is now: unlike a saved one (savedAction), a
+// permission prompt without an outcome is still waiting, not closed.
+function liveAction(value: unknown): NoticeAction | undefined {
+  const action = savedAction(value);
+  if (action?.kind !== "permission") return action;
+  const outcome = (value as { outcome?: unknown }).outcome;
+  return { ...action, outcome: typeof outcome === "string" && PERMISSION_OUTCOMES.includes(outcome) ? outcome as PermissionOutcome : undefined };
+}
+
+/**
+ * In the main window: applies what a detached session window changed in its
+ * history. A notice it raised joins this history as it is (it already passed
+ * that window's preferences and alerted there), and a read notice never turns
+ * unread again.
+ */
+export function applyMirroredNotices(value: unknown): void {
+  if (!Array.isArray(value)) return;
+  let items = useNotifications.getState().items;
+  for (const change of value.slice(0, 300)) {
+    if (!change || typeof change !== "object") continue;
+    const { kind, id, notice } = change as Record<string, unknown>;
+    if (kind === "remove" && typeof id === "string") {
+      items = items.filter((item) => item.id !== id);
+      continue;
+    }
+    const incoming = kind === "upsert" ? mirroredNotice(notice) : null;
+    if (!incoming) continue;
+    const existing = items.find((item) => item.id === incoming.id);
+    items = existing
+      ? items.map((item) => item.id !== incoming.id ? item : { ...item, title: incoming.title, body: incoming.body, action: incoming.action, read: item.read || incoming.read })
+      : [...items, incoming].sort((a, b) => b.createdAt - a.createdAt);
+  }
+  const now = Date.now();
+  if (items !== useNotifications.getState().items) useNotifications.setState({ items: items.filter((item) => now - item.createdAt < 30 * 86400000).slice(0, 300) });
+}
+
 /** Records a notice; returns its id, or undefined when preferences or dedupe dropped it. */
-export function notify(input: Omit<Notice, "id" | "createdAt" | "read">): string | undefined {
+export function notify(input: NoticeInput): string | undefined {
   const { items, preferences } = useNotifications.getState();
   if (!noticeAllowed(input.category, input.event)) return undefined;
   const now = Date.now();

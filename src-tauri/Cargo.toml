@@ -30,7 +30,8 @@ sha2 = "0.10"
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
+# exception: catching an Objective-C exception (tile_window.rs, renaming a tile process).
+objc2 = { version = "0.6", features = ["exception"] }
 block2 = "0.6"
 coreaudio-rs = { version = "=0.13.0", default-features = false, features = ["audio_unit"] }
 objc2-core-audio = { version = "0.3", default-features = false, features = ["std", "AudioHardware"] }

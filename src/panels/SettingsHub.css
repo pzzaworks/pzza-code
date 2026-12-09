@@ -70,6 +70,15 @@
 .settings-hub-content :is(.settings-row, .set-row) > :is(.btn, .switch) { flex-shrink: 0; }
 .settings-hub-content .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .settings-hub-content .settings-row > .settings-actions { margin: 0; flex-shrink: 0; }
+/* Item lists (notification history, menu buttons, integrations, synced
+   projects, links, device sessions, saved prompts): every item is its own
+   rounded surface a few pixels from the next, not a flush strip between
+   divider lines. Form rows (a plain .settings-row) keep the page rhythm. */
+.settings-hub-content :is(.notification-list > .notification-row, .bar-item-list > .bar-item-row, .mcp-list > .mcp-row, .pj-card, .dv-list > .dv-list-row, .about-links > .about-resource, .prompt-list > .prompt-row) { border: 1px solid var(--hairline); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-alt) 22%, transparent); }
+/* Items that open something answer the pointer. */
+.settings-hub-content :is(.notification-list > .notification-row, .about-links > .about-resource, .pj-card) { transition: background 120ms, border-color 120ms; }
+.settings-hub-content :is(.notification-list > .notification-row, .about-links > .about-resource):hover { border-color: var(--hairline-strong); background: color-mix(in srgb, var(--surface-alt) 45%, transparent); }
+.settings-hub-content .pj-card:hover { border-color: var(--hairline-strong); }
 .settings-hub-content .settings-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 100px; padding: 24px 12px; margin: 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
 .settings-hub-content .settings-empty strong { font-size: var(--fs-md); color: var(--text); font-weight: 500; }
 .settings-hub-content .settings-empty p { margin: 0; }
@@ -110,12 +119,10 @@
 /* Activity has one filter bar and a quiet, readable history list. */
 .notification-filterbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .notification-category { width: 145px; }
-.notification-history-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 0; border-bottom: 1px solid var(--divider); font-size: var(--fs-sm); color: var(--muted); }
+.notification-history-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 0 10px; font-size: var(--fs-sm); color: var(--muted); }
 .notification-history-actions > div { display: flex; gap: 6px; }
-.settings-hub-content .notification-list { padding: 0; gap: 0; }
-.settings-hub-content .notification-row { border: 0; border-bottom: 1px solid var(--divider); border-radius: 0; background: transparent; transition: background 120ms; }
-.settings-hub-content .notification-row:hover { background: color-mix(in srgb, var(--surface-alt) 45%, transparent); }
-.settings-hub-content .notification-content { padding: 13px 0; gap: 4px; }
+.settings-hub-content .notification-list { padding: 0; gap: 6px; }
+.settings-hub-content .notification-content { padding: 12px; gap: 4px; }
 .settings-hub-content .notification-title strong { color: var(--text); font-size: var(--fs-md); font-weight: 550; }
 .settings-hub-content .notification-content > span:not(.notification-title):not(.notification-origin) { font-size: var(--fs-sm); line-height: 1.5; }
 
@@ -126,19 +133,17 @@
 .settings-hub-content .pj-root-field { min-width: 0; border: 0; padding: 0; margin: 0; }
 .settings-hub-content .pj-devices { display: flex; flex-wrap: wrap; padding: 14px 0; margin-top: 18px; border-block: 1px solid var(--divider); }
 .settings-hub-content .pj-device { border: 0; background: transparent; padding: 4px 0; gap: 7px; font-size: var(--fs-sm); }
-.settings-hub-content .pj-card { border: 0; border-bottom: 1px solid var(--divider); border-radius: 0; background: transparent; }
-.settings-hub-content .pj-card-head { padding: 12px 0; }
-.settings-hub-content .pj-lines { padding: 0 0 12px; }
-.settings-hub-content .pj-list { gap: 0; max-height: none; overflow: visible; padding: 0; }
-.settings-hub-content .pj-folder-content { gap: 0; }
+.settings-hub-content .pj-card-head { padding: 8px 12px 8px 10px; }
+.settings-hub-content .pj-lines { padding: 0 0 4px; }
+.settings-hub-content .pj-list { gap: 6px; max-height: none; overflow: visible; padding: 0; }
 .settings-hub-content .pj-note { margin-top: 16px; }
 .settings-hub-content .cselect.pj-policy { flex: 0 1 210px; width: 210px; }
 .settings-hub-content .cselect.pj-selectbar-device { flex: 1 1 180px; width: auto; min-width: 96px; max-width: 240px; min-height: 28px; height: 28px; padding-block: 0; }
 .settings-hub-content .settings-field .input { width: 100%; }
 .settings-hub-content .mcp-settings > .settings-section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--divider); }
 .settings-hub-content .mcp-settings .settings-form > p { grid-column: 1 / -1; }
-.settings-hub-content .mcp-row { border-radius: 0; }
-.settings-hub-content .mcp-list { gap: 0; }
+.settings-hub-content .mcp-list { gap: 4px; }
+.settings-hub-content .mcp-list > .mcp-row { padding: 8px 10px 8px 12px; }
 .settings-hub-content .ports-box { max-height: none; overflow: visible; }
 .settings-hub-content :is(.remote-settings, .quick-chat-settings) { border: 0; border-radius: 0; padding: 0; background: transparent; }
 
@@ -290,15 +295,17 @@
 .settings-hub-content .doc-keys td { padding: 10px 0; }
 
 .settings-hub-content .about-page { padding: 0; text-align: left; }
-.settings-hub-content .about-identity { display: flex; align-items: center; gap: 16px; padding: 0 0 4px; }
+/* The identity sits on the foot of a live ASCII field banner (AsciiBackdrop). */
+.settings-hub-content .about-identity { position: relative; isolation: isolate; display: flex; align-items: flex-end; gap: 16px; min-height: 150px; padding: 20px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
+.settings-hub-content .about-identity > :not(.ascii-backdrop) { position: relative; z-index: 1; }
 .settings-hub-content .about-logo { width: 48px; height: 48px; margin: 0; }
 .settings-hub-content .about-page h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: var(--fs-display); font-weight: 600; margin: 0 0 3px; }
 .settings-hub-content .about-version { border: 0; padding: 0; font-size: var(--fs-sm); color: var(--muted); font-weight: 400; }
 .settings-hub-content .about-page p { margin: 0; font-size: var(--fs-sm); }
-.settings-hub-content .about-links { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; margin: 0; }
-.about-resource { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--divider); color: var(--text); text-decoration: none; font-size: var(--fs-sm); }
-.about-resource > svg { color: var(--muted); }
-.about-resource:hover { color: var(--muted); }
+.settings-hub-content .about-links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; }
+.about-resource { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; color: var(--text); text-decoration: none; font-size: var(--fs-sm); }
+.about-resource > svg { color: var(--muted); transition: color 120ms; }
+.about-resource:hover > svg { color: var(--text); }
 
 @container (max-width: 430px) {
   :is(.settings-hub-content, .help-hub-content) { padding: 16px; }
@@ -319,13 +326,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .settings-hub-backdrop, .modal.settings-hub, .terminal-preview-cursor.blink { animation: none; }
-  .settings-hub-link, .settings-hub-sublink, .settings-nav-chevron, .settings-hub-content .switch-knob, .settings-hub-content .notification-row { transition: none; }
+  .settings-hub-link, .settings-hub-sublink, .settings-nav-chevron, .settings-hub-content .switch-knob, .settings-hub-content :is(.notification-row, .about-resource, .about-resource > svg, .pj-card) { transition: none; }
 }
 
 .settings-hub-content .dictation-language-setting { display: flex; flex-direction: row; align-items: center; justify-content: space-between; text-align: left; gap: 18px; padding: 13px 0; }
 .settings-hub-content .dictation-language-setting > .settings-row-copy { margin: 0; text-align: left; }
 .settings-hub-content .dictation-language-setting > .cselect { flex: 0 1 210px; width: 210px; margin-left: auto; }
-.settings-hub-content .notification-content { padding: 13px 10px; }
 .settings-hub-content .port-row { padding: 7px 10px; border-radius: var(--r-md); }
 .notification-event-groups { display: grid; gap: 18px; }
 .notification-event-group { margin: 0; padding: 0; min-width: 0; border: 0; }
@@ -390,16 +396,15 @@
 .setup-settings-state { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--muted); }
 .setup-settings-state.is-ok { color: var(--success-foreground, var(--success)); }
 .setup-settings-state.is-action { color: var(--warning); }
-/* Menu buttons (Settings > General): a titled card per bar, one row per item
-   with its switch, like the setup rows. A disabled card (status bar off)
-   fades and its switches rest. */
+/* Menu buttons (Settings > General): a titled list per bar, one rounded row
+   per item with its switch, like the setup rows. A disabled list (status bar
+   off) fades and its switches rest. */
 .settings-hub-content .bar-item-settings + .bar-item-settings { margin-top: 20px; }
-/* The card's own switch lines up with its rows' switches: their 12px padding plus the 1px border. */
+/* The list's own switch lines up with its rows' switches: their 12px padding plus the 1px border. */
 .settings-hub-content .bar-item-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 8px; padding-right: 13px; }
-.settings-hub-content .bar-item-list { border: 1px solid var(--hairline); border-radius: var(--r-lg); overflow: hidden; transition: opacity 0.15s ease; }
+.settings-hub-content .bar-item-list { display: flex; flex-direction: column; gap: 4px; transition: opacity 0.15s ease; }
 .settings-hub-content .bar-item-list.is-disabled { opacity: 0.5; }
 .settings-hub-content .bar-item-row { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 6px 12px 6px 14px; }
-.settings-hub-content .bar-item-row + .bar-item-row { border-top: 1px solid var(--divider); }
 .settings-hub-content .bar-item-icon { flex: 0 0 auto; color: var(--muted); }
 .settings-hub-content .bar-item-label { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; font-size: var(--fs-md); }
 .settings-hub-content .bar-item-row .switch:disabled { cursor: default; }

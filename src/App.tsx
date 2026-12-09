@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Monitor,
-  EthernetPort,
   Plus,
   Settings as SettingsIcon,
-  FolderSync,
   Menu,
 } from "lucide-react";
 import { QuickChat } from "./panels/QuickChat";
 import { AgentSessionsButton } from "./grid/AgentSessions";
-import { NotificationsTool, countLabel } from "./panels/Notifications";
+import { NotificationsTool } from "./panels/Notifications";
 import { ContextMenu } from "./ui/ContextMenu";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { useStore } from "./state/store";
@@ -20,10 +17,7 @@ import { HELP_SECTIONS, type HelpRequest } from "./panels/helpTopics";
 // their original cascade order.
 import "./tour/OnboardingTour.css";
 import { SettingsHub, type SettingsSection } from "./panels/SettingsHub";
-import { useRemoteDesktop } from "./panels/RdpMenu";
-import { hasRemoteDevice } from "./devices";
 import { watchDisabledDevices } from "./deviceFallbacks";
-import { PortsMenu, useForwardedCount } from "./panels/PortsMenu";
 import { DevicesDropdown } from "./panels/DevicesDropdown";
 import { isDeviceSection } from "./panels/settingsSections";
 import { useDeviceHub } from "./state/deviceHub";
@@ -47,6 +41,9 @@ import type { BarItemId } from "./barItems";
 import { Modal } from "./ui/Modal";
 import { ConfirmationHost } from "./ui/ConfirmDialog";
 import { SessionRefreshHost } from "./ui/SessionRefreshHost";
+import { AppIntro, AsciiBackdrop } from "./ui/AsciiBackdrop";
+import { startTileWindows } from "./tileWindows";
+import { WindowDropOverlay } from "./tileWindow/WindowDropOverlay";
 import { confirmUnsavedWork, hasUnsavedWork, protectUnsavedUnload } from "./state/unsavedWork";
 import { localSessionWorkRunning, whenLocalSessionWorkSettled } from "./state/localSessionWork";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
@@ -82,6 +79,8 @@ export default function App() {
   useEffect(() => { void initializeDictation().catch(() => {}); }, []);
   useEffect(() => initializePushToTalk(), []);
   useEffect(() => initializePower(), []);
+  // Detached session windows: reopened for tiles still detached, kept in step (see tileWindows).
+  useEffect(() => startTileWindows(), []);
   const loadSessions = useStore((s) => s.loadSessions);
   const seedPreview = useStore((s) => s.seedPreview);
 
@@ -89,19 +88,14 @@ export default function App() {
   // Top bar tools can be turned off in Settings > Appearance.
   const hiddenBarItems = useStore((s) => s.hiddenBarItems);
   const barShown = (id: BarItemId) => !hiddenBarItems.includes(id);
+  const animatedBackground = useStore((s) => s.animatedBackground);
   const setWizardOpen = useStore((s) => s.setWizardOpen);
 
   const [syncRequest, setSyncRequest] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [sessionDialogOpen, setSessionDialogOpen] = useState(false);
   const [newWorkspaceRequest, setNewWorkspaceRequest] = useState(0);
-  const remoteDesktop = useRemoteDesktop();
-  // Sync and remote desktop only make sense with an enabled remote device.
-  const hasRemote = useStore((state) => hasRemoteDevice(state.devices));
-  // Forwarding needs an enabled remote source, the same gate the port panel uses.
-  const forwardedPorts = useForwardedCount(hasRemote);
   useEffect(() => watchDisabledDevices(), []);
-  const [portsLoading, setPortsLoading] = useState(false);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);
@@ -488,6 +482,8 @@ export default function App() {
 
   return (
     <ThemeProvider>
+      <AppIntro />
+      <WindowDropOverlay />
       <ConfirmationHost />
       <ContextMenu />
       <SessionRefreshHost />
@@ -554,32 +550,7 @@ export default function App() {
                 {barShown("top:agent-sessions") ? <AgentSessionsButton onOpen={() => setToolsOpen(false)} /> : null}
                 {barShown("top:quick-chat") ? <ErrorBoundary label="Quick Chat"><QuickChat onOpenSettings={() => openSettings("quick-chat")} /></ErrorBoundary> : null}
                 {barShown("top:devices") ? <ErrorBoundary label="Devices"><DevicesDropdown settingsOpen={settingsOpen} syncing={syncing}
-                  onSync={() => setSyncRequest(value => value + 1)} onOpenSettings={openSettings} onAddDevice={() => setWizardOpen(true)} onLeave={() => setToolsOpen(false)}
-                  portsMenuAlias={!barShown("top:ports")} remoteMenuAlias={!(hasRemote && barShown("top:remote"))} /></ErrorBoundary> : null}
-                {(hasRemote || syncing) && barShown("top:sync") ? <div className="toolbar-action-status">
-                  <IconButton icon={FolderSync} title={syncing ? "Sync in progress" : "Sync projects"} onClick={() => {
-                    setToolsOpen(false);
-                    setSyncRequest(value => value + 1);
-                  }} />
-                  {syncing ? <span className="toolbar-sync-indicator" role="status" aria-label="Sync in progress" /> : null}
-                </div> : null}
-                {hasRemote && barShown("top:remote") ? <Dropdown icon={Monitor} title="Remote desktop" controlId="remote_desktop" loading={remoteDesktop.busy} width={180} align="end" compact tourId="remote">
-                  {(close) => <>
-                    <button type="button" className="menu-item" disabled={remoteDesktop.busy} onClick={() => { close(); void remoteDesktop.openSaved(); }}>
-                      <Monitor size={16} strokeWidth={1.9} />
-                      Open
-                    </button>
-                    <button type="button" className="menu-item" onClick={() => { close(); openSettings("remote"); }}>
-                      <SettingsIcon size={16} strokeWidth={1.9} />
-                      Settings
-                    </button>
-                  </>}
-                </Dropdown> : null}
-                {barShown("top:ports") ? <Dropdown icon={EthernetPort} title="Port manager" controlId="port_forwarding" width={320} loading={portsLoading} align="end" compact tourId="ports"
-                  badgeLabel={forwardedPorts ? `Port manager: ${forwardedPorts} forwarded port${forwardedPorts === 1 ? "" : "s"}` : undefined}
-                  cornerBadge={forwardedPorts ? countLabel(forwardedPorts) : null}>
-                  {(close, open) => <ErrorBoundary label="Port manager"><PortsMenu active={open && !settingsOpen} onLoadingChange={setPortsLoading} onOpenSettings={() => { close(); openSettings("ports"); }} /></ErrorBoundary>}
-                </Dropdown> : null}
+                  onSync={() => setSyncRequest(value => value + 1)} onOpenSettings={openSettings} onAddDevice={() => setWizardOpen(true)} onLeave={() => setToolsOpen(false)} /></ErrorBoundary> : null}
                 {barShown("top:usage") || barShown("top:notifications") ? <span className="topbar-tools-sep" aria-hidden="true" /> : null}
                 {barShown("top:usage") ? <ErrorBoundary label="Agent usage"><UsageTool /></ErrorBoundary> : null}
                 {barShown("top:notifications") ? <ErrorBoundary label="Notifications"><NotificationsTool viewAll={() => openSettings("notifications")} /></ErrorBoundary> : null}
@@ -596,6 +567,8 @@ export default function App() {
 
 
         <div className="body">
+          {/* Behind the grid, which paints over it (later in the tree, both positioned). */}
+          {animatedBackground ? <AsciiBackdrop theme="graphite" seed={13} scrim="dim" /> : null}
           <main className="canvas" ref={canvasRef}>
             <ErrorBoundary label="The session grid"><Canvas onNewSession={openNewSession} /></ErrorBoundary>
           </main>

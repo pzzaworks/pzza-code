@@ -873,6 +873,8 @@ button {
 
 /* ---------- Body ---------- */
 .body {
+  /* Holds the animated background (Settings > Appearance) under the canvas. */
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -992,7 +994,10 @@ button {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  isolation: isolate;
 }
+/* The empty session window stands over the dimmed ASCII field (AsciiBackdrop). */
+.grid-empty-overlay > .empty-session-window { z-index: 1; }
 
 /* ---------- Terminal / Code view switch ---------- */
 /* ---------- Inline per-window code editor ---------- */
@@ -3391,6 +3396,29 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
   transition: none;
 }
 html.is-dragging-tile, html.is-dragging-tile * { cursor: grabbing !important; user-select: none; }
+/* A tile dragged past the window's edge opens in its own window on release (Canvas, tileWindows.ts). */
+html.is-tile-detaching body::after {
+  content: "Release to open in its own window";
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 7000;
+  transform: translateX(-50%);
+  padding: 6px 11px;
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--r-md);
+  background: var(--surface-alt, var(--surface));
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  pointer-events: none;
+}
+:root[data-transparency="on"].is-tile-detaching body::after {
+  background: var(--glass-bg);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
 .tile-head {
   flex: 0 0 auto;
   height: 30px;

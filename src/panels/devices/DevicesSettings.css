@@ -113,9 +113,9 @@
 .settings-hub-content .dv-spark b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Sessions */
-.settings-hub-content .dv-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.settings-hub-content .dv-list-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; }
-.settings-hub-content .dv-list-row + .dv-list-row { border-top: 1px solid var(--divider); }
+/* Each session is a rounded row (the item-list surface in SettingsHub.css). */
+.settings-hub-content .dv-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.settings-hub-content .dv-list-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 6px 4px 12px; }
 .settings-hub-content .dv-list-icon { display: inline-flex; flex: 0 0 auto; color: var(--muted); }
 .settings-hub-content .dv-list-main { display: grid; flex: 1 1 auto; gap: 1px; min-width: 0; }
 .settings-hub-content .dv-list-title { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }

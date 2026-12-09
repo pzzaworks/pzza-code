@@ -336,7 +336,13 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
                 }
                 Err(error) => notice.error = Some(error),
             }
-            let _ = window.emit("pzza:terminal-drop", notice);
+            // Only the window the files were dropped on: its coordinates mean
+            // nothing in another window (a detached session window, say).
+            let _ = window.emit_to(
+                tauri::EventTarget::labeled(label.clone()),
+                "pzza:terminal-drop",
+                notice,
+            );
         })
         .build()
 }

@@ -24,6 +24,7 @@ mod sys;
 mod temperatures;
 mod session_refresh;
 mod setup;
+mod tile_window;
 mod tmux;
 mod voice_io;
 mod voice_vad;
@@ -420,33 +421,10 @@ impl Drop for StartupDone {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    // Tauri's default runtime starts one worker thread per CPU core. Async
-    // commands here only dispatch IPC and await spawn_blocking jobs (which
-    // use tokio's separate blocking pool), so two workers are plenty. Set
-    // before anything can touch the runtime; the static keeps it alive.
-    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    let runtime = RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("failed to start the async runtime")
-    });
-    tauri::async_runtime::set(runtime.handle().clone());
-    let context = tauri::generate_context!();
-    // Before anything is built, so a second copy never shows a window.
-    #[cfg(target_os = "macos")]
-    if !tauri::is_dev() {
-        instance::hand_over_to_running(&context.config().identifier);
-    }
-    #[cfg(target_os = "macos")]
-    shutdown::observe_quitting(instance::quitting);
+/// What the main app and a detached session window (tile_window.rs) share:
+/// the plugins, state and commands a page in either may use.
+fn app_builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
-        // Signed in-app updates from GitHub Releases (latest.json), plus
-        // relaunch after install.
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(terminal_drop::init())
         .manage(speech::SpeechState::default())
@@ -458,46 +436,16 @@ pub fn run() {
         .manage(shutdown::TerminalStartup::default())
         .manage(open_files::OpenedFiles::default())
         .manage(open_panel::OpenPanel::default())
+        .manage(tile_window::TileWindowDrags::default())
         .manage(power::PowerState::default())
-        .on_page_load(open_files::page_load)
-        .setup(|app| {
-            #[cfg(target_os = "macos")]
-            {
-                menu::install(app.handle())?;
-                let handle = app.handle().clone();
-                shutdown::install_native_quit(move || {
-                    if let Some(window) = handle.get_webview_window("main") {
-                        if let Err(error) = window.close() {
-                            eprintln!("PzzaCode could not request window close: {error}");
-                        }
-                    } else {
-                        handle.exit(0);
-                    }
-                })?;
-            }
-            // Setup runs on the main thread: nothing here may wait on the
-            // user's shell, launchctl or tmux, or the window would not respond.
-            #[cfg(target_os = "macos")]
-            {
-                let done = StartupDone(app.handle().clone());
-                let started = std::thread::Builder::new()
-                    .name("local-terminals-start".into())
-                    .spawn(move || {
-                        let _done = done;
-                        if let Err(error) = local_tmux::start() {
-                            eprintln!("PzzaCode local terminals: {error}");
-                        }
-                    });
-                // A thread that never ran drops `done` with it, so nothing waits.
-                if let Err(error) = started {
-                    eprintln!("PzzaCode local terminals could not start: {error}");
-                }
-            }
-            // Launch the local device agent (server/index.js) as a managed sidecar.
-            agent::start(app.handle());
-            Ok(())
-        })
         .invoke_handler(tauri::generate_handler![
+            tile_window::tile_window_open,
+            tile_window::tile_window_close,
+            tile_window::tile_window_send,
+            tile_window::tile_window_to_main,
+            tile_window::tile_window_drag_begin,
+            tile_window::tile_window_rename,
+            tile_window::tile_window_set_icon,
             shutdown::app_restart,
             shutdown::app_quit_cancelled,
             speech::speech_prepare,
@@ -555,6 +503,80 @@ pub fn run() {
             open_files::default_editor_status,
             open_files::set_default_editor,
         ])
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    // Tauri's default runtime starts one worker thread per CPU core. Async
+    // commands here only dispatch IPC and await spawn_blocking jobs (which
+    // use tokio's separate blocking pool), so two workers are plenty. Set
+    // before anything can touch the runtime; the static keeps it alive.
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    let runtime = RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("failed to start the async runtime")
+    });
+    tauri::async_runtime::set(runtime.handle().clone());
+    let context = tauri::generate_context!();
+    // A detached session window: a process of its own, started by the main
+    // app, that is none of its single copy.
+    if let Some(tile) = tile_window::TileArgs::from_env() {
+        tile_window::run_tile_process(tile, context, app_builder());
+        return;
+    }
+    // Before anything is built, so a second copy never shows a window.
+    #[cfg(target_os = "macos")]
+    if !tauri::is_dev() {
+        instance::hand_over_to_running(&context.config().identifier);
+    }
+    #[cfg(target_os = "macos")]
+    shutdown::observe_quitting(instance::quitting);
+    app_builder()
+        // Signed in-app updates from GitHub Releases (latest.json), plus
+        // relaunch after install.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(tile_window::TileHub::default())
+        .on_page_load(open_files::page_load)
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                menu::install(app.handle())?;
+                let handle = app.handle().clone();
+                shutdown::install_native_quit(move || {
+                    if let Some(window) = handle.get_webview_window("main") {
+                        if let Err(error) = window.close() {
+                            eprintln!("PzzaCode could not request window close: {error}");
+                        }
+                    } else {
+                        handle.exit(0);
+                    }
+                })?;
+            }
+            // Setup runs on the main thread: nothing here may wait on the
+            // user's shell, launchctl or tmux, or the window would not respond.
+            #[cfg(target_os = "macos")]
+            {
+                let done = StartupDone(app.handle().clone());
+                let started = std::thread::Builder::new()
+                    .name("local-terminals-start".into())
+                    .spawn(move || {
+                        let _done = done;
+                        if let Err(error) = local_tmux::start() {
+                            eprintln!("PzzaCode local terminals: {error}");
+                        }
+                    });
+                // A thread that never ran drops `done` with it, so nothing waits.
+                if let Err(error) = started {
+                    eprintln!("PzzaCode local terminals could not start: {error}");
+                }
+            }
+            // Launch the local device agent (server/index.js) as a managed sidecar.
+            agent::start(app.handle());
+            Ok(())
+        })
         .build(context)
         .expect("error while building pzza console")
         .run(|app, event| {
@@ -562,6 +584,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if matches!(event, tauri::RunEvent::Exit) {
                 instance::release();
+            }
+            // Detached session windows never outlive the app.
+            if matches!(event, tauri::RunEvent::Exit) {
+                tile_window::close_all(app);
             }
             open_files::handle_event(app, &event);
             shutdown::handle_event(app, event);

@@ -3,12 +3,14 @@ import { ExternalLink } from "lucide-react";
 import { HAS_TAURI } from "../tauriEnv";
 import { UpdatesSection } from "./SettingsMenu";
 import { openUrl } from "../forward";
+import { AsciiBackdrop } from "../ui/AsciiBackdrop";
 import themeLicenses from "../theme/theme-licenses.txt?raw";
 
 export function About() {
   const [error, setError] = useState<string | null>(null);
   return <div className="settings-page about-page">
     <section className="settings-section about-identity">
+    <AsciiBackdrop theme="violet" seed={14} scrim="bottom" />
     <img src="/pzzacode.svg" alt="PzzaCode" className="about-logo" />
     <div><h2>PzzaCode <span className="about-version">{__APP_VERSION__}</span></h2>
     <p>Developed by <strong>Berke (pzzaworks)</strong></p></div>

@@ -12,6 +12,7 @@ import { IconPicker, WorkspaceSettings } from "../lazySurfaces";
 import { whenLoaded } from "../lazySurface";
 import { sessionDisplayName } from "../sessionMeta";
 import { useTileDragTarget } from "./tileDrag";
+import { reattachDropped } from "../tileWindows";
 import { unreadTileIds, useNotifications } from "../state/notifications";
 import { countLabel } from "../panels/Notifications";
 
@@ -21,6 +22,8 @@ interface PendingMove {
   session: string;
   tileId: string;
   wsId: string;
+  /** A detached session window dropped on a tab or the grid (src/tileWindows.ts). */
+  reattach?: boolean;
 }
 
 export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
@@ -234,9 +237,15 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
 
   const confirmMove = () => {
     if (!pending) return;
+    setPending(null);
+    // A detached session window dropped here comes back to the grid, moved
+    // (after its own unsaved edits are dealt with; see tileWindows).
+    if (pending.reattach) {
+      reattachDropped(pending.tileId, pending.wsId);
+      return;
+    }
     assignSession(pending.session, pending.wsId);
     setWorkspace(pending.wsId);
-    setPending(null);
   };
 
   const targetWs = pending ? workspaces.find((w) => w.id === pending.wsId) : null;

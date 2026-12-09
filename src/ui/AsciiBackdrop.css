@@ -1,0 +1,54 @@
+/* The live ASCII field (AsciiBackdrop.tsx) behind a surface, and the app's
+   opening pass. The field draws its glyphs in the face its canvas resolves
+   for --font-geist-mono, the website's mono: here the app's own. */
+.ascii-backdrop,
+.app-intro {
+  --font-geist-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  pointer-events: none;
+}
+.ascii-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.ascii-backdrop .h-ascii,
+.app-intro .h-ascii {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ascii-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  --scrim-ground: var(--opaque-bg, var(--bg));
+}
+.ascii-backdrop-scrim.is-center {
+  background: radial-gradient(ellipse 62% 70% at 50% 50%,
+    color-mix(in srgb, var(--scrim-ground) 94%, transparent) 0%,
+    color-mix(in srgb, var(--scrim-ground) 82%, transparent) 55%,
+    color-mix(in srgb, var(--scrim-ground) 45%, transparent) 100%);
+}
+.ascii-backdrop-scrim.is-bottom {
+  background: linear-gradient(to top,
+    color-mix(in srgb, var(--scrim-ground) 94%, transparent) 0%,
+    color-mix(in srgb, var(--scrim-ground) 72%, transparent) 40%,
+    color-mix(in srgb, var(--scrim-ground) 10%, transparent) 100%);
+}
+.ascii-backdrop-scrim.is-dim {
+  background: color-mix(in srgb, var(--scrim-ground) 74%, transparent);
+}
+
+/* Above everything, setup included, for its 1.4s; it never takes the pointer. */
+.app-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: var(--opaque-bg, var(--bg));
+}
+/* From the field's first frame the canvas draws the cover itself. */
+.app-intro.is-sweeping { background: transparent; }
+@media (prefers-reduced-motion: reduce) {
+  .app-intro { display: none; }
+}

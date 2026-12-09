@@ -1,0 +1,112 @@
+/* A detached session window (TileWindowApp.tsx): the grid's tile filling the
+   native window edge to edge, its header the title bar. macOS draws the
+   traffic lights over the header's left end (src-tauri/src/tile_window.rs
+   places them for a 38px header), where a grid tile shows its status dot. */
+.tile-window {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  display: flex;
+  background: var(--app-bg, var(--bg));
+}
+.tile-window > .tile-window-canvas {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  padding: 0;
+  overflow: hidden;
+}
+.tile-window .grid { min-height: 100%; height: 100%; gap: 0; }
+/* The native window is the frame: no tile border, radius or workspace edge. */
+.tile-window .tile {
+  border: 0;
+  border-radius: 0;
+  --tile-inner-radius: 0px;
+}
+.tile-window .tile-color-border { display: none; }
+.tile-window .tile > .tile-head {
+  height: 38px;
+  /* Clear of the three lights (14px inset, 54px of lights) with a gap before the icon. */
+  padding-left: 86px;
+}
+.tile-window .tile > .tile-head > .stat { display: none; }
+/* In full screen the lights live in the hover menu bar. */
+.tile-window.is-fullscreen .tile > .tile-head { padding-left: 11px; }
+
+.tile-window-empty {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+/* The Reattach menu sizes to its longest workspace name. */
+.layout-pop.tile-window-reattach {
+  width: max-content;
+  min-width: 170px;
+  max-width: min(280px, calc(100vw - 16px));
+}
+.tile-window-reattach .menu-head-title { white-space: nowrap; }
+.tile-window-reattach-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The main window while a detached window is dragged over it
+   (WindowDropOverlay.tsx): where it would land. Over the grid, a tint with a
+   1px edge; over a workspace tab, the tab's own drop highlight (.ws-tab-drop).
+   The label is a floating surface like a menu or tooltip, glass in
+   semi-transparent mode with the blur set in Settings. */
+.window-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 6500;
+  pointer-events: none;
+}
+.window-drop-plate {
+  position: fixed;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--focus-ring, var(--accent));
+  border-radius: var(--r-lg);
+  /* The grid dims under it (no blur), so the label reads over the tiles. */
+  background: color-mix(in srgb, var(--focus-ring, var(--accent)) 10%, color-mix(in srgb, var(--opaque-bg, var(--bg)) 72%, transparent));
+  animation: window-drop-in 120ms ease-out both;
+}
+.window-drop-tab-label {
+  position: fixed;
+  transform: translateX(-50%);
+  animation: window-drop-in 120ms ease-out both;
+}
+.window-drop-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--r-md);
+  background: var(--surface-alt, var(--surface));
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  white-space: nowrap;
+}
+:root[data-transparency="on"] .window-drop-label {
+  background: var(--glass-bg);
+  border-color: var(--glass-border);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+@keyframes window-drop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .window-drop-plate, .window-drop-tab-label { animation: none; }
+}

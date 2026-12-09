@@ -12,6 +12,8 @@ export interface TileWorkspaceDrop {
   session: string;
   tileId: string;
   wsId: string;
+  /** A detached session window dropped on the tab (src/tileWindows.ts): it comes back to the grid there. */
+  reattach?: boolean;
 }
 
 interface TileDragTarget {

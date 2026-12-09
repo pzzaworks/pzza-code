@@ -105,3 +105,7 @@
 @media (prefers-reduced-transparency: reduce) {
   :root[data-transparency="on"] .setup-screen { background: var(--opaque-bg); }
 }
+
+/* The steps sit over the live ASCII field (AsciiBackdrop) behind the screen. */
+.setup-screen > .setup-drag,
+.setup-screen > .setup-main { position: relative; z-index: 1; }

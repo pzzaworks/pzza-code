@@ -40,15 +40,9 @@ interface Props {
   onAddDevice: () => void;
   /** Called after an action that leaves the menu, so a collapsed tool bar closes too. */
   onLeave: () => void;
-  /**
-   * Answer app control's port_forwarding and remote_desktop menus while their
-   * own top bar buttons are hidden, so those menus keep working.
-   */
-  portsMenuAlias: boolean;
-  remoteMenuAlias: boolean;
 }
 
-export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings, onAddDevice, onLeave, portsMenuAlias, remoteMenuAlias }: Props) {
+export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings, onAddDevice, onLeave }: Props) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("devices");
   const [portsLoading, setPortsLoading] = useState(false);
@@ -62,8 +56,9 @@ export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings,
     // The menu opens on the device cards again next time.
     if (!value) setView("devices");
   }, []);
-  useEffect(() => portsMenuAlias ? registerAppControlMenu("port_forwarding", (value) => { if (value) setView("ports"); changeOpen(value); }) : undefined, [portsMenuAlias, changeOpen]);
-  useEffect(() => remoteMenuAlias ? registerAppControlMenu("remote_desktop", (value) => { if (value) setView("devices"); changeOpen(value); }) : undefined, [remoteMenuAlias, changeOpen]);
+  // App control's port_forwarding and remote_desktop menus live in this one.
+  useEffect(() => registerAppControlMenu("port_forwarding", (value) => { if (value) setView("ports"); changeOpen(value); }), [changeOpen]);
+  useEffect(() => registerAppControlMenu("remote_desktop", (value) => { if (value) setView("devices"); changeOpen(value); }), [changeOpen]);
 
   const forwardedLabel = forwarded ? `${forwarded} forwarded port${forwarded === 1 ? "" : "s"}` : null;
   const label = [syncing ? "Sync in progress" : null, forwardedLabel].filter(Boolean).join(", ");

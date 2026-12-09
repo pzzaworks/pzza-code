@@ -8,6 +8,7 @@ import { SetupDefaultEditor, SetupHealth, SetupPermissions, SetupRequirements, u
 import "./OnboardingTour.css";
 import "./SetupScreen.css";
 import { markSetupDone } from "./progress";
+import { AsciiBackdrop } from "../ui/AsciiBackdrop";
 
 // First launch opens setup before the UI tour: what PzzaCode needs on this
 // machine, one step at a time. Node.js and tmux install first; the privacy
@@ -126,6 +127,7 @@ export function SetupScreen({ open, onDone }: { open: boolean; onDone: () => voi
 
   return createPortal(
     <div className="setup-screen pzza-portal" role="dialog" aria-modal="true" aria-label="Set up PzzaCode">
+      <AsciiBackdrop theme="cobalt" seed={12} scrim="center" />
       {/* Keeps the window draggable by its top edge; nothing is drawn here. */}
       <div className="setup-drag" data-tauri-drag-region />
       <main className="setup-main">

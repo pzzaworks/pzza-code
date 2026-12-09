@@ -10,7 +10,8 @@ import {
 import { fetchSessions, fetchWindows, locateWindows, type RemoteWindow } from "../serverApi";
 import { refreshedIdentity, validSessionCreatedAt, validWindowId, type LocatedWindow } from "../windowIdentity";
 import { HAS_TAURI } from "../tauriEnv";
-import { DEFAULT_HIDDEN_BAR_ITEMS, validHiddenBarItems, type BarItemId } from "../barItems";
+import { moveTileWindowFrame, TILE_WINDOW_TILE_ID } from "../windowRole";
+import { validHiddenBarItems, type BarItemId } from "../barItems";
 import {
   ALL_WORKSPACE_ID,
   DEFAULT_WORKSPACES,
@@ -131,6 +132,7 @@ const COLUMNS_KEY = "pzza.columns";
 const WSCOLUMNS_KEY = "pzza.wsColumns";
 const SESSIONWS_KEY = "pzza.sessionWs";
 const HIDDEN_KEY = "pzza.hidden";
+const DETACHED_KEY = "pzza.detachedTiles";
 const DEVICES_KEY = "pzza.devices";
 const DEVICE_RDP_KEY = "pzza.deviceRdp";
 // Saved tile sizes per workspace (see WorkspaceTileSpans); the legacy key held one map for all.
@@ -140,6 +142,7 @@ const TILETITLES_KEY = "pzza.tileTitles";
 const TILECODE_KEY = "pzza.tileCode";
 const TRANSPARENCY_KEY = "pzza.semiTransparent";
 const GRAYSCALE_KEY = "pzza.grayscale";
+const ANIMATED_BACKGROUND_KEY = "pzza.animatedBackground";
 const HIDDEN_BAR_ITEMS_KEY = "pzza.hiddenBarItems";
 const SPACING_KEY = "pzza.spacing";
 /** Room around and between tiles, in px: the same value everywhere. */
@@ -327,6 +330,9 @@ function parseConnection(value: unknown): Connection | undefined {
 }
 
 function persist(key: string, value: unknown): void {
+  // A detached session window keeps nothing: the main window owns every saved
+  // value, and a second writer would overwrite its changes (src/tileWindows.ts).
+  if (TILE_WINDOW_TILE_ID !== null) return;
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -427,6 +433,9 @@ interface ConsoleState {
   semiTransparent: boolean;
   grayscale: boolean;
   setGrayscale: (enabled: boolean) => void;
+  // The ASCII field behind the session grid at all times, not only in an empty workspace.
+  animatedBackground: boolean;
+  setAnimatedBackground: (enabled: boolean) => void;
   // Top bar tools and status bar items turned off in Settings > Appearance.
   hiddenBarItems: BarItemId[];
   setBarItemShown: (id: BarItemId, shown: boolean) => void;
@@ -462,6 +471,12 @@ interface ConsoleState {
   hiddenTiles: string[];
   hideTile: (name: string) => void;
   unhideTile: (name: string) => void;
+  // Session tiles shown in their own native window (src/tileWindows.ts)
+  // instead of the grid. They keep their workspace and stay mounted in the
+  // grid as hidden tiles do, so their terminal hands tmux over to the window.
+  detachedTiles: string[];
+  detachTile: (id: string) => void;
+  reattachTile: (id: string) => void;
 
   // Exact on-screen visibility per tile, reported by the terminal's own
   // IntersectionObserver (display:none from workspace/hide/maximize, or
@@ -687,7 +702,12 @@ export const useStore = create<ConsoleState>((set, get) => ({
     persist(GRAYSCALE_KEY, enabled);
     set({ grayscale: enabled });
   },
-  hiddenBarItems: validHiddenBarItems(load<unknown>(HIDDEN_BAR_ITEMS_KEY, DEFAULT_HIDDEN_BAR_ITEMS)),
+  animatedBackground: load<unknown>(ANIMATED_BACKGROUND_KEY, false) === true,
+  setAnimatedBackground: (enabled) => {
+    persist(ANIMATED_BACKGROUND_KEY, enabled);
+    set({ animatedBackground: enabled });
+  },
+  hiddenBarItems: validHiddenBarItems(load<unknown>(HIDDEN_BAR_ITEMS_KEY, [])),
   setBarItemShown: (id, shown) => {
     const hidden = get().hiddenBarItems.filter(item => item !== id);
     const next = shown ? hidden : [...hidden, id];
@@ -736,7 +756,8 @@ export const useStore = create<ConsoleState>((set, get) => ({
       const visible = state.tiles.filter(
         (t) =>
           (id === ALL_WORKSPACE_ID || (state.sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === id) &&
-          !state.hiddenTiles.includes(t.id),
+          !state.hiddenTiles.includes(t.id) &&
+          !state.detachedTiles.includes(t.id),
       );
       const first = visible.length ? visible[0] : undefined;
       return {
@@ -828,6 +849,20 @@ export const useStore = create<ConsoleState>((set, get) => ({
     const hiddenTiles = get().hiddenTiles.filter((n) => n !== name);
     persist(HIDDEN_KEY, hiddenTiles);
     set({ hiddenTiles });
+  },
+  detachedTiles: loadValid(DETACHED_KEY, listOf((value) => (typeof value === "string" ? value : undefined)), []),
+  detachTile: (id) => {
+    const state = get();
+    if (state.detachedTiles.includes(id) || !sessionTileById(state.tiles, id)) return;
+    const detachedTiles = [...state.detachedTiles, id];
+    persist(DETACHED_KEY, detachedTiles);
+    set({ detachedTiles });
+  },
+  reattachTile: (id) => {
+    const detachedTiles = get().detachedTiles.filter((entry) => entry !== id);
+    if (detachedTiles.length === get().detachedTiles.length) return;
+    persist(DETACHED_KEY, detachedTiles);
+    set({ detachedTiles });
   },
   tileObserved: {},
   setTileObserved: (id, visible) => {
@@ -958,16 +993,22 @@ export const useStore = create<ConsoleState>((set, get) => ({
         delete sessionWs[from];
       }
       const hiddenTiles = state.hiddenTiles.filter((id) => !targets.has(id)).map(renamedId);
+      // A detached tile stays detached under its new id. Its window is labelled
+      // by the id, so it reopens as a new window (src/tileWindows.ts), in the
+      // same place.
+      const detachedTiles = state.detachedTiles.filter((id) => !targets.has(id)).map(renamedId);
+      for (const id of state.detachedTiles) if (renamedId(id) !== id) moveTileWindowFrame(id, renamedId(id));
       const tileCode = rekey(state.tileCode);
       const tileSpan = mapSpans(state.tileSpan, rekey);
       persist(TILES_KEY, tiles);
       persist(TILETITLES_KEY, tileTitles);
       persist(SESSIONWS_KEY, sessionWs);
       persist(HIDDEN_KEY, hiddenTiles);
+      persist(DETACHED_KEY, detachedTiles);
       persist(TILECODE_KEY, tileCode);
       persist(TILESPAN_KEY, tileSpan);
       return {
-        tiles, tileTitles, sessionWs, hiddenTiles, tileCode, tileSpan,
+        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan,
         tileObserved: rekey(state.tileObserved), changesReveal: rekey(state.changesReveal),
         activeId: state.activeId !== null ? renamedId(state.activeId) : null,
         refreshNonce: state.refreshNonce + 1,

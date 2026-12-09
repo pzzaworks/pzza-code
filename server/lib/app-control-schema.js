@@ -93,6 +93,7 @@ export const APP_COMMANDS = {
     osc52Clipboard: {"type":"boolean"},
     semiTransparent: {"type":"boolean"},
     grayscale: {"type":"boolean"},
+    animatedBackground: {"type":"boolean","description":"Keep the animated ASCII field behind the session grid; off, it shows only in an empty workspace."},
     opacity: {"type":"integer","minimum":5,"maximum":95},
     blur: {"type":"integer","minimum":0,"maximum":40},
     saturation: {"type":"integer","minimum":50,"maximum":180},

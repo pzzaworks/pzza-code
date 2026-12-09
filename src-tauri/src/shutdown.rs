@@ -240,10 +240,16 @@ pub async fn app_restart(app: tauri::AppHandle) -> Result<(), String> {
 pub fn handle_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
     use tauri::Manager;
     if let tauri::RunEvent::WindowEvent {
+        label,
         event: tauri::WindowEvent::Destroyed,
         ..
     } = &event
     {
+        // Detached session windows close with the main window: closing it
+        // still quits the app.
+        if label == crate::open_files::MAIN_WINDOW {
+            crate::tile_window::close_all(app);
+        }
         if app.webview_windows().is_empty() {
             app.exit(0);
         }
