@@ -82,6 +82,9 @@
 }
 .pz .task-menu { max-width: calc(calc(100 * var(--pz-vw, 1vw)) - 16px)
 }
+.pz .layout-pop.tile-window-reattach {
+  max-width: min(280px, calc(calc(100 * var(--pz-vw, 1vw)) - 16px))
+}
 .pz .tour-card-wide {
   max-height: calc(calc(100 * var(--pz-vh, 1vh)) - 32px)
 }

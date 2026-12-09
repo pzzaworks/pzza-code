@@ -8,9 +8,10 @@ function _createMdxContent(props) {
     strong: "strong",
     ul: "ul",
     ...props.components
-  };
+  }, {DevicesHubDemo} = _components;
+  if (!DevicesHubDemo) _missingMdxReference("DevicesHubDemo", true);
   return _jsxs(_Fragment, {
-    children: [_jsxs(_components.p, {
+    children: [_jsx(DevicesHubDemo, {}), "\n", _jsxs(_components.p, {
       children: ["The ", _jsx(_components.strong, {
         children: "Devices"
       }), " menu in the menu bar has a card for each enabled device. A card shows whether the device is ", _jsx(_components.strong, {
@@ -123,4 +124,7 @@ export default function MDXContent(props = {}) {
       ...props
     })
   }) : _createMdxContent(props);
+}
+function _missingMdxReference(id, component) {
+  throw new Error("Expected " + (component ? "component" : "object") + " `" + id + "` to be defined: you likely forgot to import, pass, or provide it.");
 }

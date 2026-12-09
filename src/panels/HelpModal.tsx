@@ -5,7 +5,7 @@ import { HAS_TAURI } from "../tauriEnv";
 import { DOCS_CONTENT } from "../help/generated/content";
 import { DOCS_SITE } from "../help/generated/docs";
 import type { MdxComponents } from "../help/generated/mdx";
-import { AgentMarkSprite, DOCS_SCENES } from "../help/generated/scenes";
+import { AgentMarkSprite, DOCS_SCENES, TileIconSprite } from "../help/generated/scenes";
 import { HELP_ORDER, HELP_SECTIONS, helpLabel, helpPage, helpSlug, sectionOf, topicOfSlug, type HelpRequest, type HelpTopic } from "./helpTopics";
 
 // Help is the website's docs, page for page: each topic renders its docs page
@@ -182,8 +182,9 @@ export function HelpContent({ topic, request, onNavigate }: { topic: HelpTopic; 
     <div className="help-prose" style={{ "--help-root-muted": muted } as CSSProperties}>
       <Content components={components} />
     </div>
-    {/* The agents' marks the scenes point at, as the docs render it once per page. */}
+    {/* The agents' marks and tile icons the scenes point at, as the docs render them once per page. */}
     <AgentMarkSprite />
+    <TileIconSprite />
     <nav className="help-pager" aria-label="Previous and next help pages">
       {prev ? <button type="button" className="help-pager-link" aria-label={`Previous: ${helpLabel(prev)}`} onClick={() => go(prev)}>
         <span className="help-pager-dir"><ChevronLeft size={13} aria-hidden="true" />Previous</span>

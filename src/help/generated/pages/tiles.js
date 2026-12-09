@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
     p: "p",
     strong: "strong",
@@ -22,7 +23,10 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "The footer shows the tmux session, the branch with any commits to push or pull, its pull request and checks, the folder and the start time. Click the folder to copy its full path. The branch icon turns amber when there are uncommitted changes, and clicking it opens the changed files in the tile's editor."
     }), "\n", _jsxs(_components.p, {
-      children: ["Drag a header onto another tile to reorder them. tmux sessions you started in your own terminal can join the grid too, from ", _jsx(_components.strong, {
+      children: ["Drag a header onto another tile to reorder them, or out of the window to give the session a ", _jsx(_components.a, {
+        href: "/docs/detach",
+        children: "window of its own"
+      }), ". tmux sessions you started in your own terminal can join the grid too, from ", _jsx(_components.strong, {
         children: "Open a terminal"
       }), " under the New session form. You can turn header and footer items off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"

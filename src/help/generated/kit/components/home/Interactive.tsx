@@ -22,16 +22,14 @@ import { createPortal } from "react-dom";
 import { SCENE_ROOT } from "./Chrome";
 import {
   Bell,
-  EthernetPort,
   Folder,
-  FolderSync,
   Gauge,
+  HardDrive,
   LayoutGrid,
   ListTodo,
   Menu,
   MessageSquare,
   MessagesSquare,
-  Monitor,
   Plus,
   Settings,
   type LucideIcon,
@@ -150,9 +148,9 @@ export function useDismiss(open: boolean, root: RefObject<HTMLElement>, close: (
 
 /* -------------------------------------------------------------- top bar -- */
 
-export type ToolId = "tasks" | "agents" | "chat" | "sync" | "remote" | "ports" | "usage" | "bell" | "settings" | "new";
+export type ToolId = "tasks" | "agents" | "chat" | "devices" | "usage" | "bell" | "settings" | "new";
 
-/** How the app wraps a tool's button (src/App.tsx): a Dropdown's `.menu-wrap`, or the tool's own wrapper. */
+/** How the app wraps a tool's button (src/App.tsx): a Dropdown's `.menu-wrap`, the same inside Devices' status wrapper, or the tool's own wrapper. */
 type ToolWrap = "dropdown" | "agent-sessions" | "status" | "plain";
 
 interface ToolDef {
@@ -167,17 +165,16 @@ interface ToolDef {
 }
 
 // The top bar's tools in the app's order and groups (src/App.tsx), with
-// every item shown, as by default, and a second device (Devbox) added, which
-// brings Sync projects and Remote desktop: work tools | status | settings and
-// the bordered New session square.
+// every item shown, as by default: work tools | status | settings and the
+// bordered New session square. Devices holds Sync, the Port manager and
+// Remote desktop; it shows no corner count (Dropdown draws its badgeLabel
+// only with a badge), so the forwarded ports show on its Ports view.
 const GROUPS: ToolDef[][] = [
   [
     { id: "tasks", icon: ListTodo, title: "Tasks (⇧⌘T)", wrap: "dropdown", tour: "tasks", badge: { count: "1", label: "Tasks: 1 needs you" } },
     { id: "agents", icon: MessagesSquare, title: "Agent sessions", wrap: "agent-sessions" },
     { id: "chat", icon: MessageSquare, title: "Quick Chat", wrap: "dropdown", tour: "quick-chat" },
-    { id: "sync", icon: FolderSync, title: "Sync projects", wrap: "status" },
-    { id: "remote", icon: Monitor, title: "Remote desktop", wrap: "dropdown", tour: "remote" },
-    { id: "ports", icon: EthernetPort, title: "Port manager", wrap: "dropdown", tour: "ports", badge: { count: "2", label: "Port manager: 2 forwarded ports" } },
+    { id: "devices", icon: HardDrive, title: "Devices", wrap: "status", tour: "devices" },
   ],
   [
     { id: "usage", icon: Gauge, title: "Agent usage", wrap: "dropdown", tour: "usage" },
@@ -233,9 +230,12 @@ function wrapTool(tool: ToolDef, button: ReactNode) {
         </span>
       );
     case "status":
+      // DevicesDropdown: its Dropdown inside the wrapper that also holds the sync indicator.
       return (
         <div key={tool.id} className="toolbar-action-status">
-          {button}
+          <div className="menu-wrap" data-tour={tool.tour}>
+            {button}
+          </div>
         </div>
       );
     case "plain":

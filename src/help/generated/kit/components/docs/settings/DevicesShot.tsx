@@ -207,7 +207,7 @@ function DevicesPage() {
 
 export function DevicesShot() {
   return (
-    <SettingsWindow section="devices" backdrop="devices">
+    <SettingsWindow section="devices" page="devices" backdrop="devices">
       <DevicesPage />
     </SettingsWindow>
   );

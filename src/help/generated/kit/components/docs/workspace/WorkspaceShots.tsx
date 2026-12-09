@@ -37,7 +37,7 @@ const GRID_2X2 = {
 /* --------------------------------------------------------------- top bar -- */
 
 /** The release the app's stylesheet was synced from (components/home/app.css), as the brand shows it. */
-const VERSION = "v0.2.94";
+const VERSION = "v0.2.98";
 
 /**
  * Where a card cut through a tile's terminal ends: the bottom of its `row`th

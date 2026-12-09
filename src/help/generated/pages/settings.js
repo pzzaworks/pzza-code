@@ -21,7 +21,7 @@ function _createMdxContent(props) {
       children: ["\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "General"
-        }), ": Appearance (theme, grayscale, spacing and transparency), Menu buttons, Terminal and Saved prompts. On a Mac also Dictation, and Power, which keeps agents running while the Mac would sleep."]
+        }), ": Appearance (theme, grayscale, the animated background, spacing and transparency), Menu buttons, Terminal and Saved prompts. On a Mac also Dictation, and Power, which keeps agents running while the Mac would sleep."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Notifications"
@@ -56,7 +56,9 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Switches and sliders apply as soon as you change them. Moving through the theme list on ", _jsx(_components.strong, {
         children: "Appearance"
-      }), " even previews each theme on the whole app, and closing the list without picking one goes back to the theme you had."]
+      }), " even previews each theme on the whole app, and closing the list without picking one goes back to the theme you had. ", _jsx(_components.strong, {
+        children: "Animated background"
+      }), ", off at first, keeps the animated field of an empty workspace behind your sessions too."]
     })]
   });
 }

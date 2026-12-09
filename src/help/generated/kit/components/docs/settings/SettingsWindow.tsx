@@ -10,8 +10,9 @@
  * makes it the containing block, so the backdrop covers the window and the
  * dialog centres in it as it does in the app.
  */
-import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { Bell, Blocks, ChevronDown, CircleQuestionMark, FolderSync, HardDrive, Info, MessageSquare, Settings, ShieldCheck, X } from "lucide-react";
+import { Fragment, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { Bell, Blocks, ChevronDown, CircleQuestionMark, HardDrive, Info, MessageSquare, Settings, ShieldCheck, X } from "lucide-react";
+import { DeviceIcon } from "./DeviceIcon";
 import { Shot } from "../../home/Chrome";
 import type { BackdropScene } from "../../home/Backdrop";
 import { AppWindow, SessionTile, WIN_SIZE } from "../../home/Scenes";
@@ -24,7 +25,6 @@ const SECTIONS = [
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "quick-chat", label: "Quick Chat", icon: MessageSquare },
   { id: "devices", label: "Devices", icon: HardDrive },
-  { id: "sync", label: "Sync", icon: FolderSync },
   { id: "mcp", label: "Connections", icon: Blocks },
   { id: "security", label: "Security", icon: ShieldCheck },
   { id: "help", label: "Help", icon: CircleQuestionMark },
@@ -36,12 +36,17 @@ export type SettingsSectionId = (typeof SECTIONS)[number]["id"];
 interface SubPage {
   id: string;
   label: string;
+  /** The device's operating system mark, for a device's own page. */
+  os?: "mac" | "linux";
+  /** Pages listed under this one while it or one of them is open. */
+  children?: readonly SubPage[];
 }
 
 /* Each section's pages as the macOS app lists them (src/panels/settingsSections.ts
    and SettingsHub): Dictation and Power exist on macOS, the permission and
-   default editor pages where macOS permissions do, and Remote desktop once a
-   remote device is added (the demo has Devbox). */
+   default editor pages where macOS permissions do. Devices lists All devices
+   with a page per device under it (This Device and Devbox in the demo), then
+   Project sync and Live stats. A device's page is `device:<id>`. */
 const SUBPAGES: Partial<Record<SettingsSectionId, { label: string; items: readonly SubPage[] }>> = {
   general: {
     label: "General settings",
@@ -61,19 +66,19 @@ const SUBPAGES: Partial<Record<SettingsSectionId, { label: string; items: readon
       { id: "preferences", label: "Preferences" },
     ],
   },
-  sync: {
-    label: "Sync pages",
+  devices: {
+    label: "Device pages",
     items: [
-      { id: "repositories", label: "Repositories" },
-      { id: "preferences", label: "Preferences" },
-    ],
-  },
-  mcp: {
-    label: "Connection settings",
-    items: [
-      { id: "mcp", label: "MCP integrations" },
-      { id: "remote", label: "Remote desktop" },
-      { id: "ports", label: "Port forwarding" },
+      {
+        id: "devices",
+        label: "All devices",
+        children: [
+          { id: "device:this-mac", label: "This Device", os: "mac" },
+          { id: "device:devbox", label: "Devbox", os: "linux" },
+        ],
+      },
+      { id: "sync", label: "Project sync" },
+      { id: "live-stats", label: "Live stats" },
     ],
   },
   security: {
@@ -83,13 +88,12 @@ const SUBPAGES: Partial<Record<SettingsSectionId, { label: string; items: readon
       { id: "permissions", label: "Permissions" },
       { id: "tmux", label: "tmux permissions" },
       { id: "editor", label: "Default editor" },
-      { id: "device", label: "This device" },
     ],
   },
 };
 
 /** Sections whose nav entry folds out into pages (Help's are its topic tree). */
-const HAS_CHILDREN: readonly SettingsSectionId[] = ["general", "security", "notifications", "sync", "mcp", "help"];
+const HAS_CHILDREN: readonly SettingsSectionId[] = ["general", "security", "notifications", "devices", "help"];
 
 /** A card the Settings scenes' size, centred on the window (the setup screen's card). */
 export const SETTINGS_FRAME = { width: 860, height: 580 };
@@ -187,15 +191,41 @@ function cleanScroll(box: HTMLElement, preferred: number, keep?: Element | null)
   return start;
 }
 
-/** SettingsHub's SettingsSubnav: the open section's pages. */
+/**
+ * SettingsHub's SettingsSubnav: the open section's pages. A page with pages of
+ * its own (All devices) lists them under it while it or one of them is open.
+ */
 function SettingsSubnav({ label, items, value }: { label: string; items: readonly SubPage[]; value?: string }) {
+  const link = ({ id, label: itemLabel, os }: SubPage, nested: boolean) => (
+    <button
+      type="button"
+      key={id}
+      aria-current={value === id ? "page" : undefined}
+      className={`settings-hub-sublink ${nested ? "is-nested" : ""} ${value === id ? "active" : ""}`}
+    >
+      {os ? (
+        <span className="settings-hub-subicon" aria-hidden="true">
+          <DeviceIcon os={os} size={13} />
+        </span>
+      ) : null}
+      <span className="settings-hub-sublabel">{itemLabel}</span>
+    </button>
+  );
   return (
     <div className="settings-nav-children" role="group" aria-label={label}>
-      {items.map(({ id, label: itemLabel }) => (
-        <button type="button" key={id} aria-current={value === id ? "page" : undefined} className={`settings-hub-sublink ${value === id ? "active" : ""}`}>
-          <span className="settings-hub-sublabel">{itemLabel}</span>
-        </button>
-      ))}
+      {items.map((item) => {
+        const open = !!item.children?.length && (value === item.id || item.children.some((child) => child.id === value));
+        return (
+          <Fragment key={item.id}>
+            {link(item, false)}
+            {open ? (
+              <div className="settings-nav-grandchildren" role="group" aria-label={item.label}>
+                {item.children?.map((child) => link(child, true))}
+              </div>
+            ) : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -23,7 +24,12 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Move to workspace"
-      }), " sends the session to another workspace, and ", _jsx(_components.strong, {
+      }), " sends the session to another workspace, ", _jsx(_components.strong, {
+        children: "Detach into its own window"
+      }), " opens it as a window of its own (see ", _jsx(_components.a, {
+        href: "/docs/detach",
+        children: "Detached windows"
+      }), "), and ", _jsx(_components.strong, {
         children: "Duplicate session"
       }), " opens a fresh terminal in the same folder on the same device. ", _jsx(_components.strong, {
         children: "Maximize"

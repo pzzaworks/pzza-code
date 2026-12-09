@@ -20,46 +20,47 @@ import page14 from "./pages/claude-code-permission-prompts.js";
 import page15 from "./pages/track-claude-code-usage-limits.js";
 import page16 from "./pages/tiles.js";
 import page17 from "./pages/controls.js";
-import page18 from "./pages/focus.js";
-import page19 from "./pages/layout.js";
-import page20 from "./pages/spacing.js";
-import page21 from "./pages/workspaces.js";
-import page22 from "./pages/snapshots.js";
-import page23 from "./pages/restore.js";
-import page24 from "./pages/broadcast.js";
-import page25 from "./pages/git.js";
-import page26 from "./pages/ci.js";
-import page27 from "./pages/shared-branch.js";
-import page28 from "./pages/worktrees.js";
-import page29 from "./pages/land.js";
-import page30 from "./pages/changes.js";
-import page31 from "./pages/review.js";
-import page32 from "./pages/links.js";
-import page33 from "./pages/paths.js";
-import page34 from "./pages/paste.js";
-import page35 from "./pages/drop.js";
-import page36 from "./pages/find.js";
-import page37 from "./pages/search.js";
-import page38 from "./pages/prompts.js";
-import page39 from "./pages/editor.js";
-import page40 from "./pages/tasks.js";
-import page41 from "./pages/best-of-n.js";
-import page42 from "./pages/quickchat.js";
-import page43 from "./pages/agent-tools.js";
-import page44 from "./pages/notifications.js";
-import page45 from "./pages/usage.js";
-import page46 from "./pages/multiaccount.js";
-import page47 from "./pages/dictation.js";
-import page48 from "./pages/languages.js";
-import page49 from "./pages/devices.js";
-import page50 from "./pages/devices-hub.js";
-import page51 from "./pages/sync.js";
-import page52 from "./pages/ports.js";
-import page53 from "./pages/rdp.js";
-import page54 from "./pages/mcp.js";
-import page55 from "./pages/shortcuts.js";
-import page56 from "./pages/terminal-keys.js";
-import page57 from "./pages/tips.js";
+import page18 from "./pages/detach.js";
+import page19 from "./pages/focus.js";
+import page20 from "./pages/layout.js";
+import page21 from "./pages/spacing.js";
+import page22 from "./pages/workspaces.js";
+import page23 from "./pages/snapshots.js";
+import page24 from "./pages/restore.js";
+import page25 from "./pages/broadcast.js";
+import page26 from "./pages/git.js";
+import page27 from "./pages/ci.js";
+import page28 from "./pages/shared-branch.js";
+import page29 from "./pages/worktrees.js";
+import page30 from "./pages/land.js";
+import page31 from "./pages/changes.js";
+import page32 from "./pages/review.js";
+import page33 from "./pages/links.js";
+import page34 from "./pages/paths.js";
+import page35 from "./pages/paste.js";
+import page36 from "./pages/drop.js";
+import page37 from "./pages/find.js";
+import page38 from "./pages/search.js";
+import page39 from "./pages/prompts.js";
+import page40 from "./pages/editor.js";
+import page41 from "./pages/tasks.js";
+import page42 from "./pages/best-of-n.js";
+import page43 from "./pages/quickchat.js";
+import page44 from "./pages/agent-tools.js";
+import page45 from "./pages/notifications.js";
+import page46 from "./pages/usage.js";
+import page47 from "./pages/multiaccount.js";
+import page48 from "./pages/dictation.js";
+import page49 from "./pages/languages.js";
+import page50 from "./pages/devices.js";
+import page51 from "./pages/devices-hub.js";
+import page52 from "./pages/sync.js";
+import page53 from "./pages/ports.js";
+import page54 from "./pages/rdp.js";
+import page55 from "./pages/mcp.js";
+import page56 from "./pages/shortcuts.js";
+import page57 from "./pages/terminal-keys.js";
+import page58 from "./pages/tips.js";
 
 /** Every page's compiled content, by its docs slug. */
 export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
@@ -81,44 +82,45 @@ export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
   "track-claude-code-usage-limits": page15,
   "tiles": page16,
   "controls": page17,
-  "focus": page18,
-  "layout": page19,
-  "spacing": page20,
-  "workspaces": page21,
-  "snapshots": page22,
-  "restore": page23,
-  "broadcast": page24,
-  "git": page25,
-  "ci": page26,
-  "shared-branch": page27,
-  "worktrees": page28,
-  "land": page29,
-  "changes": page30,
-  "review": page31,
-  "links": page32,
-  "paths": page33,
-  "paste": page34,
-  "drop": page35,
-  "find": page36,
-  "search": page37,
-  "prompts": page38,
-  "editor": page39,
-  "tasks": page40,
-  "best-of-n": page41,
-  "quickchat": page42,
-  "agent-tools": page43,
-  "notifications": page44,
-  "usage": page45,
-  "multiaccount": page46,
-  "dictation": page47,
-  "languages": page48,
-  "devices": page49,
-  "devices-hub": page50,
-  "sync": page51,
-  "ports": page52,
-  "rdp": page53,
-  "mcp": page54,
-  "shortcuts": page55,
-  "terminal-keys": page56,
-  "tips": page57,
+  "detach": page18,
+  "focus": page19,
+  "layout": page20,
+  "spacing": page21,
+  "workspaces": page22,
+  "snapshots": page23,
+  "restore": page24,
+  "broadcast": page25,
+  "git": page26,
+  "ci": page27,
+  "shared-branch": page28,
+  "worktrees": page29,
+  "land": page30,
+  "changes": page31,
+  "review": page32,
+  "links": page33,
+  "paths": page34,
+  "paste": page35,
+  "drop": page36,
+  "find": page37,
+  "search": page38,
+  "prompts": page39,
+  "editor": page40,
+  "tasks": page41,
+  "best-of-n": page42,
+  "quickchat": page43,
+  "agent-tools": page44,
+  "notifications": page45,
+  "usage": page46,
+  "multiaccount": page47,
+  "dictation": page48,
+  "languages": page49,
+  "devices": page50,
+  "devices-hub": page51,
+  "sync": page52,
+  "ports": page53,
+  "rdp": page54,
+  "mcp": page55,
+  "shortcuts": page56,
+  "terminal-keys": page57,
+  "tips": page58,
 };

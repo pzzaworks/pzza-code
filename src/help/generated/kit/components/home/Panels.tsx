@@ -5,7 +5,7 @@
 /**
  * The top bar dropdowns and small product scenes of the homepage, rebuilt 1:1
  * from the desktop app's components (pzza-code 0.2.94): the Port manager
- * (src/panels/PortsMenu.tsx), Notifications (src/panels/Notifications.tsx and
+ * (src/panels/PortsMenu.tsx, the Devices menu's Ports view), Notifications (src/panels/Notifications.tsx and
  * the approval answers of src/ui/PermissionPrompt.tsx), Quick Chat
  * (src/panels/QuickChat.tsx), the command palette
  * (src/panels/CommandPalette.tsx), Agent usage (src/panels/UsageMenu.tsx and
@@ -13,7 +13,8 @@
  * markup, class names, icons and tooltip texts are the app's, styled by the
  * app's own stylesheet (app.css). Each dropdown panel is exported on its own,
  * anchored against the window's right edge like the app's Dropdown, so the
- * interaction layer can open it from any window scene.
+ * interaction layer can open it from any window scene; the Port manager is
+ * exported as the body the Devices menu (DevicesPanel.tsx) shows.
  *
  * While its scene is on screen, each panel plays the feature it shows, the
  * way the app does it (helpers in panel-loops.tsx, playback in playback.ts):
@@ -24,6 +25,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import {
+  Activity,
   ArrowUpRight,
   AudioLines,
   Bell,
@@ -82,6 +84,7 @@ import {
   Moon,
   MousePointerClick,
   Palette,
+  PictureInPicture2,
   Plus,
   Radio,
   RefreshCw,
@@ -116,10 +119,12 @@ import { composeLines, Highlight, searchPalette, usePanelLoop, type Searchable }
 import { useCardWidth } from "./Stage";
 
 /** Small cards zoom in on one panel at its real size: a 360 x 334 view
-    (0.86x the 420 x 390 card) of the command palette, inset 14px. */
+    (0.86x the 420 x 390 card) of the panel, inset from the card's edge. A
+    panel bigger than that (Quick Chat, Agent usage) runs past the card's
+    edge there, as a close-up does. */
 const CLOSE = { width: 360, height: 334 };
-/** Cards whose panel is too big for CLOSE keep its shape a step back, so the
-    whole panel fits: Agent usage (320 x about 470) and Quick Chat (620 wide). */
+/** Cards wider than CLOSE (a docs page) step back to show the whole of a
+    panel too big for it: Agent usage (320 x about 470) and Quick Chat (620 wide). */
 const USAGE = { width: 600, height: 557 };
 const QUICK = { width: 660, height: 612 };
 /** A card wider than CLOSE (a docs page) shows the whole palette at the
@@ -231,11 +236,16 @@ function PortRow({ entry, motion }: { entry: PortService; motion?: "in" | "out" 
   );
 }
 
+/** How many ports the Devbox forwards before the loop starts the docs server. */
+export const FORWARDED_COUNT = FORWARDED.length;
+
 /**
- * The Port manager dropdown (PortsMenu with TauriPorts, as the desktop app
- * shows it): Dropdown width 320, align end, compact.
+ * The Port manager (PortsMenu with TauriPorts, as the desktop app shows it)
+ * as the Devices menu's Ports view draws it, without its own heading: the
+ * menu's header names it. `onForwardedChange` hears the forwarded count, which
+ * the menu's view switch shows.
  */
-export function PortsPanel() {
+export function PortsMenu({ onForwardedChange }: { onForwardedChange?: (count: number) => void }) {
   const panel = useRef<HTMLDivElement>(null);
   const [docs, setDocs] = useState<"in" | "out" | null>(null);
   usePanelLoop(panel, async (wait) => {
@@ -250,44 +260,42 @@ export function PortsPanel() {
   // The list is sorted by port, so the docs server lands between the two.
   const rows = [...FORWARDED, ...(docs ? [DOCS_SERVER] : [])].sort((a, b) => a.port - b.port);
   const forwarded = docs === "in" ? rows.length : FORWARDED.length;
+  useEffect(() => onForwardedChange?.(forwarded), [forwarded, onForwardedChange]);
   return (
-    <div ref={panel} className="menu menu-panel menu-compact" style={{ right: PANEL.ports, top: PANEL.top, left: "auto", width: 320 }}>
-      <div className="menu-body">
-        <div className="menu-head-title">Port manager</div>
-        <div className="ports-tabs" role="tablist" aria-label="Port views">
-          <div className="usage-seg" role="group">
-            <button type="button" role="tab" aria-selected={true} className="on">
-              Forwarded
-            </button>
-            <button type="button" role="tab" aria-selected={false} className="">
-              This device
-            </button>
-          </div>
+    <div ref={panel} className="menu-body">
+      <div className="ports-tabs" role="tablist" aria-label="Port views">
+        <div className="usage-seg" role="group">
+          <button type="button" role="tab" aria-selected={true} className="on">
+            Forwarded
+          </button>
+          <button type="button" role="tab" aria-selected={false} className="">
+            This device
+          </button>
         </div>
-        <section className="ports-menu-services" aria-label="Forwarded services">
-          <div className="settings-row ports-status">
-            <span className="ports-route-inline">
-              {DEVBOX.name} → {THIS_MAC.name}
-            </span>
-            <span className="dot dot-up" />
-            <span className="small muted ports-status-text" role="status">
-              forwarding {forwarded} ports
-            </span>
-            <div className="ports-status-spacer" />
-          </div>
-          <div className="ports-box">
-            <section className="ports-group" aria-label="Other services">
-              {rows.map((entry) => (
-                <PortRow key={entry.port} entry={entry} motion={entry === DOCS_SERVER && docs ? docs : undefined} />
-              ))}
-            </section>
-          </div>
-        </section>
-        <button type="button" className="menu-item">
-          <Settings size={16} strokeWidth={1.9} />
-          Settings
-        </button>
       </div>
+      <section className="ports-menu-services" aria-label="Forwarded services">
+        <div className="settings-row ports-status">
+          <span className="ports-route-inline">
+            {DEVBOX.name} → {THIS_MAC.name}
+          </span>
+          <span className="dot dot-up" />
+          <span className="small muted ports-status-text" role="status">
+            forwarding {forwarded} ports
+          </span>
+          <div className="ports-status-spacer" />
+        </div>
+        <div className="ports-box">
+          <section className="ports-group" aria-label="Other services">
+            {rows.map((entry) => (
+              <PortRow key={entry.port} entry={entry} motion={entry === DOCS_SERVER && docs ? docs : undefined} />
+            ))}
+          </section>
+        </div>
+      </section>
+      <button type="button" className="menu-item">
+        <Settings size={16} strokeWidth={1.9} />
+        Settings
+      </button>
     </div>
   );
 }
@@ -712,12 +720,17 @@ export function QuickChatShot() {
     screen = <AnsiScreen id={QUICK_CHAT} replay={replay} />;
   }
 
+  // The close-up in a small card: the panel's top left at its real size. In a
+  // wider one the whole panel, about 420px tall with its 330px terminal, centred.
+  const cardWidth = useCardWidth(panel);
+  const wide = cardWidth !== null && cardWidth > CLOSE.width;
+  const frame = wide ? QUICK : CLOSE;
+
   return (
-    <Shot id="chat" width={QUICK.width} height={QUICK.height}>
+    <Shot id="chat" width={frame.width} height={frame.height}>
       <QuickChatPanel
         panelRef={panel}
-        // About 420px tall with its 330px terminal: centred in the card.
-        anchor={{ left: (QUICK.width - 620) / 2, top: 90 }}
+        anchor={wide ? { left: (QUICK.width - 620) / 2, top: 90 } : { left: 14, top: 14 }}
         termHeight={330}
         screen={screen}
         fading={fading}
@@ -804,14 +817,19 @@ const PALETTE_ITEMS: PaletteItem[] = [
   action(Settings, "Settings: General", { shortcut: "⌘,", keywords: "preferences" }),
   action(Bell, "Settings: Notifications", { keywords: "preferences" }),
   action(MessageSquare, "Settings: Quick Chat", { keywords: "preferences" }),
-  action(HardDrive, "Settings: Devices", { keywords: "preferences" }),
-  action(FolderSync, "Settings: Sync", { keywords: "preferences" }),
-  action(Blocks, "Settings: Connections", { keywords: "preferences" }),
-  action(Monitor, "Settings: Remote desktop", { keywords: "preferences" }),
-  action(EthernetPort, "Settings: Ports", { keywords: "preferences" }),
+  action(HardDrive, "Settings: All devices", { keywords: "preferences devices machines add remove" }),
+  action(FolderSync, "Settings: Project sync", { keywords: "preferences devices projects repositories git clone" }),
+  action(Gauge, "Settings: Live stats", { keywords: "preferences devices meters cpu memory disk temperature polling refresh interval docker" }),
+  action(EthernetPort, "Settings: Port forwarding", { keywords: "preferences devices ports forward tunnel localhost" }),
+  action(Monitor, "Settings: Remote desktop", { keywords: "preferences devices rdp screen" }),
+  action(Activity, "Settings: This device's health", { keywords: "preferences devices setup agent storage" }),
+  action(Blocks, "Settings: Connections", { keywords: "preferences mcp integrations" }),
   action(ShieldCheck, "Settings: Security", { keywords: "preferences" }),
   action(CircleQuestionMark, "Settings: Help", { shortcut: "⇧⌘/", keywords: "preferences" }),
   action(Info, "Settings: About", { keywords: "preferences" }),
+  // Each device's own page under Settings > Devices.
+  action(HardDrive, `Settings: ${THIS_MAC.name}`, { keywords: "preferences device localhost" }),
+  action(HardDrive, `Settings: ${DEVBOX.name}`, { keywords: "preferences device devbox" }),
   action(Palette, "Settings: Appearance", { keywords: "preferences general" }),
   action(Settings, "Settings: Menu buttons", { keywords: "preferences general" }),
   action(Settings, "Settings: Terminal", { keywords: "preferences general" }),
@@ -821,7 +839,6 @@ const PALETTE_ITEMS: PaletteItem[] = [
   action(ShieldCheck, "Settings: Security · Tools", { keywords: "preferences security setup permissions" }),
   action(ShieldCheck, "Settings: Security · Permissions", { keywords: "preferences security setup permissions" }),
   action(ShieldCheck, "Settings: Security · tmux permissions", { keywords: "preferences security setup permissions" }),
-  action(ShieldCheck, "Settings: Security · This device", { keywords: "preferences security setup permissions" }),
   action(WandSparkles, "Start the tour", { keywords: "onboarding guide walkthrough" }),
   action(Rocket, "Run setup", { keywords: "permissions requirements install tmux onboarding" }),
   action(RefreshCw, "Refresh sessions", { keywords: "reload tmux" }),
@@ -837,6 +854,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   help(Settings, "Settings map", "Getting started", "settings"),
   help(SquareTerminal, "Sessions & tiles", "Workspace", "tiles"),
   help(Boxes, "Tile controls", "Workspace", "controls"),
+  help(PictureInPicture2, "Detached windows", "Workspace", "detach"),
   help(Focus, "Focus & attention", "Workspace", "focus"),
   help(Columns3, "Layout & grid", "Workspace", "layout"),
   help(SquareDashed, "Spacing", "Workspace", "spacing"),
@@ -869,6 +887,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   help(Mic, "Dictation", "Voice dictation", "dictation"),
   help(AudioLines, "Languages & mic", "Voice dictation", "languages"),
   help(HardDrive, "Devices", "Connections", "devices"),
+  help(LayoutDashboard, "Devices hub", "Connections", "devices-hub"),
   help(FolderSync, "Sync", "Connections", "sync"),
   help(EthernetPort, "Ports", "Connections", "ports"),
   help(Monitor, "Remote desktop", "Connections", "rdp"),
@@ -1405,11 +1424,17 @@ export function UsageShot() {
       setMode(null);
     },
   );
+  // The close-up in a small card: the panel's top at its real size, centred.
+  // In a wider one the whole panel.
+  const cardWidth = useCardWidth(panel);
+  const wide = cardWidth !== null && cardWidth > CLOSE.width;
+  const frame = wide ? USAGE : CLOSE;
+
   return (
-    <Shot id="usage" width={USAGE.width} height={USAGE.height}>
+    <Shot id="usage" width={frame.width} height={frame.height}>
       <UsagePanel
         panelRef={panel}
-        anchor={{ left: (USAGE.width - 320) / 2, top: 28 }}
+        anchor={{ left: (frame.width - 320) / 2, top: wide ? 28 : 20 }}
         cards={later ? refreshedCards(USAGE_CARDS) : USAGE_CARDS}
         mode={mode ?? undefined}
         refreshing={refreshing}

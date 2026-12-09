@@ -7,7 +7,7 @@ export const DOCS_SITE = "https://code.pzza.works";
 export const DOCS_SECTIONS = [
   { id: "getting-started", title: "Getting started", pages: ["index", "setup", "permissions", "topbar", "new-session", "agents", "palette", "settings"] },
   { id: "guides", title: "Guides", pages: ["run-multiple-claude-code-sessions", "claude-code-git-worktrees", "compare-claude-code-and-codex", "send-one-prompt-to-multiple-agents", "run-claude-code-over-ssh", "keep-claude-code-running", "claude-code-permission-prompts", "track-claude-code-usage-limits"] },
-  { id: "workspace", title: "Workspace", pages: ["tiles", "controls", "focus", "layout", "spacing", "workspaces", "snapshots", "restore", "broadcast"] },
+  { id: "workspace", title: "Workspace", pages: ["tiles", "controls", "detach", "focus", "layout", "spacing", "workspaces", "snapshots", "restore", "broadcast"] },
   { id: "git", title: "Git & review", pages: ["git", "ci", "shared-branch", "worktrees", "land", "changes", "review"] },
   { id: "terminal", title: "Terminal & editor", pages: ["links", "paths", "paste", "drop", "find", "search", "prompts", "editor"] },
   { id: "agents", title: "Agents & activity", pages: ["tasks", "best-of-n", "quickchat", "agent-tools", "notifications", "usage", "multiaccount"] },
@@ -47,6 +47,7 @@ export const DOCS_PAGES: Record<DocSlug, DocMeta> = {
   "track-claude-code-usage-limits": { title: "Track Claude Code usage limits and reset times", description: "PzzaCode's Agent usage menu shows Claude Code's 5-hour and weekly limits live, when each resets, and daily cost, for every account at once.", nav: "Usage limits" },
   "tiles": { title: "Sessions & tiles", description: "Every tile tells you what runs, where, on which branch and since when, without typing a command." },
   "controls": { title: "Tile controls", description: "Each tile carries its own buttons, so you can edit, move, copy or park a session without leaving it." },
+  "detach": { title: "Detached windows", description: "Give any session a window of its own, a separate app in the Dock, and put it back in the grid when you are done." },
   "focus": { title: "Focus & attention", description: "Background agents never steal your scroll or keystrokes, and the one that needs you is a key away." },
   "layout": { title: "Layout & grid", description: "Size the grid per workspace and give any tile more room, without terminals ever re-attaching or garbling." },
   "spacing": { title: "Spacing", description: "Choose how much room sits around and between tiles, from airy to edge to edge, for the screen you are on." },

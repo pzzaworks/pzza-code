@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -32,7 +33,10 @@ function _createMdxContent(props) {
         children: "Move"
       }), ", or use the tile's ", _jsx(_components.strong, {
         children: "Move to workspace"
-      }), " button."]
+      }), " button. A ", _jsx(_components.a, {
+        href: "/docs/detach",
+        children: "detached window"
+      }), " goes back the same way: drag it onto a tab."]
     }), "\n", _jsxs(_components.p, {
       children: ["Click the active tab, or right-click any tab, for its settings: the name, icon and color, its ", _jsx(_components.strong, {
         children: "Layout"

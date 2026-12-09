@@ -19,6 +19,7 @@ import { BroadcastScene } from "./BroadcastScene";
 import type { CaptureId } from "./captures";
 import type { BackdropScene } from "./Backdrop";
 import { Shot, THIS_MAC } from "./Chrome";
+import type { DevicesView } from "./DevicesPanel";
 import { windowPanels } from "./Dropdowns";
 import { ActiveCanvas, ToolsBar, WorkspaceTabs, type ToolId } from "./Interactive";
 
@@ -62,16 +63,21 @@ const BOTTOM = { left: 20, top: 20, width: BROADCAST.width - 40, height: BROADCA
 
 export type Box = { left: number; top: number; width: number; height: number };
 
-/** A whole app window: top bar (brand, workspace tabs, tools) over the canvas. */
+/**
+ * A whole app window: top bar (brand, workspace tabs, tools) over the canvas.
+ * `devicesView` is the view the Devices menu opens on.
+ */
 export function AppWindow({
   open,
   agentMenu,
+  devicesView,
   version,
   box = TOP_RIGHT,
   children,
 }: {
   open?: ToolId;
   agentMenu?: boolean;
+  devicesView?: DevicesView;
   version?: string;
   box?: Box;
   children: ReactNode;
@@ -81,7 +87,7 @@ export function AppWindow({
       <TopBar>
         <Brand version={version} />
         <WorkspaceTabs />
-        <ToolsBar initial={open} panels={windowPanels({ height: box.height, agentMenu })} />
+        <ToolsBar initial={open} panels={windowPanels({ height: box.height, agentMenu, devicesView })} />
       </TopBar>
       {children}
     </Window>
@@ -127,33 +133,46 @@ export function SessionTile({
 
 /* ------------------------------------------------------------------ hero -- */
 
-/** The hero's sessions, in the order the loop visits them, with the verb each
-    one's captured status line ends on ("Worked for 9s" was "Working…"). */
-const HERO_TILES: { id: SessionId; capture: CaptureId; kbd: string; stat?: "notify"; verb: string }[] = [
-  { id: "api", capture: "api-86", kbd: "⌘1", verb: "Working" },
-  { id: "web", capture: "web-86", kbd: "⌘2", stat: "notify", verb: "Crunching" },
-  { id: "release", capture: "release-86", kbd: "⌘3", verb: "Churning" },
-  { id: "docs", capture: "docs-86", kbd: "⌘4", verb: "Sautéing" },
+/** The hero's sessions, with the verb each one's captured status line ends on
+    ("Worked for 9s" was "Working…") and its pacing in the loop: when it
+    starts after the round begins, how long it thinks before its first line,
+    and how fast its lines come out, so the four run at once but finish apart. */
+const HERO_TILES: {
+  id: SessionId;
+  capture: CaptureId;
+  kbd: string;
+  stat?: "notify";
+  verb: string;
+  startMs: number;
+  thinkMs: number;
+  lineMs: number;
+}[] = [
+  { id: "api", capture: "api-86", kbd: "⌘1", verb: "Working", startMs: 0, thinkMs: 1500, lineMs: 150 },
+  { id: "web", capture: "web-86", kbd: "⌘2", stat: "notify", verb: "Crunching", startMs: 300, thinkMs: 2200, lineMs: 120 },
+  { id: "release", capture: "release-86", kbd: "⌘3", verb: "Churning", startMs: 650, thinkMs: 1200, lineMs: 180 },
+  { id: "docs", capture: "docs-86", kbd: "⌘4", verb: "Sautéing", startMs: 1000, thinkMs: 1900, lineMs: 140 },
 ];
 
-// Claude Code's spinner, which runs out through its glyphs and back.
-// The loop's pacing: the focus moves, the agent thinks, the answer comes out
-// line by line, the done line stays up to be read, then the next tile.
-const FOCUS_MS = 900;
-const THINK_MS = 1500;
-const LINE_MS = 150;
+// The loop's pacing: every agent works at once on the round's clock, which
+// steps every TICK_MS; once the last one is done, the answers stay up to be
+// read, the screens go back, and a short pause comes before the next round.
+const TICK_MS = 60;
 const SETTLE_MS = 450;
 const READ_MS = 2600;
+const REST_MS = 700;
 
 interface HeroReplay {
-  tile: number;
   shown: number;
   working: boolean;
   startedAt: number;
 }
 
+type HeroReplays = (HeroReplay | null)[];
+
+const NO_REPLAYS: HeroReplays = HERO_TILES.map(() => null);
+
 /**
- * The hero's grid at work: the focus walks the four sessions, and in each one
+ * The hero's grid at work: all four sessions run at once, and in each one
  * Claude Code writes its last answer again, the spinner and elapsed time on
  * its working line, until the done line comes back. A click or keystroke in
  * the grid stops the loop and leaves the visitor in charge, as in the app.
@@ -161,7 +180,7 @@ interface HeroReplay {
 function HeroCanvas() {
   const canvas = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  const [replay, setReplay] = useState<HeroReplay | null>(null);
+  const [replays, setReplays] = useState<HeroReplays>(NO_REPLAYS);
   const [stopped, setStopped] = useState(false);
   const [now, setNow] = useState(0);
   const lengths = useMemo(() => HERO_TILES.map((tile) => answerLength(tile.capture)), []);
@@ -169,26 +188,44 @@ function HeroCanvas() {
   useScenePlayback(
     canvas,
     async (wait) => {
-      for (let tile = 0; tile < HERO_TILES.length; tile += 1) {
-        setActive(tile);
-        await wait(FOCUS_MS);
-        setReplay({ tile, shown: 0, working: true, startedAt: performance.now() });
-        await wait(THINK_MS);
-        for (let shown = 1; shown <= lengths[tile]; shown += 1) {
-          setReplay((current) => current && { ...current, shown });
-          await wait(LINE_MS);
-        }
-        await wait(SETTLE_MS);
-        setReplay((current) => current && { ...current, working: false });
-        await wait(READ_MS);
-        setReplay(null);
+      const startedAt: number[] = [];
+      // `elapsed` is the round's own clock: it only advances while the scene
+      // plays, so a round held off screen picks up where it stopped.
+      for (let elapsed = 0; ; elapsed += TICK_MS) {
+        let running = false;
+        const next: HeroReplays = HERO_TILES.map((tile, index) => {
+          const local = elapsed - tile.startMs;
+          if (local < 0) {
+            running = true;
+            return null;
+          }
+          startedAt[index] ??= performance.now();
+          const shown = Math.max(0, Math.min(lengths[index], Math.floor((local - tile.thinkMs) / tile.lineMs) + 1));
+          const working = local < tile.thinkMs + lengths[index] * tile.lineMs + SETTLE_MS;
+          running ||= working;
+          return { shown, working, startedAt: startedAt[index] };
+        });
+        // Only a tile whose screen changed is handed a new value, so a tick
+        // re-renders nothing that looks the same.
+        setReplays((current) => {
+          const merged = next.map((replay, index) => {
+            const was = current[index];
+            return was && replay && was.shown === replay.shown && was.working === replay.working ? was : replay;
+          });
+          return merged.every((replay, index) => replay === current[index]) ? current : merged;
+        });
+        if (!running) break;
+        await wait(TICK_MS);
       }
+      await wait(READ_MS);
+      setReplays(NO_REPLAYS);
+      await wait(REST_MS);
     },
-    { stopped, onStop: () => setReplay(null) },
+    { stopped, onStop: () => setReplays(NO_REPLAYS) },
   );
 
-  // The spinner and its clock only tick while an agent is working.
-  const working = replay?.working ?? false;
+  // The spinners and their clocks only tick while an agent is working.
+  const working = replays.some((replay) => replay?.working);
   useEffect(() => {
     if (!working) return;
     const timer = window.setInterval(() => setNow(performance.now()), SPINNER_MS);
@@ -209,7 +246,8 @@ function HeroCanvas() {
   }, [stopped]);
 
   const replayFor = (index: number): Replay | undefined => {
-    if (!replay || replay.tile !== index) return undefined;
+    const replay = replays[index];
+    if (!replay) return undefined;
     if (!replay.working) return { shown: replay.shown, working: null };
     const elapsed = Math.max(0, now - replay.startedAt);
     const glyph = SPINNER[Math.floor(elapsed / SPINNER_MS) % SPINNER.length];
@@ -328,10 +366,16 @@ export function AgentsShot() {
 
 /* --------------------------------------------------------------- devices -- */
 
+/**
+ * The Devices menu open on its device cards: This Device and the Devbox, both
+ * online with live meters, a new session or the remote desktop one press
+ * away, Sync projects under them and the forwarded ports counted on the
+ * Ports switch, the whole of the section's "other machines" in one menu.
+ */
 export function DevicesShot() {
   return (
     <Shot id="devices" width={PAIR.width} height={PAIR.height}>
-      <AppWindow open="ports" box={topRight(PAIR.width)}>
+      <AppWindow open="devices" box={topRight(PAIR.width)}>
         <ActiveCanvas
           style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
           tiles={[
@@ -373,10 +417,20 @@ export function NotificationsShot() {
  * corner like the notifications card. The docs use it for the panels that
  * have no homepage card of their own.
  */
-export function DropdownShot({ open, backdrop, agentMenu }: { open: ToolId; backdrop: BackdropScene; agentMenu?: boolean }) {
+export function DropdownShot({
+  open,
+  backdrop,
+  agentMenu,
+  devicesView,
+}: {
+  open: ToolId;
+  backdrop: BackdropScene;
+  agentMenu?: boolean;
+  devicesView?: DevicesView;
+}) {
   return (
     <Shot id={backdrop} width={CORNER.width} height={CORNER.height}>
-      <AppWindow open={open} agentMenu={agentMenu}>
+      <AppWindow open={open} agentMenu={agentMenu} devicesView={devicesView}>
         <ActiveCanvas
           style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
           tiles={[

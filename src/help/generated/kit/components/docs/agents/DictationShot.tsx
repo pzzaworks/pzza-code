@@ -10,7 +10,7 @@
  * it by hand; any click or keystroke in the scene ends the loop.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, EyeOff, FileCode, FolderGit2, FolderInput, History, Maximize2, Mic, Square, X } from "lucide-react";
+import { Copy, EyeOff, FileCode, FolderGit2, FolderInput, History, Maximize2, Mic, PictureInPicture2, Square, X } from "lucide-react";
 import { AgentMark, Brand, Term, TileStrip, TopBar, Window } from "../../home/AppUI";
 import { AnsiScreen } from "../../home/ansi";
 import { Shot } from "../../home/Chrome";
@@ -142,6 +142,7 @@ function DictationTile() {
       ),
     },
     { id: "move", group: "session", button: <HeadButton title="Move to workspace"><FolderInput size={13} /></HeadButton> },
+    { id: "detach", group: "session", button: <HeadButton title="Detach into its own window"><PictureInPicture2 size={13} /></HeadButton> },
     { id: "duplicate", group: "session", button: <HeadButton title="Duplicate session"><Copy size={13} /></HeadButton> },
     { id: "fullscreen", group: "view", button: <HeadButton title="Maximize (double-click the header)" label="Maximize"><Maximize2 size={13} /></HeadButton> },
     { id: "hide", group: "view", button: <HeadButton title="Hide (keeps running)"><EyeOff size={13} /></HeadButton> },

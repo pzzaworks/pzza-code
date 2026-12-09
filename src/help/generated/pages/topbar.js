@@ -29,15 +29,7 @@ function _createMdxContent(props) {
         children: "Ports"
       }), ", which lists open ports and the ones you forward, and ", _jsx(_components.strong, {
         children: "Desktop"
-      }), ", which shows a remote Linux desktop. Prefer separate buttons for those? Turn on ", _jsx(_components.strong, {
-        children: "Sync projects"
-      }), ", ", _jsx(_components.strong, {
-        children: "Remote desktop"
-      }), " or ", _jsx(_components.strong, {
-        children: "Port manager"
-      }), " in ", _jsx(_components.strong, {
-        children: "Settings → General → Menu buttons"
-      }), "."]
+      }), ", which shows a remote Linux desktop."]
     }), "\n", _jsxs(_components.p, {
       children: ["The next group keeps you informed: ", _jsx(_components.strong, {
         children: "Agent usage"
@@ -59,7 +51,7 @@ function _createMdxContent(props) {
         children: "Refresh sessions"
       }), " waits there until your terminals have moved to the new version; they also move on their own once nothing runs in them. In a narrow window the tools fold behind a single ", _jsx(_components.strong, {
         children: "Tools"
-      }), " button, and you can hide the ones you never use in ", _jsx(_components.strong, {
+      }), " button, and you can hide any of them but Settings and New session in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"
       }), "."]
     })]

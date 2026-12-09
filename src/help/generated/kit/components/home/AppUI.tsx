@@ -17,6 +17,8 @@ import {
   History,
   Maximize2,
   Mic,
+  PictureInPicture,
+  PictureInPicture2,
   SquareTerminal,
   X,
   type LucideIcon,
@@ -153,6 +155,42 @@ export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="kbd">{children}</kbd>;
 }
 
+/**
+ * The app's Segmented (src/ui/Segmented.tsx): a few options side by side as
+ * a radio group, the chosen one lit. Without `onChange` it is a still picture.
+ */
+export function Segmented<T extends string>({
+  value,
+  options,
+  ariaLabel,
+  size = "md",
+  onChange,
+}: {
+  value: T;
+  options: readonly { value: T; label: string }[];
+  ariaLabel: string;
+  size?: "sm" | "md";
+  onChange?: (value: T) => void;
+}) {
+  return (
+    <div className={`segmented${size === "sm" ? " segmented-sm" : ""}`} role="radiogroup" aria-label={ariaLabel}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={option.value === value}
+          tabIndex={option.value === value ? 0 : -1}
+          className={`segmented-option${option.value === value ? " segmented-on" : ""}`}
+          onClick={onChange ? () => onChange(option.value) : undefined}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /* ----------------------------------------------------------------- tile --- */
 
 /** TileStatus (src/sessionMeta.ts): the header's status dot. */
@@ -201,13 +239,18 @@ function SessionIcon({ agent }: { agent: Agent }) {
 type HeaderGroup = "input" | "git" | "session" | "view" | "close";
 
 interface HeaderButton {
+  /** The header slot (HEADER_ACTIONS id), which names its `tile-action-*` wrapper. */
   id: string;
   group: HeaderGroup;
   icon: LucideIcon;
+  /** Its symbol in TileIconSprite, when the slot holds another button than its own. */
+  symbol?: string;
   title: string;
   label?: string;
   danger?: boolean;
   dialog?: boolean;
+  /** It opens a menu (aria-haspopup="menu"), closed here. */
+  menu?: boolean;
   pressed?: boolean;
 }
 
@@ -215,11 +258,32 @@ interface HeaderButton {
 export const tileIconId = (id: string) => `tile-icon-${id}`;
 
 /**
+ * Reattach to the grid (ReattachMenu in src/tileWindow/TileWindowApp.tsx): a
+ * detached session window puts it in the detach slot.
+ */
+const REATTACH: HeaderButton = {
+  id: "detach",
+  group: "session",
+  icon: PictureInPicture,
+  symbol: "reattach",
+  title: "Reattach to the grid",
+  menu: true,
+};
+
+/**
  * A terminal tile's header buttons in the app's order and groups (HEADER_ACTIONS
  * and Canvas's sessionParts in src/grid/Canvas.tsx), for a session whose folder
- * is known, with no checkpoints saved yet, not maximized.
+ * is known, with no checkpoints saved yet, not maximized. In a detached
+ * session window (`detached`, Canvas's windowTile) Reattach takes the detach
+ * slot and the window has no maximize or hide.
  */
-export function headerButtons(codeOpen: boolean): HeaderButton[] {
+export function headerButtons(codeOpen: boolean, detached = false): HeaderButton[] {
+  const buttons = gridHeaderButtons(codeOpen);
+  if (!detached) return buttons;
+  return buttons.flatMap((button) => (button.id === "detach" ? [REATTACH] : button.group === "view" ? [] : [button]));
+}
+
+function gridHeaderButtons(codeOpen: boolean): HeaderButton[] {
   const code = codeOpen ? "Back to terminal" : "Code editor";
   return [
     { id: "mic", group: "input", icon: Mic, title: "Start dictation" },
@@ -234,6 +298,7 @@ export function headerButtons(codeOpen: boolean): HeaderButton[] {
     },
     { id: "checkpoints", group: "git", icon: History, title: "Checkpoints\nNone in this folder yet. Click to save one", label: "Checkpoints", dialog: true },
     { id: "move", group: "session", icon: FolderInput, title: "Move to workspace" },
+    { id: "detach", group: "session", icon: PictureInPicture2, title: "Detach into its own window" },
     { id: "duplicate", group: "session", icon: Copy, title: "Duplicate session" },
     { id: "fullscreen", group: "view", icon: Maximize2, title: "Maximize (double-click the header)", label: "Maximize" },
     { id: "hide", group: "view", icon: EyeOff, title: "Hide (keeps running)" },
@@ -246,7 +311,9 @@ export function headerButtons(codeOpen: boolean): HeaderButton[] {
  * icon, title, ⌘n badge, device pill and the button groups. The mic shows only
  * with dictation set up (it is off by default), like the app, which still keeps
  * its empty slot. `pz-head` and `pz-tile-btn` carry no style; BroadcastScene
- * finds the header and its buttons by them.
+ * finds the header and its buttons by them. A `detached` header is a detached
+ * session window's title bar: its free space is marked as the window's drag
+ * region, as the app marks it, and it has the window's buttons.
  */
 export function TileHead({
   title,
@@ -256,6 +323,7 @@ export function TileHead({
   device,
   codeOpen = false,
   dictation = false,
+  detached = false,
   headTitle,
 }: {
   title: string;
@@ -266,12 +334,15 @@ export function TileHead({
   codeOpen?: boolean;
   /** Dictation is set up, so the header shows its mic button. */
   dictation?: boolean;
+  /** The tile fills a detached session window (src/tileWindow). */
+  detached?: boolean;
   /** A tooltip for the header itself. */
   headTitle?: string;
 }) {
-  const buttons = headerButtons(codeOpen);
+  const buttons = headerButtons(codeOpen, detached);
+  const drag = detached ? { "data-tile-window-drag": true } : {};
   return (
-    <div className="tile-head pz-head" title={headTitle}>
+    <div className="tile-head pz-head" title={headTitle} {...drag}>
       <span className={`stat stat-${stat}`} title={stat} />
       <span className="tile-icon">
         <SessionIcon agent={agent} />
@@ -285,10 +356,10 @@ export function TileHead({
         </kbd>
       ) : null}
       <Device device={device} />
-      <div className="tile-head-spacer" />
+      <div className="tile-head-spacer" {...drag} />
       <div className="tile-actions">
         {buttons.map((button, index) => {
-          const { id, group, title: tip, label, danger, dialog, pressed } = button;
+          const { id, group, symbol, title: tip, label, danger, dialog, menu, pressed } = button;
           const size = id === "close" ? 14 : 13;
           // A divider goes before the first button of every group but the first.
           const groupStart = index > 0 && buttons[index - 1].group !== group;
@@ -300,11 +371,12 @@ export function TileHead({
                   className={`tile-btn pz-tile-btn${danger ? " tile-btn-danger" : ""}${pressed ? " tile-btn-on" : ""}`}
                   title={tip}
                   aria-label={label ?? tip}
-                  aria-haspopup={dialog ? "dialog" : undefined}
+                  aria-haspopup={dialog ? "dialog" : menu ? "menu" : undefined}
+                  aria-expanded={menu ? false : undefined}
                   aria-pressed={id === "fullscreen" ? false : undefined}
                 >
                   <svg width={size} height={size} aria-hidden="true">
-                    <use href={`#${tileIconId(id)}`} />
+                    <use href={`#${tileIconId(symbol ?? id)}`} />
                   </svg>
                 </button>
               )}
@@ -353,6 +425,7 @@ export function Tile({
   selected,
   codeOpen,
   dictation,
+  detached,
   headTitle,
   bodyClass = "",
   style,
@@ -372,6 +445,8 @@ export function Tile({
   selected?: boolean;
   codeOpen?: boolean;
   dictation?: boolean;
+  /** The tile fills a detached session window (see TileHead). */
+  detached?: boolean;
   headTitle?: string;
   /** The app's tile-body modifier, e.g. tile-body-code-side-by-side while the editor is open. */
   bodyClass?: string;
@@ -385,7 +460,7 @@ export function Tile({
   const classes = ["tile", isActive ? "tile-active" : "", isInactive ? "tile-inactive" : "", selected ? "tile-selected" : "", className];
   return (
     <div className={classes.filter(Boolean).join(" ")} style={style}>
-      <TileHead title={title} agent={agent} stat={stat} kbd={kbd} device={device} codeOpen={codeOpen} dictation={dictation} headTitle={headTitle} />
+      <TileHead title={title} agent={agent} stat={stat} kbd={kbd} device={device} codeOpen={codeOpen} dictation={dictation} detached={detached} headTitle={headTitle} />
       <div className={`tile-body ${bodyClass}`.trim()}>{children}</div>
       {footer ?? (strip ? <TileStrip s={strip} /> : null)}
     </div>

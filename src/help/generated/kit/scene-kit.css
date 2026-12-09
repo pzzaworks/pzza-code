@@ -97,6 +97,11 @@
 .h-visual .pz {
   overflow: visible;
 }
+.h-ascii {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 
 /* What the dropdown scenes' feature loops (Panels.tsx, NewSessionPanel.tsx,
    BroadcastScene.tsx; see components/home/playback.ts) show beyond the app's

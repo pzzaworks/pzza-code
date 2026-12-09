@@ -15,15 +15,19 @@ import "./kit/viewport.css";
 
 /** The agents' marks the scenes point at: the docs layout renders it once per page (app/docs/layout.tsx). */
 export { AgentMarkSprite } from "./kit/components/home/AppUI";
+/** The tile headers' icons the scenes point at, rendered once per page the same way. */
+export { TileIconSprite } from "./kit/components/home/TileIconSprite";
 
 function NewSessionShot() {
   return <DropdownShot open="new" backdrop="agents" />;
 }
 function PortsShot() {
-  return <DropdownShot open="ports" backdrop="devices" />;
+  // The Port manager is the Devices menu's Ports view.
+  return <DropdownShot open="devices" devicesView="ports" backdrop="devices" />;
 }
-function RemoteShot() {
-  return <DropdownShot open="remote" backdrop="devices" />;
+function DevicesHubShot() {
+  // The Devices menu on its device cards, the hub's way in.
+  return <DropdownShot open="devices" devicesView="devices" backdrop="devices" />;
 }
 
 /** The docs pages' product scenes, by the tag their MDX uses (as in DocsMdx.tsx). */
@@ -39,7 +43,7 @@ export const DOCS_SCENES: Record<string, ComponentType> = {
   NotificationsDemo: scene(NotificationsShot),
   UsageDemo: scene(UsageShot),
   PortsDemo: scene(PortsShot),
-  RdpDemo: scene(RemoteShot),
+  DevicesHubDemo: scene(DevicesHubShot),
   ...settingsScenes,
   ...workspaceScenes,
   ...gitScenes,

@@ -63,14 +63,14 @@ export function Shot({
 
 /* Dropdown panels anchor like the app's Dropdown (src/ui/Dropdown.tsx): a
    start-aligned panel (Tasks, Notifications, New session) is pushed back
-   inside the window 12px from its edge; the end-aligned Port manager lines up
+   inside the window 12px from its edge; the end-aligned Devices menu lines up
    with its button's right edge. Measured from the window's right edge in the
    top bar (ToolsBar in Interactive.tsx): 8px bar padding, the 30px + square with a 4px margin,
    Settings, a divider (1px with 5px margins), Usage and Notifications, a
-   divider, then Ports; 28px buttons with 3px gaps. */
+   divider, then Devices; 28px buttons with 3px gaps. */
 export const PANEL = {
   edge: 12,
-  ports: 166,
+  devices: 166,
   /** .menu sits 34px below its 28px button, which is 7px down the 42px bar. */
   top: 41,
   /** The + square is 30px tall, so it starts at 6px. */

@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -24,7 +25,10 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["To move a tile, drag its header. A copy follows the pointer, the grid shows where the tile will land, and ", _jsx(Kbd, {
         children: "Esc"
-      }), " cancels. Drop it on a workspace tab to move it there once you confirm."]
+      }), " cancels. Drop it on a workspace tab to move it there once you confirm, or past the window's edge to open the session in a ", _jsx(_components.a, {
+        href: "/docs/detach",
+        children: "window of its own"
+      }), "."]
     }), "\n", _jsxs(_components.p, {
       children: ["To resize, drag a tile's right edge, bottom edge or corner. An outline shows the exact size it will get, in half steps (like 1.5 × 1), and the tile ends there when you let go, so terminals reflow only once. Double-click an edge or the corner to go back to the automatic size. From the keyboard, ", _jsx(Kbd, {
         children: "⌃⌥"

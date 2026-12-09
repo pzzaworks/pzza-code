@@ -4,7 +4,8 @@
  * the app's SettingsHub and SettingsMenu (src/panels/SettingsHub.tsx,
  * SettingsMenu.tsx: AppearanceSection, with ThemeSelect from ThemeSettings.tsx
  * and the Slider from src/ui/Slider.tsx) in the default state: the PzzaCode
- * theme, spacing at its default 10px and semi-transparent mode on.
+ * theme, the animated background off, spacing at its default 10px and
+ * semi-transparent mode on.
  */
 import type { CSSProperties, ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
@@ -87,6 +88,9 @@ function AppearancePage() {
         </Row>
         <Row label="Grayscale mode" hint="Neutral gray interface; status and terminal colors stay">
           <Switch on={false} label="Grayscale mode" />
+        </Row>
+        <Row label="Animated background" hint="Keeps the animated background behind your sessions; off, it shows only in an empty workspace">
+          <Switch on={false} label="Animated background" />
         </Row>
         <Row label="Spacing" hint="Room around and between tiles; 0 joins them edge to edge. The mark is the default.">
           {/* SPACING_RANGE in src/state/store.ts: 0 to 24px, default 10px. */}

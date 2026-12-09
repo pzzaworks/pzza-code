@@ -16,8 +16,10 @@
  *   dropped. Images and CSS the scenes import are copied as they are.
  * - CSS: the scene kit rules of components/home/home.css (the window frame,
  *   the terminal screen, wrappers, the tooltip host and the media overrides,
- *   not the page layout) and components/home/scene-loops.css in
- *   kit/scene-kit.css. The web's app.css is not copied: inside the app the
+ *   not the page layout), the ASCII field's canvas rule (.h-ascii) of
+ *   app/globals.css that the scene backdrops draw on, and
+ *   components/home/scene-loops.css in kit/scene-kit.css. The web's app.css
+ *   is not copied: inside the app the
  *   app's own stylesheet styles the scenes, with the user's theme.
  *   kit/viewport.css restates the app's viewport-unit rules inside scenes
  *   against the scene window's --pz-vh / --pz-vw, as the web's app.css does.
@@ -261,7 +263,12 @@ const appPackages = new Set(Object.keys({ ...appPackage.dependencies, ...appPack
 const kitPath = (file) => join(kitOut, relative(web, file));
 const NEXT_IMAGE_SHIM = join(kitOut, "next-image.tsx");
 const copied = new Set();
-const queue = [...new Set([...entryImports.values()].map((item) => item.file))];
+// The docs layout's tile icon sprite is not a scene, but the scenes point at it.
+const tileIconSpriteFile = join(web, "components/home/TileIconSprite.tsx");
+// The ASCII field is copied whatever the scenes import: the app's own
+// surfaces (src/ui/AsciiBackdrop.tsx) draw it too.
+const asciiFieldFile = join(web, "components/home/AsciiField.tsx");
+const queue = [...new Set([...[...entryImports.values()].map((item) => item.file), tileIconSpriteFile, asciiFieldFile])];
 let shimNeeded = false;
 
 function bareAllowed(specifier) {
@@ -371,6 +378,8 @@ import "./kit/viewport.css";
 
 /** The agents' marks the scenes point at: the docs layout renders it once per page (app/docs/layout.tsx). */
 export { AgentMarkSprite } from "${kitImport(join(web, "components/home/AppUI.tsx"))}";
+/** The tile headers' icons the scenes point at, rendered once per page the same way. */
+export { TileIconSprite } from "${kitImport(tileIconSpriteFile)}";
 
 ${keptLocalShots.join("\n")}
 
@@ -382,10 +391,10 @@ ${spreads.map((registry) => `  ...${registry},`).join("\n")}
 `);
 
 // What the docs layout mounts around every page: Help renders the mark
-// sprite itself, and the app's own Tooltip stands in for SceneTooltip.
+// sprites itself, and the app's own Tooltip stands in for SceneTooltip.
 const docsLayout = read(join(web, "app/docs/layout.tsx"));
 for (const [, name] of docsLayout.matchAll(/<(\w+) \/>/g)) {
-  if (!["AgentMarkSprite", "SceneTooltip"].includes(name)) warnings.push(`app/docs/layout.tsx renders <${name} />, which Help does not`);
+  if (!["AgentMarkSprite", "TileIconSprite", "SceneTooltip"].includes(name)) warnings.push(`app/docs/layout.tsx renders <${name} />, which Help does not`);
 }
 if (!docsLayout.includes("<AgentMarkSprite />")) warnings.push("app/docs/layout.tsx no longer renders <AgentMarkSprite />; check whether Help still needs it");
 
@@ -416,6 +425,15 @@ function keepRules(container, into) {
   });
 }
 keepRules(home, kit);
+// The scene backdrops are live ASCII fields (components/home/AsciiField.tsx),
+// whose canvas is sized by a site-wide rule in globals.css, not home.css.
+const globalsFile = join(web, "app/globals.css");
+const asciiRules = [];
+postcss.parse(read(globalsFile)).walkRules((rule) => {
+  if (rule.selectors.every((selector) => /^\.h-ascii(?![\w-])/.test(selector.trim()))) asciiRules.push(rule.clone());
+});
+if (!asciiRules.length) throw new Error(`${webPath(globalsFile)} no longer styles .h-ascii; Help's scene backdrops need its canvas rule`);
+kit.append(...asciiRules);
 kit.walkAtRules(/keyframes$/, (rule) => {
   if (!keyframesUsed.has(rule.params)) rule.remove();
 });
