@@ -136,7 +136,7 @@ export function contrastRatio(foreground: string, background: string): number {
 
 // Text on an accent fill: white when it reads, else the darkest of the
 // theme's own background and black.
-function onAccent(accent: string, background: string): string {
+export function onAccent(accent: string, background: string): string {
   if (contrastRatio("#ffffff", accent) >= 4.5) return "#ffffff";
   return contrastRatio(background, accent) >= 4.5 ? background : "#000000";
 }
@@ -158,12 +158,13 @@ export const PZZACODE_LIGHT_CHROME: ChromePalette = {
   selectedText: "#0550ae",
   selectedEdge: "#3a87dd",
   track: "#bfc8d2",
-  focusRing: "#0969da",
+  focusRing: "#006bd4",
   inactiveOverlay: "rgb(31 35 40 / 0%)",
   focusOverlay: "rgb(89 99 110 / 20%)",
   text: "#1f2328",
   muted: "#545e69",
-  accent: "#0969da",
+  // The brand blue (#3b9eff) darkened to 4.7:1 on bg, with white text above 5:1.
+  accent: "#006bd4",
   accentText: "#ffffff",
   success: "#1a6334",
   warning: "#785000",
