@@ -53,6 +53,9 @@ export interface ChromePalette {
   muted: string;
   accent: string;
   accentText: string;
+  // Low-alpha tints of the accent (tinted rows, banners, halos). Matches the
+  // accent except where the accent was moved and its old tints are kept.
+  accentTint: string;
   success: string;
   warning: string;
   danger: string;
@@ -166,6 +169,8 @@ export const PZZACODE_LIGHT_CHROME: ChromePalette = {
   // The brand blue (#3b9eff) darkened to 4.7:1 on bg, with white text above 5:1.
   accent: "#006bd4",
   accentText: "#ffffff",
+  // Tints keep the previous accent, so tinted surfaces look as they did.
+  accentTint: "#0969da",
   success: "#1a6334",
   warning: "#785000",
   danger: "#b4232d",
@@ -202,6 +207,7 @@ export function deriveChrome(t: TerminalPalette, appearance: ThemeAppearance): C
       muted: mix(fg, bg, 0.3),
       accent: tint,
       accentText: onAccent(tint, bg),
+      accentTint: tint,
       success: t.green,
       warning: t.yellow,
       danger: t.red,
@@ -233,6 +239,7 @@ export function deriveChrome(t: TerminalPalette, appearance: ThemeAppearance): C
     muted: mix(fg, bg, 0.27),
     accent: "#5f636c",
     accentText: "#ffffff",
+    accentTint: "#5f636c",
     success: t.green,
     warning: t.yellow,
     danger: t.red,
@@ -254,6 +261,7 @@ export function highContrastChrome(t: TerminalPalette, hue: string): ChromePalet
     muted: mix(fg, bg, 0.14),
     accent: hue,
     accentText: onAccent(hue, bg),
+    accentTint: hue,
   };
 }
 
@@ -300,6 +308,7 @@ export function chromeToCssVars(c: ChromePalette): Record<string, string> {
     "--muted": c.muted,
     "--accent": c.accent,
     "--accent-text": c.accentText,
+    "--accent-tint": c.accentTint,
     "--success": c.success,
     "--warning": c.warning,
     "--danger": c.danger,

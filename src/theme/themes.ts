@@ -30,6 +30,7 @@ function own(id: string, name: string, appearance: ThemeAppearance, terminal: Te
 
 // PzzaCode's accent is the brand blue; other dark schemes keep the neutral one.
 // White does not read on it, so its fills take the theme background as text.
+// Its low-alpha tints (accentTint) stay the neutral ones deriveChrome gives.
 const BRAND_BLUE = "#3b9eff";
 const PZZACODE_TERMINAL = terminalOf("#0b0e14", "#bfbdb6",
   ["#11151c", "#ea6c73", "#91b362", "#f9af4f", "#53bdfa", "#fae994", "#90e1c6", "#c7c7c7", "#686868", "#f07178", "#c2d94c", "#ffb454", "#59c2ff", "#ffee99", "#95e6cb", "#ffffff"]);

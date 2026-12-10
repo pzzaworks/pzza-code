@@ -184,7 +184,7 @@
 .help-prose > .help-figure { margin: 4px 0 16px; --muted: var(--help-root-muted); color: var(--text); font-size: var(--fs-md); line-height: normal; }
 .help-figure > .doc-scene { overflow: hidden; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hairline); }
 .help-figure > .doc-scene > .h-visual { border-radius: inherit; }
-.help-tour-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 6px; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.help-tour-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 6px; border: 1px solid var(--hairline); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent-tint) 7%, transparent); }
 .help-tour-banner > svg { flex-shrink: 0; color: var(--text); }
 .help-tour-banner > div { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .help-tour-banner strong { font-size: var(--fs-md); font-weight: 650; }
@@ -237,7 +237,7 @@
 .help-page .doc-list { display: grid; gap: 7px; margin: 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.6; }
 .help-page .doc-term-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Demo pieces: what the app typed for you, find matches, diffs, mini grids, dialogs. */
-.doc-term-typed { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--text); }
+.doc-term-typed { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, var(--accent-tint) 24%, transparent); color: var(--text); }
 .doc-term-match { padding: 0 1px; border-radius: 2px; background: color-mix(in srgb, #a68b2e 45%, transparent); }
 .doc-term-match.is-active { background: color-mix(in srgb, #a68b2e 80%, transparent); }
 .doc-tile-body.doc-find-body { position: relative; padding-top: 46px; }
@@ -264,7 +264,7 @@
 .doc-review { overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--r-sm); pointer-events: none; }
 .settings-hub-content .doc-review .code-diff-ask-btn.btn-sm { min-height: 0; height: 24px; padding: 0 8px; font-size: var(--fs-sm); }
 .doc-review .doc-tile-body { border-top: 1px solid var(--divider); }
-.doc-diff-picked { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.doc-diff-picked { background: color-mix(in srgb, var(--accent-tint) 22%, transparent); }
 .doc-review .code-diff-ask { border-bottom: 0; }
 .doc-review-input { display: inline-flex; align-items: center; overflow: hidden; white-space: nowrap; }
 .doc-hovercard { display: flex; flex-direction: column; gap: 2px; align-self: center; max-width: 100%; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font-size: var(--fs-xs); line-height: 1.5; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14); }
