@@ -8,6 +8,7 @@
 // is why the scripts hold no single quote, no "!" (csh history), no backslash
 // pair (fish) and no newline. Package installs use sudo and ask for the
 // password in the tile; GitHub sign-in uses gh's browser flow.
+import { SSH_TOKEN } from "./shell.js";
 
 const BREW_PATH = `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"`;
 const FAIL = `pz_fail() { echo "$1"; exit 1; }`;
@@ -64,14 +65,64 @@ const DEVICE_SETUPS = {
   ),
 };
 
+const typedSafely = text => !/['!\n]|\\\\/.test(text);
 for (const [id, text] of Object.entries(DEVICE_SETUPS)) {
-  if (/['!\n]|\\\\/.test(text)) throw new Error(`Device setup ${id} cannot be typed safely into every shell.`);
+  if (!typedSafely(text)) throw new Error(`Device setup ${id} cannot be typed safely into every shell.`);
 }
 
 export const DEVICE_SETUP_IDS = Object.freeze(Object.keys(DEVICE_SETUPS));
 
-/** The line typed into a new tile for one setup id; throws for anything else. */
-export function deviceSetupCommand(id) {
+// The agent install on a device being added, when sudo there needs a password.
+// Unlike the setups above it runs on this machine, not on the device: the Add
+// a device dialog has already copied the installer there, but the device may
+// lack tmux and Python, so no tile can open on it yet. An interactive ssh
+// session runs the whole install, so sudo asks for the device password in the
+// tile and the app never sees it; `result` names the run, and the dialog's
+// install stream waits for its outcome (server/lib/install.js). The details
+// come from the dialog, so each is held to a strict shape before it reaches
+// the command line.
+export const AGENT_INSTALL_SETUP = "agent-install";
+const IDENTITY_PATH = /^~?\/[A-Za-z0-9._/+-]{1,1024}$/;
+const RESULT_ID = /^[0-9a-f]{32}$/;
+const validPort = port => Number.isInteger(port) && port >= 1 && port <= 65535;
+
+function agentInstallScript(connection) {
+  const invalid = () => { throw new Error("Invalid device connection for the agent install."); };
+  if (!connection || typeof connection !== "object" || Array.isArray(connection)) invalid();
+  if (Object.keys(connection).some(key => !["target", "port", "identity", "agentPort", "serverHost", "result"].includes(key))) invalid();
+  const { target, port, identity, agentPort = 5190, serverHost, result } = connection;
+  if (typeof target !== "string" || !SSH_TOKEN.test(target)) invalid();
+  if (port !== undefined && !validPort(port)) invalid();
+  if (identity !== undefined && (typeof identity !== "string" || !IDENTITY_PATH.test(identity))) invalid();
+  if (!validPort(agentPort)) invalid();
+  if (serverHost !== undefined && (typeof serverHost !== "string" || !SSH_TOKEN.test(serverHost))) invalid();
+  if (typeof result !== "string" || !RESULT_ID.test(result)) invalid();
+  // `env` sets the variables in any login shell on the device (csh has no VAR=value prefix).
+  const install = `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost ?? ""} PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`;
+  // -t gives sudo a terminal to ask on; strict host keys as in every other ssh call.
+  const ssh = ["ssh", "-t", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+    ...(port ? ["-p", String(port)] : []), ...(identity ? ["-i", identity] : []),
+    "--", target, `"${install}"`].join(" ");
+  return script(
+    FAIL,
+    `echo "Installing the PzzaCode agent on ${target}. Type the device password when sudo asks."`,
+    `${ssh} || pz_fail "The install did not finish. Read the output above; the app shows it failed."`,
+    `echo "The install finished. The app adds ${target} on its own; this terminal can be closed."`,
+  );
+}
+
+/**
+ * The line typed into a new tile for one setup id; throws for anything else.
+ * `connection` ({ target, port?, identity?, agentPort?, serverHost?, result })
+ * belongs to the agent install setup only.
+ */
+export function deviceSetupCommand(id, connection) {
+  if (id === AGENT_INSTALL_SETUP) {
+    const text = agentInstallScript(connection);
+    if (!typedSafely(text)) throw new Error("Invalid device connection for the agent install.");
+    return `sh -c '${text}'`;
+  }
   if (typeof id !== "string" || !Object.hasOwn(DEVICE_SETUPS, id)) throw new Error("Choose a supported device setup.");
+  if (connection !== undefined) throw new Error("This device setup takes no connection.");
   return `sh -c '${DEVICE_SETUPS[id]}'`;
 }

@@ -306,11 +306,37 @@ test("remote stats run as one node -e on the shared SSH connection", { skip: !["
   const stats = createDeviceStats({ probe: (host, probe, options, helpers, settings) => runDeviceProbe(host, probe, options, helpers, { ...settings, exec: fakeSsh("dev@fixture") }) });
   const first = await stats("dev@fixture");
   assert.equal(first.hostname, os.hostname());
-  assert.equal(first.cpu.total, null);
+  // A cold poll measures against its own baseline, so even the first answer is complete.
+  assert.equal(typeof first.cpu.total, "number");
   await new Promise((resolve) => setTimeout(resolve, 150));
   const second = await stats("dev@fixture");
   assert.equal(typeof second.cpu.total, "number");
   assert.ok(second.interval > 0);
+});
+
+test("a cold or stale poll takes a baseline sample first; a warm one reads once", async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const raw = () => ({
+    at: clock, hostname: "h", platform: "linux", uptime: 1,
+    cpu: { model: "m", frequency: null, load: [0, 0, 0], times: [[100 + calls * 5, 200 + calls * 10]] },
+    memory: { total: 10, used: 5, available: 5, swapTotal: 0, swapUsed: 0 },
+    disks: [], network: [], temperatures: [], processCount: 1,
+  });
+  const probe = async () => { calls += 1; clock += 100; return raw(); };
+  const stats = createDeviceStats({ probe, baselineMs: 0 });
+
+  const cold = await stats("h");
+  assert.equal(calls, 2);
+  assert.equal(cold.cpu.total, 50);
+  const warm = await stats("h");
+  assert.equal(calls, 3);
+  assert.equal(typeof warm.cpu.total, "number");
+  // Closed for over a minute: the old sample is too stale to average over.
+  clock += 61_000;
+  const stale = await stats("h");
+  assert.equal(calls, 5);
+  assert.equal(typeof stale.cpu.total, "number");
 });
 
 test("remote transport maps a missing Node.js, a dead connection and a timeout to 503", async () => {

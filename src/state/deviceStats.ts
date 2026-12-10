@@ -31,6 +31,8 @@ interface Feed {
   intervals: Map<symbol, number>;
   cancel: (() => void) | null;
   inFlight: AbortController | null;
+  /** When the newest answer arrived (this machine's clock), 0 before any. */
+  answeredAt: number;
 }
 
 const EMPTY: DeviceStatsFeed = { latest: null, history: [], error: null, loading: true };
@@ -39,7 +41,7 @@ const feeds = new Map<string, Feed>();
 function feedFor(host: string): Feed {
   let feed = feeds.get(host);
   if (!feed) {
-    feed = { state: EMPTY, listeners: new Set(), intervals: new Map(), cancel: null, inFlight: null };
+    feed = { state: EMPTY, listeners: new Set(), intervals: new Map(), cancel: null, inFlight: null, answeredAt: 0 };
     feeds.set(host, feed);
   }
   return feed;
@@ -68,24 +70,48 @@ async function withLocalTemperatures(host: string, sample: DeviceStats): Promise
   }
 }
 
-async function poll(host: string, feed: Feed) {
-  feed.cancel = null;
-  if (!feed.intervals.size) return;
+// One request and its answer. `keep` says whether the answer is still wanted
+// when it fails (an unsubscribed feed's aborted request is not an error).
+async function fetchOnce(host: string, feed: Feed, keep: () => boolean) {
   const controller = new AbortController();
   feed.inFlight = controller;
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const sample = await withLocalTemperatures(host, await fetchDeviceStats(host, controller.signal));
     const history = [...feed.state.history, sample].slice(-STATS_HISTORY);
+    feed.answeredAt = Date.now();
     publish(feed, { latest: sample, history, error: null, loading: false });
   } catch (error) {
-    if (feed.intervals.size) publish(feed, { ...feed.state, error: error instanceof Error ? error.message : String(error), loading: false });
+    if (keep()) publish(feed, { ...feed.state, error: error instanceof Error ? error.message : String(error), loading: false });
   } finally {
     clearTimeout(timeout);
     if (feed.inFlight === controller) feed.inFlight = null;
   }
-  // Waits after each answer rather than on a fixed clock, so a slow device is never asked twice at once.
+  // Waits after each answer rather than on a fixed clock, so a slow device is
+  // never asked twice at once. This also hands a prefetch over to a
+  // subscriber that arrived while it ran.
   if (feed.intervals.size) schedule(host, feed, fastest(feed));
+}
+
+async function poll(host: string, feed: Feed) {
+  feed.cancel = null;
+  if (!feed.intervals.size) return;
+  await fetchOnce(host, feed, () => feed.intervals.size > 0);
+}
+
+/** How old a device's last answer may be before a prefetch asks again. */
+const PREFETCH_FRESH_MS = 10_000;
+
+/**
+ * Fetches one sample ahead of a view that is about to show it (the Devices
+ * menu warms its devices when its button is pointed at or focused), so the
+ * view opens on real figures instead of empty meters. Skipped while the feed
+ * is polling or its last answer is still fresh. `host` is "" for this device.
+ */
+export function prefetchDeviceStats(host: string) {
+  const feed = feedFor(host);
+  if (feed.inFlight || feed.intervals.size || Date.now() - feed.answeredAt < PREFETCH_FRESH_MS) return;
+  void fetchOnce(host, feed, () => true);
 }
 
 function subscribe(host: string, interval: number): () => void {
@@ -93,6 +119,7 @@ function subscribe(host: string, interval: number): () => void {
   const key = Symbol(host);
   const wasIdle = !feed.intervals.size;
   feed.intervals.set(key, interval);
+  // A prefetch still running hands over to the schedule when it answers.
   if (wasIdle && !feed.inFlight) void poll(host, feed);
   return () => {
     feed.intervals.delete(key);

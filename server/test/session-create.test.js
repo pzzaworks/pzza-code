@@ -299,6 +299,78 @@ test("a device setup types only its fixed command into a plain new terminal", as
   assert.ok(typed.includes(shQuote(deviceSetupCommand("github"))));
 });
 
+test("the agent install setup opens only on this device and reaches the new device over an interactive ssh", async () => {
+  const reject = () => { throw new Error("Unexpected process"); };
+  const result = "0123456789abcdef0123456789abcdef";
+  const connection = { target: "dev@devbox", port: 2222, identity: "~/.ssh/devbox_ed25519", agentPort: 5191, serverHost: "source-box", result };
+  const install = (extra) => ({ name: "setup", deviceSetup: "agent-install", deviceSetupConnection: { target: "devbox", result, ...extra } });
+  for (const body of [
+    // It uses this machine's ssh keys, so it never opens on another device.
+    { name: "setup", host: "devbox", deviceSetup: "agent-install", deviceSetupConnection: connection },
+    // A connection belongs to this setup only, and never comes alone.
+    { name: "setup", deviceSetup: "git", deviceSetupConnection: connection },
+    { name: "setup", deviceSetupConnection: connection },
+    { name: "setup", deviceSetup: "agent-install" },
+    install({ target: "-oProxyCommand=sh" }),
+    install({ target: "devbox; rm -rf ~" }),
+    install({ port: 0 }),
+    install({ port: "22" }),
+    install({ identity: "-oProxyCommand=sh" }),
+    install({ identity: "/keys/it's" }),
+    install({ identity: "/keys/a key" }),
+    install({ agentPort: 70000 }),
+    install({ serverHost: "" }),
+    install({ serverHost: "box;id" }),
+    // The run's id is what the dialog's install waits for: exactly 32 hex characters.
+    install({ result: undefined }),
+    install({ result: "ABCDEF" }),
+    install({ result: `${result}"` }),
+    install({ user: "root" }),
+  ]) await assert.rejects(createDeviceSession(body, reject), { status: 400 });
+
+  const line = deviceSetupCommand("agent-install", connection);
+  assert.match(line, /^sh -c '[^'!\n]+'$/);
+  await exec("sh", ["-n", "-c", line.slice("sh -c '".length, -1)]);
+  assert.ok(line.includes(`ssh -t -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -p 2222 -i ~/.ssh/devbox_ed25519 -- dev@devbox "env PORT=5191 PZZA_SERVER_HOST=source-box PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh"`));
+  const plain = deviceSetupCommand("agent-install", { target: "devbox", result });
+  assert.ok(!plain.includes(" -p ") && plain.includes("env PORT=5190 PZZA_SERVER_HOST= PZZA_INSTALL_RESULT="));
+
+  const calls = [];
+  const run = (command, args, options, callback) => {
+    calls.push({ command, args });
+    if (calls.length === 1) return { stdin: { on() {}, end() { callback(null, JSON.stringify({ ok: true })); } } };
+    callback(null, "");
+    return { stdin: null };
+  };
+  const created = await createDeviceSession({ name: "agent-install", deviceSetup: "agent-install", deviceSetupConnection: connection }, run);
+  assert.deepEqual(created, { ok: true, host: "", name: "agent-install", deviceSetupStarted: true });
+  // A local tile: tmux runs directly and gets the line as one literal argument.
+  assert.equal(calls[1].command, "tmux");
+  assert.deepEqual(calls[1].args.slice(calls[1].args.indexOf("send-keys")), ["send-keys", "-t", "=agent-install:", "-l", line, ";", "send-keys", "-t", "=agent-install:", "Enter"]);
+});
+
+test("the agent install setup runs the device installer through ssh and reports a failed install", async t => {
+  const bin = await fs.mkdtemp(path.join(os.tmpdir(), "pzza-agent-setup-"));
+  t.after(() => fs.rm(bin, { recursive: true, force: true }));
+  const log = path.join(bin, "calls");
+  const fakeSsh = code => fs.writeFile(path.join(bin, "ssh"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${shQuote(log)}\nexit ${code}\n`, { mode: 0o755 });
+  const result = "fedcba9876543210fedcba9876543210";
+  const body = deviceSetupCommand("agent-install", { target: "devbox", result }).slice("sh -c '".length, -1);
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+
+  await fakeSsh(0);
+  const { stdout } = await exec("sh", ["-c", body], { env });
+  assert.match(stdout, /Type the device password when sudo asks/);
+  assert.match(stdout, /The app adds devbox on its own/);
+  assert.deepEqual((await fs.readFile(log, "utf8")).trim().split("\n"), [
+    "-t", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8", "--", "devbox",
+    `env PORT=5190 PZZA_SERVER_HOST= PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`,
+  ]);
+
+  await fakeSsh(1);
+  await assert.rejects(exec("sh", ["-c", body], { env }), error => /install did not finish/.test(error.stdout));
+});
+
 test("device setup commands are single safe lines that install gh, sign in and connect git", async t => {
   for (const id of DEVICE_SETUP_IDS) {
     const line = deviceSetupCommand(id);

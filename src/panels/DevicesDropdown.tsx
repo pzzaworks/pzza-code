@@ -9,8 +9,8 @@ import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { useStore } from "../state/store";
 import { THIS_MAC, deviceHost, hasRemoteDevice, noticeDeviceFor, type Device } from "../devices";
 import { useDeviceHub, type DeviceHubTab } from "../state/deviceHub";
-import { useDeviceHubPrefs } from "../state/deviceHubPrefs";
-import { useDeviceStats } from "../state/deviceStats";
+import { liveStatsAllowed, useDeviceHubPrefs } from "../state/deviceHubPrefs";
+import { prefetchDeviceStats, useDeviceStats } from "../state/deviceStats";
 import type { DeviceDisk, DeviceStats } from "../deviceHubTypes";
 import { registerAppControlMenu } from "../appControlRuntime";
 import { Segmented } from "../ui/Segmented";
@@ -60,11 +60,16 @@ export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings,
   useEffect(() => registerAppControlMenu("port_forwarding", (value) => { if (value) setView("ports"); changeOpen(value); }), [changeOpen]);
   useEffect(() => registerAppControlMenu("remote_desktop", (value) => { if (value) setView("devices"); changeOpen(value); }), [changeOpen]);
 
+  // The cards' meters open on real figures: their devices are fetched once at
+  // start and again whenever the button is approached (skipped while fresh).
+  const deviceCount = useStore((state) => state.activeDevices.length);
+  useEffect(() => { warmDeviceMeters(); }, [deviceCount]);
+
   const forwardedLabel = forwarded ? `${forwarded} forwarded port${forwarded === 1 ? "" : "s"}` : null;
   const label = [syncing ? "Sync in progress" : null, forwardedLabel].filter(Boolean).join(", ");
   return <div className="toolbar-action-status">
     <Dropdown icon={HardDrive} title="Devices" controlId="devices" tourId="devices" width={380} align="end" panelClassName="devices-menu-panel"
-      loading={rdpBusy || (view === "ports" && portsLoading)} controlledOpen={open} onOpenChange={changeOpen}
+      loading={rdpBusy || (view === "ports" && portsLoading)} controlledOpen={open} onOpenChange={changeOpen} onWarm={warmDeviceMeters}
       badgeLabel={label ? `Devices: ${label}` : undefined}>
       {(close, isOpen) => {
         const leave = () => { close(); onLeave(); };
@@ -82,6 +87,15 @@ export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings,
     </Dropdown>
     {syncing ? <span className="toolbar-sync-indicator" role="status" aria-label="Sync in progress" /> : null}
   </div>;
+}
+
+/** Prefetches the stats of every device whose card shows meters (the gate DeviceCard uses). */
+function warmDeviceMeters() {
+  const prefs = useDeviceHubPrefs.getState();
+  if (!prefs.menuMeters) return;
+  for (const device of useStore.getState().activeDevices) {
+    if (liveStatsAllowed(prefs, device.id)) prefetchDeviceStats(deviceHost(device));
+  }
 }
 
 function DevicesView({ open, hasRemote, syncing, leave, onSync, onOpenSettings, onAddDevice }: {

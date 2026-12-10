@@ -110,7 +110,7 @@ export async function openDeviceAccessSetup(device: { id: string; host: string }
   await enqueueLaunch(async () => {
     await creationIdle();
     const name = uniqueSessionName(notice.setup === "git" ? "git-setup" : "github-setup", takenSessionNames(device.host));
-    return createSessionInApp({ name, deviceId: device.id, deviceSetup: notice.setup });
+    return createSessionInApp({ name, deviceId: device.id, deviceSetup: { id: notice.setup } });
   });
   // Settings steps aside so the user can answer sudo and the browser sign-in there.
   window.dispatchEvent(new Event("pzza-notification-terminal"));

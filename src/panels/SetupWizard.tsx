@@ -1,14 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Loader2, ServerCog } from "lucide-react";
+import { Loader2, ServerCog, SquareTerminal } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { PathField } from "../ui/PathField";
 import { useStore } from "../state/store";
-import { fetchSshHosts, installAgent, type SshHost, type SshHosts } from "../serverApi";
+import { notify } from "../state/notifications";
+import { THIS_MAC, deviceHost } from "../devices";
+import { fetchSshHosts, installAgent, type DeviceSetupConnection, type InstallOpts, type SshHost, type SshHosts } from "../serverApi";
+import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
+
+// The line server/lib/install.js writes when sudo on the device needs a
+// password: the install continues in a terminal, as the run it names, and the
+// stream waits for it and ends as any install does.
+const NEEDS_TERMINAL = /^==> NEEDS TERMINAL ([0-9a-f]{32})\b/m;
+const SUCCEEDED = /DONE - agent installed/;
 
 // Add a device: takes the SSH details of another machine the user can already
 // reach, and installs the agent on it over that connection - the user handles
-// SSH access, we only take the connection info and drive the install. Setting
-// up this machine is part of the onboarding tour.
+// SSH access, we only take the connection info and drive the install. One
+// click does it all: missing tools are installed too, and when that needs the
+// device's sudo password, a terminal on this machine opens on its own for
+// sudo to ask in. Once the install is done the device is added. Setting up
+// this machine is part of the onboarding tour.
 export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
   const addDevice = useStore((s) => s.addDevice);
 
@@ -46,33 +58,36 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [log]);
 
-  const runInstall = async () => {
-    if (!target.trim() || installing) return;
-    setInstalling(true);
-    setDone(false);
-    setLog("");
+  // Opens a terminal tile on this machine that runs the install on the device
+  // over an interactive ssh, then steps aside so the user can type the sudo
+  // password there. The install stream keeps waiting for that run's result.
+  const [opening, setOpening] = useState(false);
+  const [terminalError, setTerminalError] = useState("");
+  const [terminalRun, setTerminalRun] = useState<DeviceSetupConnection | null>(null);
+  const openInstallTerminal = async (connection: DeviceSetupConnection) => {
+    setOpening(true);
+    setTerminalError("");
     try {
-      await installAgent(
-        {
-          target: target.trim(),
-          port: port ? Number(port) : undefined,
-          identity: identity.trim() || undefined,
-          serverHost: role === "client" ? serverHost.trim() : undefined,
-        },
-        (text) => setLog((prev) => prev + text),
-      );
+      await enqueueLaunch(async () => {
+        await creationIdle();
+        const name = uniqueSessionName("agent-install", takenSessionNames(""));
+        return createSessionInApp({ name, deviceId: THIS_MAC.id, deviceSetup: { id: "agent-install", connection } });
+      });
+      onClose();
+      window.dispatchEvent(new Event("pzza-notification-terminal"));
     } catch (e) {
-      setLog((prev) => prev + `\n[failed] ${e instanceof Error ? e.message : String(e)}\n`);
+      setTerminalError(e instanceof Error ? e.message : String(e));
     } finally {
-      setInstalling(false);
-      setDone(true);
+      setOpening(false);
     }
   };
 
-  const succeeded = done && /DONE - agent installed/.test(log);
-
-  const saveDevice = () => {
-    addDevice(name.trim() || target.trim(), target.trim());
+  // The install is done: the device is added (once, even when its host is
+  // listed already) and the dialog is ready for the next one.
+  const finishDevice = (label: string, host: string) => {
+    const known = useStore.getState().devices.some((device) => device.host === host || deviceHost(device) === host);
+    if (!known) addDevice(label, host);
+    notify({ category: "app", event: "setup-installed", title: "Device added", body: `${label} is ready. Its sessions and ports show up in the app.` });
     setName("");
     setTarget("");
     setPort("");
@@ -80,14 +95,67 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
     setServerHost("");
     setLog("");
     setDone(false);
+    setTerminalRun(null);
     onClose();
   };
+
+  const runInstall = async () => {
+    if (!target.trim() || installing) return;
+    const sshPort = port.trim() ? Number(port.trim()) : undefined;
+    if (sshPort !== undefined && (!Number.isInteger(sshPort) || sshPort < 1 || sshPort > 65535)) {
+      setDone(true);
+      setLog("[failed] The port must be a number from 1 to 65535.\n");
+      return;
+    }
+    // This run's details, fixed now: the form may change while it runs.
+    const request: InstallOpts = {
+      target: target.trim(),
+      port: sshPort,
+      identity: identity.trim() || undefined,
+      serverHost: role === "client" && serverHost.trim() ? serverHost.trim() : undefined,
+    };
+    const label = name.trim() || request.target;
+    setInstalling(true);
+    setDone(false);
+    setTerminalRun(null);
+    setTerminalError("");
+    setLog("");
+    let text = "";
+    let handedOff = false;
+    try {
+      await installAgent(request, (chunk) => {
+        text += chunk;
+        setLog(text);
+        // Sudo needs a password: the terminal opens on its own, once.
+        const needed = handedOff ? null : NEEDS_TERMINAL.exec(text);
+        if (!needed) return;
+        handedOff = true;
+        const connection: DeviceSetupConnection = { ...request, result: needed[1] };
+        setTerminalRun(connection);
+        void openInstallTerminal(connection);
+      });
+    } catch (e) {
+      text += `\n[failed] ${e instanceof Error ? e.message : String(e)}\n`;
+      setLog(text);
+    }
+    setInstalling(false);
+    setDone(true);
+    if (SUCCEEDED.test(text)) {
+      finishDevice(label, request.target);
+    } else if (handedOff) {
+      // The dialog stepped aside for the terminal; say so where the user is.
+      notify({ category: "app", event: "setup-failed", title: "Device not added", body: `The install on ${label} did not finish. Open Add a device to see why.` });
+    }
+  };
+
+  const waitingForTerminal = installing && terminalRun !== null;
 
   return (
     <Modal open={open} onClose={onClose} title="Add a device" icon={ServerCog} size="md">
       <p className="sw-lead">
-        Enter the SSH details of a machine you can already reach - the agent installs itself
-        there over that connection. You set up SSH; we just use it.
+        Enter the SSH details of a Linux or macOS machine you can already reach. PzzaCode installs
+        its agent and everything the agent needs there, then adds the device. If the machine asks
+        for its password, a terminal opens for you to type it.
       </p>
 
       {ssh && ssh.hosts.length > 0 ? (
@@ -174,22 +242,30 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
         </pre>
       ) : null}
 
+      {waitingForTerminal ? (
+        <p className="sw-lead">
+          The device needs its password to install. Type it in the terminal that opened; the device
+          is added here on its own once the install finishes.
+        </p>
+      ) : null}
+      {terminalError ? <p className="sw-lead sw-fail">{terminalError}</p> : null}
+
       <div className="modal-actions">
-        {succeeded ? (
-          <button className="btn btn-accent" onClick={saveDevice}>
-            <Check size={14} />
-            Add to devices
+        {/* Only when the terminal could not open (or was closed): open it again for the same run. */}
+        {waitingForTerminal && terminalError && terminalRun ? (
+          <button className="btn" onClick={() => void openInstallTerminal(terminalRun)} disabled={opening}>
+            {opening ? <Loader2 size={14} className="sw-spin" /> : <SquareTerminal size={14} />}
+            Open the terminal
           </button>
-        ) : (
-          <button
-            className="btn btn-accent"
-            onClick={runInstall}
-            disabled={installing || !target.trim()}
-          >
-            {installing ? <Loader2 size={14} className="sw-spin" /> : <ServerCog size={14} />}
-            {installing ? "Installing..." : "Install agent"}
-          </button>
-        )}
+        ) : null}
+        <button
+          className="btn btn-accent"
+          onClick={runInstall}
+          disabled={installing || !target.trim()}
+        >
+          {installing ? <Loader2 size={14} className="sw-spin" /> : <ServerCog size={14} />}
+          {waitingForTerminal ? "Waiting for the terminal..." : installing ? "Installing..." : done ? "Try again" : "Add device"}
+        </button>
       </div>
     </Modal>
   );

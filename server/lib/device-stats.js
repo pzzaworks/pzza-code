@@ -468,12 +468,15 @@ const MAX_INTERVAL_MS = 60_000;
 
 const percent = (busy, total) => Math.round(Math.min(100, Math.max(0, (busy / total) * 100)) * 10) / 10;
 
+// Whether `previous` can be averaged against `sample`: not stale, the clock
+// did not go back, and the core count is the same.
+const comparable = (sample, previous) => Boolean(previous && sample.at > previous.at
+  && sample.at - previous.at <= MAX_INTERVAL_MS && previous.cpu.times.length === sample.cpu.times.length);
+
 // Turns two normalized samples into DeviceStats. Without a usable previous
-// sample (first poll, stale, clock went back, core count changed) every
-// percentage and rate is null.
+// sample (see comparable) every percentage and rate is null.
 export function computeStats(sample, previous) {
-  const usable = previous && sample.at > previous.at && sample.at - previous.at <= MAX_INTERVAL_MS
-    && previous.cpu.times.length === sample.cpu.times.length;
+  const usable = comparable(sample, previous);
   const interval = usable ? (sample.at - previous.at) / 1000 : null;
   const rate = (now, before) => interval !== null && now !== null && before !== null && before !== undefined && now >= before
     ? Math.round((now - before) / interval) : null;
@@ -512,15 +515,32 @@ export function computeStats(sample, previous) {
   };
 }
 
+// How far apart the two samples of a cold poll are: long enough for the CPU
+// counters to move (/proc/stat counts in 10 ms ticks), short enough to wait on.
+export const BASELINE_MS = 500;
+
 // Stats for one device ("" = this one). Concurrent calls for the same device
-// share one probe; the previous raw sample per device stays in memory.
-export function createDeviceStats({ probe = runDeviceProbe } = {}) {
+// share one probe; the previous raw sample per device stays in memory. With no
+// usable previous sample (the first poll, or the view was closed a while) the
+// poll takes a baseline sample and a second one BASELINE_MS later, so every
+// answer carries CPU, disk and network figures, never empty ones.
+export function createDeviceStats({ probe = runDeviceProbe, baselineMs = BASELINE_MS } = {}) {
   const previous = new Map();
   const pending = new Map();
-  return (host) => sharedRequest(pending, host, async () => {
+  const read = async (host) => {
     const sample = normalizeSample(await probe(host, collectStatsSample, {}, STATS_HELPERS, { timeout: 10_000, maxBuffer: 4 * 1024 * 1024 }));
     if (!sample) throw new DeviceHubError(503, "The device returned invalid stats.");
-    const stats = computeStats(sample, previous.get(host));
+    return sample;
+  };
+  return (host) => sharedRequest(pending, host, async () => {
+    let sample = await read(host);
+    let before = previous.get(host);
+    if (!comparable(sample, before)) {
+      before = sample;
+      await new Promise((resolve) => setTimeout(resolve, baselineMs));
+      sample = await read(host);
+    }
+    const stats = computeStats(sample, before);
     previous.delete(host);
     if (previous.size >= 256) previous.delete(previous.keys().next().value);
     previous.set(host, sample);

@@ -3,9 +3,32 @@
 // push the agent files, then run install.sh on the device. Progress streams
 // back line by line as chunked text.
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { REPO_ROOT } from "./config.js";
 import { SSH_TOKEN, sshBaseArgs } from "./shell.js";
 import { cors } from "./http.js";
+
+// install.sh exits with this when something needs root and sudo needs a
+// password. The dialog then opens a terminal that runs the same install with
+// PZZA_INSTALL_RESULT=<id>, where sudo asks, and this stream waits for that
+// run's result on the device and ends like any other install.
+export const NEEDS_TERMINAL_EXIT = 10;
+/** The line that hands the install to a terminal; the dialog reads the run's id from it. */
+export const needsTerminalLine = (id) => `==> NEEDS TERMINAL ${id} - type the device password in the terminal; this continues on its own.`;
+/** How often, and for how long, the device is asked how the terminal's install went. */
+const RESULT_POLL_MS = 2000;
+const RESULT_WAIT_MS = 30 * 60 * 1000;
+// Read through sh: the device's login shell may be fish or csh.
+const READ_RESULT = `sh -c 'cat "\${XDG_CONFIG_HOME:-\$HOME/.config}/pzzacode/install-result" 2>/dev/null; true'`;
+
+/** The run's outcome from the device's result file: "ok", "failed", or null while it is not this run's yet. */
+export function parseInstallResult(text, id) {
+  const [status, runId] = String(text).trim().split(/\s+/);
+  if (runId !== id) return null;
+  return status === "ok" || status === "failed" ? status : null;
+}
 
 export function installAgent(opts, res) {
   cors(res);
@@ -31,8 +54,35 @@ export function installAgent(opts, res) {
     say("ERROR: invalid devbox host\n");
     return res.end();
   }
-  const agentPort = Number.isInteger(Number(opts.agentPort)) ? Number(opts.agentPort) : 5190;
+  const agentPort = opts.agentPort === undefined ? 5190 : Number(opts.agentPort);
+  if (!Number.isInteger(agentPort) || agentPort < 1 || agentPort > 65535) {
+    say("ERROR: invalid agent port\n");
+    return res.end();
+  }
   const base = sshBaseArgs({ port, identity });
+  let disconnected = false;
+  res.on("close", () => { disconnected = true; });
+
+  // A command whose output is read, not streamed to the dialog.
+  const readSsh = (remoteCmd) =>
+    new Promise((resolve) => {
+      const p = spawn("ssh", [...base, target, remoteCmd]);
+      let out = "";
+      p.stdout.on("data", (d) => { out += d.toString(); });
+      p.on("error", () => resolve(""));
+      p.on("close", () => resolve(out));
+    });
+
+  // Waits for the terminal's install (see NEEDS_TERMINAL_EXIT) to leave its result.
+  const waitForTerminal = async (id) => {
+    const deadline = Date.now() + RESULT_WAIT_MS;
+    while (!disconnected && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, RESULT_POLL_MS));
+      const result = parseInstallResult(await readSsh(READ_RESULT), id);
+      if (result) return result;
+    }
+    return disconnected ? "disconnected" : "timeout";
+  };
 
   const runSsh = (remoteCmd) =>
     new Promise((resolve) => {
@@ -56,16 +106,30 @@ export function installAgent(opts, res) {
 
     // The agent entry, its lib/ modules and package manifest, plus the MCP
     // server and installer. Explicit paths so no node_modules is ever shipped.
+    // The lockfiles pin the versions npm ci installs on the device (and
+    // server/package.json's allowScripts lets npm run node-pty's native build).
     const files = [
       "server/index.js",
       "server/lib",
       "server/package.json",
+      "server/package-lock.json",
       "mcp/server.js",
       "mcp/lib",
       "mcp/package.json",
+      "mcp/package-lock.json",
       "install.sh",
     ];
-    const tar = spawn("tar", ["czf", "-", "-C", REPO_ROOT, ...files]);
+    const missing = files.filter((file) => !existsSync(path.join(REPO_ROOT, file)));
+    if (missing.length) {
+      say(`ERROR: this PzzaCode build is missing agent files: ${missing.join(", ")}\n`);
+      return res.end();
+    }
+    // macOS tar adds Apple metadata (extended attributes, ._ files) that GNU
+    // tar on the device warns about line by line; leave it out.
+    const darwin = process.platform === "darwin";
+    const tar = spawn("tar", [...(darwin ? ["--no-mac-metadata", "--no-xattrs"] : []), "-czf", "-", "-C", REPO_ROOT, ...files], {
+      env: darwin ? { ...process.env, COPYFILE_DISABLE: "1" } : process.env,
+    });
     const ssh = spawn("ssh", [
       ...base,
       target,
@@ -74,22 +138,40 @@ export function installAgent(opts, res) {
     tar.stderr.on("data", (d) => say(d.toString()));
     ssh.stderr.on("data", (d) => say(d.toString()));
     tar.stdout.pipe(ssh.stdin);
+    const packed = new Promise((r) => {
+      tar.on("error", () => r(1));
+      tar.on("close", (c) => r(c ?? 0));
+    });
     const xfer = await new Promise((r) => ssh.on("close", (c) => r(c ?? 0)));
-    if (xfer !== 0) {
+    if (xfer !== 0 || (await packed) !== 0) {
       say("ERROR: file transfer failed.\n");
       return res.end();
     }
     say("Files in ~/pzzacode-agent\n\n==> Running installer on the device (may take a minute) ...\n");
 
-    const envPrefix = `PORT=${agentPort} PZZA_SERVER_HOST='${serverHost}'`;
+    // `env` sets the variables in any login shell (csh has no VAR=value prefix).
     const code = await runSsh(
-      `cd ~/pzzacode-agent && chmod +x install.sh && ${envPrefix} bash install.sh`,
+      `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost} sh ~/pzzacode-agent/install.sh`,
     );
+    if (code === NEEDS_TERMINAL_EXIT) {
+      const id = randomBytes(16).toString("hex");
+      say(`\n${needsTerminalLine(id)}\n`);
+      const result = await waitForTerminal(id);
+      if (result === "disconnected") return res.end();
+      if (result !== "ok") {
+        say(result === "timeout"
+          ? "\nERROR: the install in the terminal did not finish within 30 minutes.\n"
+          : "\nERROR: the install in the terminal failed. Its output is in that terminal.\n");
+        return res.end();
+      }
+      say(`\n==> DONE - agent installed on ${target}.\n`);
+      return res.end();
+    }
     if (code !== 0) {
       say(`\nERROR: installer exited with code ${code}\n`);
       return res.end();
     }
-    say(`\n==> DONE - agent installed and started on ${target}.\n`);
+    say(`\n==> DONE - agent installed on ${target}.\n`);
     res.end();
   })();
 }

@@ -491,11 +491,21 @@ pub fn run_tile_process(args: TileArgs, mut context: tauri::Context<tauri::Wry>,
                 if exit.cleaning.swap(true, Ordering::AcqRel) {
                     return;
                 }
+                // The window goes from the screen now, not after the cleanup:
+                // on a reattach the grid shows the tile at once, and a window
+                // still up for the seconds dictation may take to stop would
+                // show it in both places.
+                for window in app.webview_windows().values() {
+                    let _ = window.hide();
+                }
                 let app = app.clone();
                 std::thread::spawn(move || {
+                    // Terminals first: their tmux client detaches at once, so it
+                    // never holds the session at this window's size while the
+                    // grid tile has already attached to it.
+                    app.state::<crate::pty::PtyState>().shutdown();
                     #[cfg(target_os = "macos")]
                     let _ = app.state::<crate::speech::SpeechState>().shutdown(EXIT_CLEANUP);
-                    app.state::<crate::pty::PtyState>().shutdown();
                     app.state::<TileExit>().cleaned.store(true, Ordering::Release);
                     app.exit(0);
                 });

@@ -87,11 +87,38 @@ struct RemotePorts {
 
 // Separates the `ss` listing from the container port lines in one ssh call.
 const PORTS_SEPARATOR: &str = "--pzza-container-ports--";
+// Marks a listing from `lsof` instead of `ss`: a macOS device has no `ss`.
+const LSOF_MARKER: &str = "--pzza-lsof-ports--";
+// Separates the lsof listing from `ps -axo pid=,comm=` (each pid's program path).
+const PROGRAMS_MARKER: &str = "--pzza-programs--";
+
+// Programs installed with macOS (ControlCenter's AirPlay receiver, rapportd)
+// listen as the user too, but are never worth mirroring. Same rule as the
+// agent's port list (server/lib/ports.js).
+fn os_program(path: &str) -> bool {
+    ["/System/", "/sbin/", "/usr/libexec/", "/usr/sbin/", "/Library/Apple/"]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+}
 
 fn remote_ports(host: &str) -> RemotePorts {
+    // Linux lists with `ss`; macOS with `lsof -F n`, one `n<address>` line per
+    // socket. Without root, lsof on macOS shows only the SSH user's own
+    // processes, the same set `ss -p` names a process for on Linux. A
+    // non-interactive ssh session on macOS lacks Homebrew's PATH, so docker
+    // (Docker Desktop, OrbStack) is looked up there too.
+    // The container listing is best effort: most hosts have only one of docker
+    // and podman (or neither), and the missing one exits 127. Without `|| true`
+    // that becomes the script's exit status, ssh reports failure and the whole
+    // listing is thrown away, so no port is ever forwarded. With it, only a
+    // real ssh failure (exit 255) counts as an unreachable remote.
     let script = format!(
-        "ss -tlnpH 2>/dev/null; echo {PORTS_SEPARATOR}; \
-         {{ docker ps --format '{{{{.Ports}}}}'; podman ps --format '{{{{.Ports}}}}'; }} 2>/dev/null"
+        "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; \
+         if command -v ss >/dev/null 2>&1; then ss -tlnpH 2>/dev/null; \
+         else echo {LSOF_MARKER}; lsof -nP -iTCP -sTCP:LISTEN -F pn 2>/dev/null; \
+         echo {PROGRAMS_MARKER}; ps -axo pid=,comm= 2>/dev/null; fi; \
+         echo {PORTS_SEPARATOR}; \
+         {{ docker ps --format '{{{{.Ports}}}}'; podman ps --format '{{{{.Ports}}}}'; }} 2>/dev/null || true"
     );
     let out = Command::new("ssh")
         .args(sshmux::control_args())
@@ -111,12 +138,38 @@ fn parse_remote_ports(text: &str) -> RemotePorts {
     let (listing, containers) = text.split_once(PORTS_SEPARATOR).unwrap_or((text, ""));
     let mut all = Vec::new();
     let mut eligible = Vec::new();
-    for line in listing.lines() {
-        // State, Recv-Q, Send-Q, local address, peer address, then the process (own processes only).
-        let Some(port) = line.split_whitespace().nth(3).and_then(port_after_colon) else { continue };
-        all.push(port);
-        if line.contains("users:((") {
-            eligible.push(port);
+    if let Some((_, lsof)) = listing.split_once(LSOF_MARKER) {
+        let (sockets, programs) = lsof.split_once(PROGRAMS_MARKER).unwrap_or((lsof, ""));
+        let system_pids: HashSet<&str> = programs
+            .lines()
+            .filter_map(|line| line.trim_start().split_once(' '))
+            .filter(|(_, path)| os_program(path.trim_start()))
+            .map(|(pid, _)| pid)
+            .collect();
+        // `lsof -F pn`: a "p<pid>" line, then one "n<address>" line per socket
+        // of that process. Every one is the user's own; macOS programs are not mirrored.
+        let mut system = false;
+        let mut own = HashSet::new();
+        for line in sockets.lines() {
+            if let Some(pid) = line.strip_prefix('p') {
+                system = system_pids.contains(pid.trim());
+                continue;
+            }
+            let Some(port) = line.strip_prefix('n').and_then(port_after_colon) else { continue };
+            all.push(port);
+            if !system {
+                own.insert(port);
+            }
+        }
+        eligible.extend(own);
+    } else {
+        for line in listing.lines() {
+            // State, Recv-Q, Send-Q, local address, peer address, then the process (own processes only).
+            let Some(port) = line.split_whitespace().nth(3).and_then(port_after_colon) else { continue };
+            all.push(port);
+            if line.contains("users:((") {
+                eligible.push(port);
+            }
         }
     }
     // Lines like "0.0.0.0:5432->5432/tcp, :::5432->5432/tcp": the host side of each mapping.
@@ -355,6 +408,38 @@ LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
         // 9999 is published but nothing listens on it, so it is not mirrored either.
         assert_eq!(ports.eligible, vec![3000, 5432]);
         assert_eq!(wanted_from(&ports, &[22, 5190], 1024), vec![3000, 5432]);
+    }
+
+    #[test]
+    fn a_macos_lsof_listing_is_read_like_own_processes() {
+        let text = "\
+--pzza-lsof-ports--
+p714
+f9
+n*:7000
+p733
+f11
+n*:62674
+p4242
+f21
+n127.0.0.1:5173
+f22
+n[::1]:5173
+p4343
+f9
+n*:8787
+--pzza-programs--
+  714 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter
+  733 /usr/libexec/rapportd
+ 4242 /opt/homebrew/bin/node
+ 4343 /Users/dev/project/target/debug/api server
+--pzza-container-ports--
+";
+        let ports = parse_remote_ports(text);
+        assert_eq!(ports.all, vec![5173, 7000, 8787, 62674]);
+        // ControlCenter (AirPlay) and rapportd are macOS's own: listed, never mirrored.
+        assert_eq!(ports.eligible, vec![5173, 8787]);
+        assert_eq!(wanted_from(&ports, &[22, 5190], 1024), vec![5173, 8787]);
     }
 
     #[test]

@@ -688,12 +688,16 @@ export async function createSession(
   agent?: SessionAgentChoice,
   worktree?: boolean,
   base?: string,
-  deviceSetup?: DeviceSetupId,
+  deviceSetup?: DeviceSetupRequest,
 ): Promise<{ agentStarted?: boolean; cwd?: string; setup?: WorktreeSetupReport; setupStarted?: boolean; deviceSetupStarted?: boolean }> {
   const response = await agentFetch(`${SERVER_HTTP}/create`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, cwd, account, host, agent, worktree: worktree || undefined, base: worktree && base ? base : undefined, deviceSetup }),
+    body: JSON.stringify({
+      name, cwd, account, host, agent, worktree: worktree || undefined, base: worktree && base ? base : undefined,
+      deviceSetup: deviceSetup?.id,
+      deviceSetupConnection: deviceSetup && "connection" in deviceSetup ? deviceSetup.connection : undefined,
+    }),
     // A worktree also copies its setup files before the session starts.
     signal: AbortSignal.timeout(worktree ? 80000 : 20000),
   });
@@ -715,6 +719,20 @@ export async function createSession(
 // A fixed setup command a new terminal runs on a device (server/lib/device-setup.js):
 // install git, or install the GitHub CLI and sign git in through it (https or ssh).
 export type DeviceSetupId = "git" | "github" | "github-ssh";
+/**
+ * How this machine reaches a device being added (the Add a device dialog's SSH
+ * details), the agent's settings there, and `result`: the install run's id
+ * from the dialog's install stream, which waits for that run to finish.
+ */
+export interface DeviceSetupConnection {
+  target: string; port?: number; identity?: string;
+  agentPort?: number; serverHost?: string; result: string;
+}
+// The agent install runs in a terminal on this machine when sudo on the device
+// needs a password: an interactive ssh there, where sudo asks for it.
+export type DeviceSetupRequest =
+  | { id: DeviceSetupId }
+  | { id: "agent-install"; connection: DeviceSetupConnection };
 
 // What a new worktree got from its repository's setup: files copied from the
 // main checkout, files skipped (with why), the commands typed before the

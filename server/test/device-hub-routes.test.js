@@ -50,12 +50,14 @@ async function startAgent(t) {
   return { agent, port, request };
 }
 
-test("stats give real CPU percentages from the second sample on", { skip: !supported, timeout: 30_000 }, async (t) => {
+test("stats give real CPU percentages from the first answer on", { skip: !supported, timeout: 30_000 }, async (t) => {
   const { request } = await startAgent(t);
   const first = await request("/device/stats?host=");
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  assert.equal(first.body.interval, null);
-  assert.equal(first.body.cpu.total, null);
+  // The cold poll measures against its own baseline sample.
+  assert.ok(first.body.interval > 0.2 && first.body.interval < 10);
+  assert.equal(typeof first.body.cpu.total, "number");
+  assert.ok(first.body.cpu.cores.every((core) => typeof core === "number"));
   assert.equal(first.body.hostname, os.hostname());
   assert.equal(first.body.cpu.cores.length, os.cpus().length);
   assert.ok(first.body.memory.total > 0 && first.body.memory.used > 0);

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { isSessionTile, sessionTileById, useStore, type Session } from "./state/store";
 import { deviceForHost, deviceHost } from "./devices";
 import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
-import { SessionRenameRefused, createSession, fetchPreviousNames, locateWindows, renameSession, scanDevice, type DeviceSetupId, type WorktreeSetupReport } from "./serverApi";
+import { SessionRenameRefused, createSession, fetchPreviousNames, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
 import { notify, retargetNotifications } from "./state/notifications";
 import { moveSessionAgents, rememberSessionAgent, useSessionAgents } from "./state/sessionAgents";
 import { moveRecentFiles } from "./code/recentFiles";
@@ -29,7 +29,7 @@ export interface SessionCreationInput {
   // The local branch the new worktree branch starts from (worktree only); the repository's HEAD when absent.
   base?: string;
   // A fixed device setup typed into the new terminal (never with an agent or worktree).
-  deviceSetup?: DeviceSetupId;
+  deviceSetup?: DeviceSetupRequest;
 }
 /** What a created session got: its folder (the new worktree, if any) and what the worktree setup copied. */
 export interface SessionCreated { tileId: string; cwd?: string; setup?: WorktreeSetupReport }
