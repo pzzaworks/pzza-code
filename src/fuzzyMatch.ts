@@ -13,13 +13,20 @@ function wordStart(text: string, index: number): boolean {
   return SEPARATOR.test(before) || (/[a-z0-9]/.test(before) && /[A-Z]/.test(text[index]));
 }
 
+// U+0130 lowercases to two code units (i + combining dot). Replace it
+// first so match indexes still point into the original label, and lowercase
+// the full string to preserve contextual casing and surrogate pairs.
+function lowerForMatch(value: string): string {
+  return value.replace(/İ/g, "i").toLowerCase();
+}
+
 // Subsequence match: every query character must appear in order. The best
 // alignment favors characters at word starts and consecutive runs, so "ns"
 // ranks "New session" above "Notifications".
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  const needle = query.toLowerCase().replace(/\s+/g, "");
+  const needle = lowerForMatch(query).replace(/\s+/g, "");
   if (!needle) return { score: 0, positions: [] };
-  const haystack = text.toLowerCase();
+  const haystack = lowerForMatch(text);
   const n = text.length;
   const m = needle.length;
   if (m > n) return null;
