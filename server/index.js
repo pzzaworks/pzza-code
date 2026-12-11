@@ -57,6 +57,7 @@ import { deviceReconnectRouter } from "./lib/device-remote.js";
 import { deviceOs, doctor, sshHosts } from "./lib/system.js";
 import { mcpConfigs, mcpInstall } from "./lib/mcp.js";
 import { createAppControl, createAppControlRouter } from "./lib/app-control.js";
+import { createRemoteAppControlRouter } from "./lib/app-control-remote.js";
 import { installAgent } from "./lib/install.js";
 import { filesRouter } from "./lib/files.js";
 import { desktopMessage } from "./lib/paths.js";
@@ -84,6 +85,9 @@ let spendReadAt = Date.now();
 const repairMcp = createMcpRepair();
 const appControl = createAppControl();
 const appControlRouter = createAppControlRouter(appControl, json);
+// An app window here registering with another device's agent, so an MCP
+// server on that device can control it (relayed over SSH).
+const remoteAppControlRouter = createRemoteAppControlRouter(undefined, json);
 // A rejected request handler must answer that request, never escape as an
 // unhandled rejection that would end the agent and every attached terminal.
 const server = http.createServer((req, res) => {
@@ -117,6 +121,7 @@ async function handleRequest(req, res) {
   if (url.pathname !== "/health" && !tokenOk(requestToken(req, url))) {
     return json(res, 401, { error: "unauthorized" });
   }
+  if (await remoteAppControlRouter(req, res, url)) return;
   if (await appControlRouter(req, res, url)) return;
   if (await gitProtectorRouter(req, res, url, json)) return;
   if (await gitStatusRouter(req, res, url, json)) return;
@@ -411,13 +416,7 @@ async function handleRequest(req, res) {
     try { return json(res, 200, await repairMcp(body.host || "", body.fresh === true)); }
     catch (error) { return json(res, 503, { error: error.message }); }
   }
-  if (url.pathname === "/mcp/config") {
-    const agentHost = url.searchParams.get("agentHost") || "";
-    const mcpPath = url.searchParams.get("mcpPath") || MCP_PATH;
-    if (mcpPath.length > 4096 || /[\x00-\x1f]/.test(mcpPath)) return json(res, 400, { error: "Invalid MCP path" });
-    try { return json(res, 200, { path: mcpPath, ...mcpConfigs(mcpPath, { agentHost }) }); }
-    catch { return json(res, 400, { error: "Invalid SSH agent host" }); }
-  }
+  if (url.pathname === "/mcp/config") return json(res, 200, { path: MCP_PATH, ...mcpConfigs(MCP_PATH) });
   if (url.pathname === "/mcp/install" && req.method === "POST") {
     const body = await readBody(req);
     if (!isJsonObject(body)) return invalidBody(res);

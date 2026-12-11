@@ -36,7 +36,7 @@ async function harness(t) {
     command: process.execPath,
     args: [fileURLToPath(new URL("../server.js", import.meta.url))],
     cwd: directory,
-    env: { HOME: directory, XDG_CONFIG_HOME: directory, PZZA_SERVER_URL: `http://127.0.0.1:${server.address().port}`, PZZA_AGENT_HOST: "" },
+    env: { HOME: directory, XDG_CONFIG_HOME: directory, PZZA_SERVER_URL: `http://127.0.0.1:${server.address().port}` },
     stderr: "pipe",
   }), { timeout: 5000 });
   return { broker, client, direct };
@@ -105,5 +105,27 @@ test("with several app windows open, kill_session needs the window to ask in", {
   assert.equal(command.action, "terminate_session");
   broker.result("second-window", command.id, { terminated: true, closedTiles: ["api"] });
   assert.ok(!(await pending).isError);
+  assert.deepEqual(direct, []);
+});
+
+test("a window on another device is asked about this device under its own name for it", { timeout: 15000 }, async t => {
+  const { broker, client, direct } = await harness(t);
+  broker.register("remote-window", "Desktop app on another device, over SSH", "dev@devbox");
+  t.after(() => broker.remove("remote-window"));
+  const listed = await client.callTool({ name: "app_list_clients", arguments: {} });
+  assert.deepEqual(JSON.parse(listed.content[0].text), [{ clientId: "remote-window", label: "Desktop app on another device, over SSH", deviceHost: "dev@devbox" }]);
+
+  // "This device" (no host) becomes the app's name for this device.
+  const waiting = broker.poll("remote-window");
+  const pending = client.callTool({ name: "kill_session", arguments: { name: "api", window: 1 } });
+  const { command } = await waiting;
+  assert.deepEqual(command.args, { session: "api", window: 1, host: "dev@devbox" });
+  broker.result("remote-window", command.id, { terminated: true, closedTiles: [] });
+  assert.ok(!(await pending).isError);
+
+  // A host seen from this device means nothing to that window: refused, nothing sent.
+  const refused = await client.callTool({ name: "kill_session", arguments: { name: "api", host: "other" } });
+  assert.equal(refused.isError, true);
+  assert.match(errorOf(refused), /knows this device as dev@devbox/);
   assert.deepEqual(direct, []);
 });

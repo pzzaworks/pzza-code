@@ -86,7 +86,7 @@ test("source MCP advertises all four views and preserves selected-client results
     command: process.execPath,
     args: [fileURLToPath(new URL("../server.js", import.meta.url))],
     cwd: directory,
-    env: { HOME: directory, XDG_CONFIG_HOME: directory, PZZA_SERVER_URL: `http://127.0.0.1:${server.address().port}`, PZZA_AGENT_HOST: "" },
+    env: { HOME: directory, XDG_CONFIG_HOME: directory, PZZA_SERVER_URL: `http://127.0.0.1:${server.address().port}` },
     stderr: "pipe",
   });
   await client.connect(transport, { timeout: 5000 });

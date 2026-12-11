@@ -72,26 +72,34 @@ async function agentFetch(input: string, init?: RequestInit): Promise<Response> 
 export interface AppControlCommand { id: string; action: string; args: Record<string, unknown>; expiresAt: number }
 export interface AppControlOutcome { result?: unknown; error?: string }
 
-async function appControlRequest(path: string, init: RequestInit, signal?: AbortSignal, timeout = 5000): Promise<unknown> {
+// host "" is this device's agent. Another device's agent is reached through
+// this agent's SSH relay (/app/control/remote/*), whose calls may include an
+// SSH sign-in on top of the device agent's own 15 s long-poll.
+async function appControlRequest(host: string, route: string, query: Record<string, string>, init: RequestInit, signal?: AbortSignal, poll = false): Promise<unknown> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) controller.abort();
-  const timer = setTimeout(abort, timeout);
+  const timer = setTimeout(abort, host ? (poll ? 27000 : 17000) : (poll ? 18000 : 5000));
+  const params = new URLSearchParams(host ? { host, ...query } : query).toString();
   try {
-    const response = await agentFetch(`${SERVER_HTTP}/app/control/${path}`, { ...init, signal: controller.signal });
-    if (!response.ok) throw new Error(`App control request failed (${response.status}).`);
+    const response = await agentFetch(`${SERVER_HTTP}/app/control/${host ? "remote/" : ""}${route}${params ? `?${params}` : ""}`, { ...init, signal: controller.signal });
+    if (!response.ok) {
+      const value: unknown = await response.json().catch(() => null);
+      const detail = value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error.slice(0, 300) : "";
+      throw new Error(detail || `App control request failed (${response.status}).`);
+    }
     return response.status === 204 ? null : await response.json();
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
 }
-export const registerAppControl = (clientId: string, label: string, signal: AbortSignal) =>
-  appControlRequest("register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, label }) }, signal);
+export const registerAppControl = (host: string, clientId: string, label: string, signal: AbortSignal) =>
+  appControlRequest(host, "register", {}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, label }) }, signal);
 
-export async function pollAppControl(clientId: string, signal: AbortSignal): Promise<AppControlCommand | null> {
-  const value = await appControlRequest(`poll?clientId=${encodeURIComponent(clientId)}`, {}, signal, 18000);
+export async function pollAppControl(host: string, clientId: string, signal: AbortSignal): Promise<AppControlCommand | null> {
+  const value = await appControlRequest(host, "poll", { clientId }, {}, signal, true);
   if (!value || typeof value !== "object" || !("command" in value)) throw new Error("Invalid app control response.");
   if (value.command === null) return null;
   const command = value.command;
@@ -101,11 +109,11 @@ export async function pollAppControl(clientId: string, signal: AbortSignal): Pro
     !("expiresAt" in command) || typeof command.expiresAt !== "number" || !Number.isFinite(command.expiresAt)) throw new Error("Invalid app control command.");
   return { id: command.id, action: command.action, args: command.args as Record<string, unknown>, expiresAt: command.expiresAt };
 }
-export const reportAppControl = (clientId: string, id: string, outcome: AppControlOutcome, signal: AbortSignal) =>
-  appControlRequest("result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, id, ...outcome }) }, signal);
+export const reportAppControl = (host: string, clientId: string, id: string, outcome: AppControlOutcome, signal: AbortSignal) =>
+  appControlRequest(host, "result", {}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, id, ...outcome }) }, signal);
 
-export const unregisterAppControl = (clientId: string) =>
-  appControlRequest(`client?clientId=${encodeURIComponent(clientId)}`, { method: "DELETE", keepalive: true });
+export const unregisterAppControl = (host: string, clientId: string) =>
+  appControlRequest(host, "client", { clientId }, { method: "DELETE", keepalive: true });
 
 const tokenQ = () => {
   const token = HAS_TAURI ? connection.token() : browserToken();
@@ -375,9 +383,8 @@ export interface McpConfig {
   path: string;
   frameworks: Record<string, McpFramework>;
 }
-export async function fetchMcpConfig(agentHost = "", mcpPath = ""): Promise<McpConfig> {
-  const params = new URLSearchParams({ agentHost, mcpPath });
-  const res = await agentFetch(`${SERVER_HTTP}/mcp/config?${params}`);
+export async function fetchMcpConfig(): Promise<McpConfig> {
+  const res = await agentFetch(`${SERVER_HTTP}/mcp/config`);
   if (!res.ok) throw new Error(`mcp config ${res.status}`);
   const value: unknown = await res.json();
   if (!value || typeof value !== "object" || !("path" in value) || typeof value.path !== "string" ||

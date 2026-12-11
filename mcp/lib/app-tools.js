@@ -5,7 +5,7 @@ const READ_ONLY = new Set(["get_notification_view", "get_sync_view", "terminal_r
 const DESTRUCTIVE = new Set(["terminal_submit", "terminal_key", "terminal_clear", "terminal_input", "terminal_paste", "install_integration", "check_integrations", "close_app", "relaunch_app", "delete_workspace", "remove_device", "close_tile", "terminate_tile", "terminate_session","cancel_dictation", "clear_notifications", "remove_notification", "sync_projects", "configure_forwarding", "configure_updates", "install_update", "editor_save", "editor_discard", "editor_move_file", "editor_delete_file", "send_saved_prompt", "send_failing_checks", "send_review_comments", "merge_worktree", "delete_workspace_snapshot", "delete_saved_prompt", "resume_agent_session", "move_session_to_device"]);
 
 export const APP_TOOLS = [
-  { name: "app_list_clients", description: "List live app windows with app control enabled. Every UI command requires an explicit clientId.",
+  { name: "app_list_clients", description: "List live app windows with app control enabled, including windows on other devices that allow control from this device. Every UI command requires an explicit clientId. A window on another device has deviceHost, its name for this device: app commands use that window's device names.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     inputSchema: { type: "object", properties: {}, additionalProperties: false }, run: () => get("/app/control/clients") },
   ...Object.entries(APP_COMMANDS).map(([action, schema]) => ({

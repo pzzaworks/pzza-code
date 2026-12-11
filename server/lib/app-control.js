@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { validateAppCommand } from "./app-control-schema.js";
+import { SSH_TOKEN } from "./shell.js";
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const identifier = (value) => typeof value === "string" && /^[\w.-]{1,128}$/.test(value);
@@ -30,16 +31,20 @@ export function createAppControl({ pollMs = 15000, commandMs = 20000, staleMs = 
     return client;
   }
   return {
-    register(clientId, label) {
+    // deviceHost is set when the window runs on another device and reaches
+    // this agent over SSH: it is how that app names this device, so a tool
+    // here can translate "this device" into the app's own device names.
+    register(clientId, label, deviceHost) {
       cleanup();
       if (!identifier(clientId) || typeof label !== "string" || !label.trim() || label.length > 160 || /[\x00-\x1f]/.test(label)) throw fail("Invalid app client");
+      if (deviceHost !== undefined && (typeof deviceHost !== "string" || !SSH_TOKEN.test(deviceHost))) throw fail("Invalid app client device");
       const existing = clients.get(clientId);
-      if (existing) { existing.seen = Date.now(); existing.label = label; return { ok: true }; }
+      if (existing) { existing.seen = Date.now(); existing.label = label; existing.deviceHost = deviceHost; return { ok: true }; }
       if (clients.size >= 16) throw fail("Too many app clients", 429);
-      clients.set(clientId, { label, seen: Date.now(), commands: new Map(), poll: null });
+      clients.set(clientId, { label, deviceHost, seen: Date.now(), commands: new Map(), poll: null });
       return { ok: true };
     },
-    list() { cleanup(); return [...clients].map(([clientId, client]) => ({ clientId, label: client.label })); },
+    list() { cleanup(); return [...clients].map(([clientId, client]) => ({ clientId, label: client.label, ...(client.deviceHost ? { deviceHost: client.deviceHost } : {}) })); },
     remove,
     poll(clientId, signal) {
       const client = requireClient(clientId);
@@ -122,7 +127,7 @@ return async function appControlRouter(req, res, url) {
     const route = `${req.method} ${url.pathname}`;
     let result;
     if (route === "GET /app/control/clients") result = broker.list();
-    else if (route === "POST /app/control/register") { const data = await body(req); result = broker.register(data.clientId, data.label); }
+    else if (route === "POST /app/control/register") { const data = await body(req); result = broker.register(data.clientId, data.label, data.deviceHost); }
     else if (route === "GET /app/control/poll") {
       const controller = new AbortController();
       const abort = () => controller.abort();
@@ -138,3 +143,7 @@ return async function appControlRouter(req, res, url) {
   return true;
 };
 }
+
+// Shared with the SSH proxy routes (app-control-remote.js), which accept the
+// same request shapes before relaying them to another device's agent.
+export { body as readControlBody, identifier as validClientId };

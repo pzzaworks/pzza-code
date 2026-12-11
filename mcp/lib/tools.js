@@ -12,19 +12,28 @@ import { SESSION_AGENT_IDS } from "../../server/lib/session-agents.js";
 // tile, it is asked in the app first: the request goes to an app window as
 // terminate_session and fails when the user declines. Without an app window to
 // ask, nothing is killed.
+//
+// `host` here is this device's view (blank = this device). A window on
+// another device names devices its own way: its client carries deviceHost,
+// the name it uses for this device, so "this device" is sent as that.
 export async function killSessionInApp({ name, window, host, clientId }) {
-  let target = clientId;
-  if (!target) {
-    const clients = await get("/app/control/clients");
-    const list = Array.isArray(clients) ? clients : [];
+  const clients = await get("/app/control/clients");
+  const list = Array.isArray(clients) ? clients : [];
+  let client = list.find(item => item?.clientId === clientId);
+  if (!clientId) {
     if (list.length === 0) throw new Error("Ending a session needs the user's confirmation in the PzzaCode app, and no app window has app control on. Ask the user to turn it on in the app, or to end the session there.");
     if (list.length > 1) throw new Error("Several app windows are open. Pass clientId from app_list_clients to choose where the user confirms.");
-    target = list[0].clientId;
+    client = list[0];
+  }
+  let target = host;
+  if (client && typeof client.deviceHost === "string" && client.deviceHost) {
+    if (host) throw new Error(`This app window runs on another device and knows this device as ${client.deviceHost}. Leave host blank to end a session on this device, or use app_terminate_session with the app's own device names.`);
+    target = client.deviceHost;
   }
   return post("/app/control/command", {
-    clientId: target,
+    clientId: client?.clientId ?? clientId,
     action: "terminate_session",
-    args: { session: typeof name === "string" ? name.trim() : name, ...(window !== undefined ? { window } : {}), ...(host ? { host } : {}) },
+    args: { session: typeof name === "string" ? name.trim() : name, ...(window !== undefined ? { window } : {}), ...(target ? { host: target } : {}) },
   });
 }
 
@@ -194,11 +203,8 @@ const TOOLS = [
     name: "mcp_config",
     description: "Show the MCP server path and which agent frameworks it is wired into.",
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    inputSchema: { type: "object", properties: {
-      agentHost: { type: "string", maxLength: 128, pattern: "^(?:[A-Za-z0-9._][A-Za-z0-9._@-]*)?$" },
-      mcpPath: { type: "string", maxLength: 4096, pattern: "^(?:/[^\\u0000-\\u001f\\u007f]*)?$" },
-    }, additionalProperties: false },
-    run: a => get(`/mcp/config${qs({ agentHost: a.agentHost, mcpPath: a.mcpPath })}`),
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: () => get("/mcp/config"),
   },
   {
     name: "repair_integrations",

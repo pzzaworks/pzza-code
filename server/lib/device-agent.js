@@ -31,12 +31,19 @@ async function requestOnDevice() {
   process.stdout.write(text);
 }
 
+// The remote shell command that runs a fixed script under the device's own
+// Node.js, also where a non-login SSH shell has no node on its PATH. Exits
+// 127 when the device has no Node.js at all.
+export function deviceNodeCommand(script) {
+  return `if command -v node >/dev/null 2>&1; then exec node -e ${shQuote(script)}; fi; for runtime in "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do if test -x "$runtime"; then exec "$runtime" -e ${shQuote(script)}; fi; done; exit 127`;
+}
+
 export function deviceAgentRequest(host, endpoint) {
   // Account summaries, and agent session lists in their canonical form only.
   const allowed = /^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || validAgentSessionsEndpoint(endpoint);
   if (!SSH_TOKEN.test(host) || !allowed) return Promise.reject(new Error("Invalid device agent request"));
   const script = `(${requestOnDevice.toString()})().catch(() => { process.exitCode = 1; });`;
-  const command = `if command -v node >/dev/null 2>&1; then exec node -e ${shQuote(script)}; fi; for runtime in "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do if test -x "$runtime"; then exec "$runtime" -e ${shQuote(script)}; fi; done; exit 127`;
+  const command = deviceNodeCommand(script);
   return new Promise((resolve, reject) => {
     const child = execFile("ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--", host, command],
       { timeout: 14000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {

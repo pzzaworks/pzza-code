@@ -1,40 +1,45 @@
 import { useIntegrationHealth } from "../state/integrationHealth";
 import { useStore } from "../state/store";
-import { deviceHost } from "../devices";
+import { deviceHost, THIS_MAC, type Device } from "../devices";
 import { AsyncButton } from "../ui/AsyncButton";
 import { useEffect, useRef, useState } from "react";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { Check, Copy, Download, RefreshCw } from "lucide-react";
 import { useMcpSettings } from "../state/mcpSettings";
+import { deviceControlAllowed, GRANTS_EVENT, readDeviceControlGrants, useAppControlLinks, writeDeviceControlGrants } from "../state/appControlAccess";
 
 const ENABLED_KEY = "pzza.mcp.enabled";
 
-// MCP dropdown: a switch to expose pzzacode-mcp to agents, and per-framework
-// add so Claude / Codex / OpenCode / Cursor / Windsurf / Zed can reach it.
-// Add runs the client's own `mcp add` command where one exists, otherwise it
-// merges the entry into the client's config file (keeping a private backup);
-// Copy is for remote setups where the local machine cannot write the file.
+// MCP dropdown: a switch to expose pzzacode-mcp to agents, per-device
+// switches that let agents on other devices control this window, and
+// per-framework add so Claude / Codex / OpenCode / Cursor / Windsurf / Zed can
+// reach it. Add runs the client's own `mcp add` command where one exists,
+// otherwise it merges the entry into the client's config file (keeping a
+// private backup); Copy is for setups where the app cannot write the file.
 export function McpMenu() {
   const devices = useStore(state => state.activeDevices);
   const health = useIntegrationHealth(state => state.devices);
   const checkAll = useIntegrationHealth(state => state.checkAll);
   const checking = useIntegrationHealth(state => state.batch?.status === "running");
-  const { config: cfg, notes: note, busy, agentHost, mcpPath, error: configError, select, load, install, copy } = useMcpSettings();
+  const links = useAppControlLinks(state => state.links);
+  const { config: cfg, notes: note, busy, error: configError, load, install, copy } = useMcpSettings();
   const readEnabled = () => { try { return localStorage.getItem(ENABLED_KEY) === "1"; } catch { return false; } };
   const [enabled, setEnabled] = useState(readEnabled);
+  const [grants, setGrants] = useState(readDeviceControlGrants);
   const [consentPending, setConsentPending] = useState(false);
   const [consentError, setConsentError] = useState("");
   const consenting = useRef(false);
   useEffect(() => {
-    const refresh = () => setEnabled(readEnabled());
+    const refresh = () => { setEnabled(readEnabled()); setGrants(readDeviceControlGrants()); };
     window.addEventListener("storage", refresh);
     window.addEventListener("pzza:mcp-enabled-changed", refresh);
-    return () => { window.removeEventListener("storage", refresh); window.removeEventListener("pzza:mcp-enabled-changed", refresh); };
+    window.addEventListener(GRANTS_EVENT, refresh);
+    return () => { window.removeEventListener("storage", refresh); window.removeEventListener("pzza:mcp-enabled-changed", refresh); window.removeEventListener(GRANTS_EVENT, refresh); };
   }, []);
   useEffect(() => {
     const timer = setTimeout(() => { void load().catch(() => {}); }, 200);
     return () => clearTimeout(timer);
-  }, [agentHost, mcpPath, load]);
+  }, [load]);
 
   const toggle = async () => {
     if (consenting.current) return;
@@ -50,6 +55,37 @@ export function McpMenu() {
     } catch { setConsentError("Could not save app window control preferences. Access was not changed."); }
     finally { consenting.current = false; setConsentPending(false); }
   };
+
+  // Lets the tools of one other device control this window, through that
+  // device's own agent. Asked like the main switch, and off by default.
+  const toggleDevice = async (device: Device) => {
+    if (consenting.current) return;
+    const current = readDeviceControlGrants();
+    const next = !deviceControlAllowed(device, current);
+    consenting.current = true;
+    setConsentPending(true);
+    setConsentError("");
+    try {
+      if (!await confirmAction(next
+        ? { title: `Allow window control from ${device.name}?`, message: `Let tools on ${device.name} control terminals, files, settings and sessions in this window?`, note: "They reach this window through the PzzaCode agent on that device, over SSH. Risky actions still ask here first.", confirmLabel: "Allow window control" }
+        : { title: `Stop window control from ${device.name}?`, message: `Stop accepting app window commands from tools on ${device.name}?`, note: "Its sessions and file and device tools keep running.", confirmLabel: "Stop window control", danger: true })) return;
+      const latest = { ...readDeviceControlGrants() };
+      if (next) latest[device.id] = deviceHost(device);
+      else delete latest[device.id];
+      writeDeviceControlGrants(latest);
+      setGrants(latest);
+    } catch { setConsentError("Could not save app window control preferences. Access was not changed."); }
+    finally { consenting.current = false; setConsentPending(false); }
+  };
+  const deviceStatus = (device: Device) => {
+    if (!deviceControlAllowed(device, grants)) return "Off";
+    if (!enabled) return "Allowed. Turn on app window control to connect.";
+    const link = links[device.id];
+    if (!link || link.state === "connecting") return "Connecting…";
+    if (link.state === "connected") return "Connected";
+    return `Unavailable: ${link.detail}`;
+  };
+  const otherDevices = devices.filter(device => device.id !== THIS_MAC.id);
 
   const frameworks = cfg ? Object.entries(cfg.frameworks) : [];
 
@@ -75,21 +111,27 @@ export function McpMenu() {
 
       {consentError ? <p className="set-note" role="alert">{consentError}</p> : null}
       <p className="set-note">File, device and session tools remain available when window control is off, except ending a session: the user confirms that in an app window with window control on.</p>
-      <section className="settings-section" aria-label="Connection">
-      <div className="settings-form">
-      <label className="settings-field"><span>App SSH host</span>
-        <input className="field-input" disabled={busy !== null} value={agentHost} onChange={(event) => select({ agentHost: event.target.value })} placeholder="Local app (default)" spellCheck={false} /><small>Optional SSH target for an app on another device.</small>
-      </label>
-      {agentHost.trim() ? <>
-        <label className="settings-field"><span>MCP script path</span>
-          <input className="field-input" disabled={busy !== null} value={mcpPath} onChange={(event) => select({ mcpPath: event.target.value })} placeholder="/absolute/path/to/mcp/server.js" spellCheck={false} />
-        </label>
-        <p className="set-note">Copy this configuration into the agent on another device. That device needs Node.js, the installed MCP package, and key-based SSH access to the app host with its host key already trusted. The app must be running. Credentials stay on the app host; no public port is opened. Tools use the app host's device names and SSH access.</p>
-      </> : null}
-      </div>
+      {otherDevices.length ? <section className="settings-section" aria-label="Window control from other devices">
+        <h3 className="set-title">Window control from other devices</h3>
+        {otherDevices.map(device => {
+          const allowed = deviceControlAllowed(device, grants);
+          return <div key={device.id} className="settings-row">
+            <div className="settings-row-copy"><span>{device.name}</span><small role="status">{deviceStatus(device)}</small></div>
+            <button
+              className={`switch ${allowed ? "switch-on" : ""}`}
+              onClick={() => void toggleDevice(device)}
+              disabled={consentPending}
+              role="switch"
+              aria-label={`Allow window control from ${device.name}`}
+              aria-checked={allowed}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>;
+        })}
+        <p className="set-note">Tools on an allowed device control this window through that device's own PzzaCode agent, reached over SSH from here. The device needs Node.js and PzzaCode running; its credentials never leave it.</p>
+      </section> : null}
       {configError ? <p className="set-note" role="alert">{configError}</p> : null}
-
-      </section>
       <section className="settings-section" aria-label="Integration health">
         <div className="settings-row"><div className="settings-row-copy"><span>Automatic startup repairs</span><small>Check installed server commands on each device every minute. Preserve configuration and private backups when a repair is needed.</small></div><AsyncButton className="btn btn-sm" icon={RefreshCw} loading={checking || devices.some(device => health[deviceHost(device)]?.checking)} onClick={() => { checkAll(devices.map(device => ({ host: deviceHost(device), name: device.name }))); }}>Check now</AsyncButton></div>
         {devices.map(device => {
@@ -109,15 +151,12 @@ export function McpMenu() {
             <div key={key} className="settings-row mcp-row">
               <div className="settings-row-copy"><span>{fw.label}</span>{note[key] ? <small role="status">{note[key]}</small> : null}</div>
               <div className="settings-actions">
-                {!agentHost.trim() ? (
-                  <AsyncButton className="btn btn-accent btn-sm" onClick={() => install(key).catch(() => {})} loading={busy === key} disabled={busy !== null || !enabled} icon={Download} iconSize={13}>
-                    Add
-                  </AsyncButton>
-                ) : null}
+                <AsyncButton className="btn btn-accent btn-sm" onClick={() => install(key).catch(() => {})} loading={busy === key} disabled={busy !== null || !enabled} icon={Download} iconSize={13}>
+                  Add
+                </AsyncButton>
                 <button
                   className="btn btn-sm"
                   onClick={() => { void copy(key).catch(() => {}); }}
-                  disabled={Boolean(agentHost.trim()) && !mcpPath.trim().startsWith("/")}
                   title="Copy configuration" aria-label={`Copy ${fw.label} configuration`}
                 >
                   <Copy size={13} strokeWidth={2} /> Copy

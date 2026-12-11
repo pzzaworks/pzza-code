@@ -47,7 +47,8 @@ function requireDictation() {
 
 // The transport calls this before the synchronous command reducer. These
 // actions must not bypass the same local decisions required by the visible UI.
-export async function confirmAppControlAction(action: string, args: Readonly<Record<string, unknown>>): Promise<boolean> {
+// `origin` names the other device whose tools sent the command, if any.
+export async function confirmAppControlAction(action: string, args: Readonly<Record<string, unknown>>, origin?: string): Promise<boolean> {
   const state = useStore.getState();
   let options: ConfirmationOptions | undefined;
   if (action === "delete_workspace") {
@@ -109,7 +110,9 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
   } else if (action === "configure_appearance" && args.osc52Clipboard === true && !state.osc52Clipboard) {
     options = { title: "Allow terminal clipboard writes?", message: "Let terminal programs replace your clipboard (OSC 52)?", note: "Enable only for programs you trust.", confirmLabel: "Allow clipboard writes" };
   }
-  return !options || await confirmAction(options);
+  if (!options) return true;
+  // A request from a tool on another device says which device asks.
+  return confirmAction(origin ? { ...options, rows: [...(options.rows ?? []), { label: "Requested from", value: origin }] } : options);
 }
 
 export function initCoreAppControlHandlers(): () => void {

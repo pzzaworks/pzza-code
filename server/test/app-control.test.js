@@ -204,3 +204,13 @@ test("agent session commands bound their arguments and annotate their effects", 
   assert.equal(annotation("open_agent_sessions").readOnlyHint, false);
   assert.equal(annotation("open_agent_sessions").destructiveHint, false);
 });
+
+test("a window on another device is listed with its name for this device, which must be an SSH target", () => {
+  const broker = createAppControl();
+  broker.register("local", "Desktop app");
+  broker.register("remote", "Desktop app on another device, over SSH", "dev@devbox");
+  assert.deepEqual(broker.list(), [{ clientId: "local", label: "Desktop app" }, { clientId: "remote", label: "Desktop app on another device, over SSH", deviceHost: "dev@devbox" }]);
+  for (const deviceHost of ["", "-oProxyCommand=x", "dev box", 7]) assert.throws(() => broker.register("other", "Window", deviceHost), /Invalid app client device/);
+  broker.register("remote", "Desktop app on another device, over SSH");
+  assert.deepEqual(broker.list()[1], { clientId: "remote", label: "Desktop app on another device, over SSH" });
+});

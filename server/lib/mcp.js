@@ -2,17 +2,17 @@
 // config snippets, and the automatic install - through the framework CLI where
 // one exists, otherwise by merging the entry straight into the client's
 // config file (with a private backup of the original).
-import { run, SSH_TOKEN } from "./shell.js";
+import { run } from "./shell.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// Per-framework config snippets for adding the pzzacode-mcp MCP server.
-export function mcpConfigs(mcpPath, { agentHost = "" } = {}) {
-  if (agentHost && !SSH_TOKEN.test(agentHost)) throw new Error("Invalid SSH agent host");
-  const env = agentHost ? { PZZA_AGENT_HOST: agentHost } : {};
-  const jsonEntry = { command: "node", args: [mcpPath], ...(agentHost ? { env } : {}) };
+// Per-framework config snippets for adding the pzzacode-mcp MCP server. The
+// server always talks to the agent of the device it runs on; an app window on
+// another device reaches that agent itself (app-control-remote.js).
+export function mcpConfigs(mcpPath) {
+  const jsonEntry = { command: "node", args: [mcpPath] };
   const jsonBlock = (root) => JSON.stringify({ [root]: { "pzzacode-mcp": jsonEntry } }, null, 2);
   return {
     frameworks: {
@@ -20,13 +20,13 @@ export function mcpConfigs(mcpPath, { agentHost = "" } = {}) {
       codex: {
         label: "Codex",
         cli: true,
-        config: `[mcp_servers.pzzacode-mcp]\ncommand = "node"\nargs = [${JSON.stringify(mcpPath)}]${agentHost ? `\n\n[mcp_servers.pzzacode-mcp.env]\nPZZA_AGENT_HOST = ${JSON.stringify(agentHost)}` : ""}`,
+        config: `[mcp_servers.pzzacode-mcp]\ncommand = "node"\nargs = [${JSON.stringify(mcpPath)}]`,
       },
       opencode: {
         label: "OpenCode",
         cli: true,
         config: JSON.stringify(
-          { mcp: { "pzzacode-mcp": { type: "local", command: ["node", mcpPath], ...(agentHost ? { environment: env } : {}) } } },
+          { mcp: { "pzzacode-mcp": { type: "local", command: ["node", mcpPath] } } },
           null,
           2,
         ),
@@ -37,7 +37,7 @@ export function mcpConfigs(mcpPath, { agentHost = "" } = {}) {
         label: "Zed",
         cli: false,
         config: JSON.stringify(
-          { context_servers: { "pzzacode-mcp": { command: { path: "node", args: [mcpPath], ...(agentHost ? { env } : {}) } } } },
+          { context_servers: { "pzzacode-mcp": { command: { path: "node", args: [mcpPath] } } } },
           null,
           2,
         ),

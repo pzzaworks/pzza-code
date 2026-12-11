@@ -2,38 +2,32 @@ import { create } from "zustand";
 import { fetchMcpConfig, mcpInstall, type McpConfig } from "../serverApi";
 
 interface McpSettings {
-  agentHost: string;
-  mcpPath: string;
   config: McpConfig | null;
   error: string | null;
   loading: boolean;
   busy: string | null;
   notes: Record<string, string>;
-  select(settings: { agentHost?: string; mcpPath?: string }): void;
   load(): Promise<McpConfig>;
   install(framework: string): Promise<void>;
   copy(framework: string): Promise<void>;
 }
 let request = 0;
 export const useMcpSettings = create<McpSettings>((set, get) => ({
-  agentHost: "", mcpPath: "", config: null, error: null, loading: false, busy: null, notes: {},
-  select(settings) { request++; set({ ...settings, config: null, error: null, loading: false, notes: {} }); },
+  config: null, error: null, loading: false, busy: null, notes: {},
   async load() {
     const id = ++request;
-    const { agentHost, mcpPath } = get();
     set({ loading: true, error: null });
     try {
-      const config = await fetchMcpConfig(agentHost.trim(), mcpPath.trim());
+      const config = await fetchMcpConfig();
       if (request === id) set({ config, error: null, loading: false });
       return config;
     } catch {
-      if (request === id) set({ config: null, error: "Check the SSH host and MCP script path.", loading: false });
-      throw new Error("Check the SSH host and MCP script path.");
+      if (request === id) set({ config: null, error: "Could not load the integration configuration from this device's agent.", loading: false });
+      throw new Error("Could not load the integration configuration from this device's agent.");
     }
   },
   async install(framework) {
     if (get().busy) throw new Error("An integration installation is already running.");
-    if (get().agentHost.trim()) throw new Error("Copy the generated configuration into the remote client settings.");
     set({ busy: framework });
     try {
       const result = await mcpInstall(framework);
