@@ -95,6 +95,38 @@ npm run dev
 
 Open the printed URL. From **Add a device** in the setup wizard you can install the agent on any other machine you can SSH into.
 
+## Running tests
+
+The JavaScript tests use Node's built-in test runner. You need Node 18+, and `tmux` for the session tests. A few tests only run on macOS and are skipped elsewhere.
+
+Install the dependencies once. The agent in `server/` has its own, such as `node-pty`:
+
+```bash
+npm install
+npm install --prefix server
+```
+
+Run one agent test file, or the whole folder:
+
+```bash
+node --test server/test/schema-check.test.js
+node --test server/test/*.test.js
+```
+
+Run the MCP server tests. This bundles the MCP server first:
+
+```bash
+npm run test:mcp
+```
+
+Run the native tests. They need a Rust toolchain:
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml --locked --release --lib
+```
+
+`npm run test:native:full` runs the same tests plus the ignored ones, which need the installed speech models, the microphone or a macOS login session.
+
 ## License
 
 [MIT](LICENSE) © Berke (pzzaworks)
