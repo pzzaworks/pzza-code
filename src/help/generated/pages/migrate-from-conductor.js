@@ -25,10 +25,7 @@ function _createMdxContent(props) {
     children: [_jsx(_components.p, {
       children: "Conductor workspaces are ordinary git worktrees on ordinary branches, and both apps run the agents' own command line tools with their own logins. So moving to PzzaCode is mostly a matter of opening the same folders in a new app and recreating a few settings. Nothing in your repositories has to change."
     }), "\n", _jsxs(_components.p, {
-      children: ["Conductor announced on 2026-11-04 that it is joining Meta, then said on 2026-11-13 that ", _jsx(_components.a, {
-        href: "https://www.conductor.build/changelog/0.94.2-conductor-is-back",
-        children: "it is not shutting down"
-      }), ". Whatever you decide, the steps below work today. For a side by side of the two apps, see ", _jsx(_components.a, {
+      children: ["For a side by side of the two apps, see ", _jsx(_components.a, {
         href: "/compare/pzzacode-vs-conductor",
         children: "PzzaCode vs Conductor"
       }), "."]
