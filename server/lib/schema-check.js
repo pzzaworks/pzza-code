@@ -5,10 +5,19 @@
 const stableValue = value => Array.isArray(value) ? value.map(stableValue)
   : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stableValue(value[key])])) : value;
 
+// Unknown keys come from the caller and are echoed in the error, so control
+// characters are dropped and the echo is capped.
+const KEY_ECHO_MAX = 64;
+const echoKey = key => {
+  const clean = key.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, "");
+  return clean.length > KEY_ECHO_MAX ? `${clean.slice(0, KEY_ECHO_MAX)}...` : clean;
+};
+
 export function checkSchema(schema, value, field) {
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${field} must be an object.`);
-    if (Object.keys(value).some(key => !Object.hasOwn(schema.properties, key))) throw new Error(`Unknown ${field} argument.`);
+    const unknown = Object.keys(value).find(key => !Object.hasOwn(schema.properties, key));
+    if (unknown !== undefined) throw new Error(`Unknown ${field} argument: ${echoKey(unknown)}.`);
     if (schema.minProperties && Object.keys(value).length < schema.minProperties) throw new Error(`${field} must include a setting.`);
     for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) throw new Error(`${key} is required.`);
     for (const [key, item] of Object.entries(value)) checkSchema(schema.properties[key], item, key);
