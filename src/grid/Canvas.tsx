@@ -1698,7 +1698,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       <WorktreesHost />
       <div
         ref={gridRef}
-        className={`grid ${effFull ? "grid-full" : ""} ${sizedRows ? "grid-sized" : ""} ${broadcast.shown ? "grid-with-broadcast" : ""}`}
+        className={`grid ${effFull ? "grid-full" : ""} ${sizedRows ? "grid-sized" : ""}`}
         style={{
           gridTemplateColumns: effFull
             ? "minmax(0, 1fr)"

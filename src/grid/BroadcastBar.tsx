@@ -99,20 +99,19 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
   const missingAgents = agentTiles.filter((id) => !selected.has(id)).length;
 
   // The dock is fixed over the canvas's visible box, so its fade reaches the
-  // canvas edges exactly and its slide-in never changes what scrolls. A spacer
-  // in the canvas flow keeps room for the composer under the grid, and the
-  // grid leaves that room at rest. The fade reaches up over the tiles only
-  // while they actually run under the composer, so at rest the last lines of
-  // a terminal are never blurred.
+  // canvas edges exactly and opening it never resizes or moves a tile. The
+  // empty anchor in the canvas flow only tells the dock which canvas to
+  // measure. The fade reaches up over the tiles while they run under the
+  // composer.
   const spacer = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ left: number; width: number; bottom: number } | null>(null);
+  const remeasure = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const element = root.current;
     const host = spacer.current?.parentElement;
     if (!element || !host) return;
     const grid = host.querySelector<HTMLElement>(":scope > .grid");
     const measure = () => {
-      host.style.setProperty("--broadcast-h", `${Math.ceil(element.getBoundingClientRect().height)}px`);
       const rect = host.getBoundingClientRect();
       const left = Math.round(rect.left);
       const width = host.clientWidth;
@@ -121,19 +120,30 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
       setCovering(!!grid && grid.getBoundingClientRect().bottom > element.getBoundingClientRect().top + 1);
     };
     measure();
+    remeasure.current = measure;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(host);
     if (grid) observer.observe(grid);
     host.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
+    // The first measure runs while the dock is still sliding in (a transform,
+    // which no observer above reports), so the bar reads lower than where it
+    // rests. Measure again once the slide-in ends.
+    const dock = element.parentElement;
+    dock?.addEventListener("animationend", measure);
     return () => {
       observer.disconnect();
       host.removeEventListener("scroll", measure);
       window.removeEventListener("resize", measure);
-      host.style.removeProperty("--broadcast-h");
+      dock?.removeEventListener("animationend", measure);
+      remeasure.current = null;
     };
   }, []);
+  // The first measure runs before the dock has its box, so the bar is not yet
+  // where it sits. Once the box is applied, check again before the dock is
+  // painted, so its first visible frame already has the right fade.
+  useLayoutEffect(() => { remeasure.current?.(); }, [box]);
 
   // Grow with the text, one line at a time, up to MAX_INPUT_LINES.
   useLayoutEffect(() => {

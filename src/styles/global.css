@@ -2099,14 +2099,10 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
 }
 .tile-selected > .tile-head { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
 .tile-selected.tile-inactive::after { background: transparent; }
-/* The composer takes its own row under the grid (its measured height, set
-   on the canvas as --broadcast-h), so it never covers a terminal's input. */
+/* The composer floats over the bottom of the canvas and takes no room in its
+   flow: opening it never resizes or moves a tile. */
 /* How far the composer floats above the bottom of the canvas. */
 .canvas { --broadcast-lift: 24px; }
-.grid.grid-with-broadcast { min-height: calc(100% - var(--broadcast-h, 108px) - var(--broadcast-lift)); }
-/* Room for the composer at the end of the canvas flow: the bar plus its lift,
-   so at rest it never covers a tile. */
-.broadcast-spacer { height: calc(var(--broadcast-h, 108px) + var(--broadcast-lift)); }
 /* The dock is fixed over the bottom of the canvas's visible box (left, width
    and bottom come from the canvas), so its fade meets the canvas edges and
    sliding it in or out never changes what scrolls. */
@@ -2132,6 +2128,12 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
   position: absolute;
   inset: 0;
   background: linear-gradient(to top, color-mix(in srgb, var(--bg) 55%, transparent), transparent);
+  /* Reaching up over the tiles eases in instead of jumping. */
+  transition: top 0.2s ease;
+}
+/* After the base rule, so it wins at equal specificity. */
+@media (prefers-reduced-motion: reduce) {
+  .broadcast-fade { transition: none; }
 }
 .broadcast-fade > span {
   position: absolute;
