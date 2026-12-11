@@ -1,5 +1,5 @@
 import type { Theme, TerminalPalette, ThemeAppearance } from "./types";
-import { PZZACODE_LIGHT_CHROME, deriveChrome, grayscale, highContrastChrome, luminance, mix, onAccent } from "./types";
+import { PZZACODE_LIGHT_CHROME, deriveChrome, grayscale, highContrastChrome, luminance, mix } from "./types";
 import { TERMINAL_THEME_DATA } from "./terminalThemes";
 
 // A theme is colors only: a terminal palette, and the interface colors that
@@ -28,17 +28,8 @@ function own(id: string, name: string, appearance: ThemeAppearance, terminal: Te
   return { id, name, appearance, terminal, chrome };
 }
 
-// PzzaCode's accent is the brand blue; other dark schemes keep the neutral one.
-// White does not read on it, so its fills take the theme background as text.
-// Its low-alpha tints (accentTint) stay the neutral ones deriveChrome gives.
-const BRAND_BLUE = "#3b9eff";
-const PZZACODE_TERMINAL = terminalOf("#0b0e14", "#bfbdb6",
-  ["#11151c", "#ea6c73", "#91b362", "#f9af4f", "#53bdfa", "#fae994", "#90e1c6", "#c7c7c7", "#686868", "#f07178", "#c2d94c", "#ffb454", "#59c2ff", "#ffee99", "#95e6cb", "#ffffff"]);
-const PZZACODE = own(DEFAULT_THEME_ID, "PzzaCode", "dark", PZZACODE_TERMINAL, {
-  ...deriveChrome(PZZACODE_TERMINAL, "dark"),
-  accent: BRAND_BLUE,
-  accentText: onAccent(BRAND_BLUE, PZZACODE_TERMINAL.background),
-});
+const PZZACODE = own(DEFAULT_THEME_ID, "PzzaCode", "dark", terminalOf("#0b0e14", "#bfbdb6",
+  ["#11151c", "#ea6c73", "#91b362", "#f9af4f", "#53bdfa", "#fae994", "#90e1c6", "#c7c7c7", "#686868", "#f07178", "#c2d94c", "#ffb454", "#59c2ff", "#ffee99", "#95e6cb", "#ffffff"]));
 const PZZACODE_LIGHT = own(LIGHT_THEME_ID, "PzzaCode Light", "light", terminalOf("#ffffff", "#1f2328",
   ["#242830", "#ac302e", "#28623e", "#7a540a", "#245e9d", "#774699", "#17686d", "#525b68", "#606b7a", "#b32b39", "#256437", "#795308", "#185d9d", "#854298", "#126972", "#424c59"],
   { selectionBackground: "#ddf4ff" }), PZZACODE_LIGHT_CHROME);

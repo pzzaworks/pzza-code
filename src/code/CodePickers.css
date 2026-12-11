@@ -92,7 +92,7 @@
 /* A match in a code line reads as a highlighted run, in both themes. */
 .code-picker .code-picker-text mark {
   border-radius: 2px;
-  background: color-mix(in srgb, var(--accent-tint) 28%, transparent);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
   color: inherit;
   font-weight: 600;
   text-decoration: none;
