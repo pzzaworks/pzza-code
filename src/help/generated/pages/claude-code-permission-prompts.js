@@ -25,9 +25,7 @@ function _createMdxContent(props) {
   if (!NotificationsDemo) _missingMdxReference("NotificationsDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsxs(_components.p, {
-      children: [_jsx(_components.strong, {
-        children: "The short answer:"
-      }), " add allow rules, with ", _jsx(_components.code, {
+      children: ["Add allow rules, with ", _jsx(_components.code, {
         children: "/permissions"
       }), " or in ", _jsx(_components.code, {
         children: "settings.json"
@@ -47,9 +45,7 @@ function _createMdxContent(props) {
       }), " and ", _jsx(_components.a, {
         href: "https://code.claude.com/docs/en/permission-modes",
         children: "permission modes"
-      }), " docs, checked on 2026-12-10. Version numbers matter here, so check ", _jsx(_components.code, {
-        children: "claude --version"
-      }), " when something behaves differently."]
+      }), " docs."]
     }), "\n", _jsx(_components.h2, {
       id: "the-six-permission-modes",
       children: "The six permission modes"

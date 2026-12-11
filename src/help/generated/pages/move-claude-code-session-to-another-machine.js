@@ -18,7 +18,8 @@ function _createMdxContent(props) {
     tr: "tr",
     ul: "ul",
     ...props.components
-  };
+  }, {DevicesDemo} = _components;
+  if (!DevicesDemo) _missingMdxReference("DevicesDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsxs(_components.p, {
       children: ["Claude Code on its own cannot push a local session to another machine: ", _jsx(_components.code, {
@@ -59,8 +60,6 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.h2, {
       id: "claude-codes-built-in-options-and-their-limits",
       children: "Claude Code's built-in options and their limits"
-    }), "\n", _jsx(_components.p, {
-      children: "Checked against the official Claude Code docs on 2026-12-10:"
     }), "\n", _jsxs(_components.table, {
       children: [_jsx(_components.thead, {
         children: _jsxs(_components.tr, {
@@ -183,7 +182,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.h2, {
       id: "move-a-session-in-one-step-with-pzzacode",
       children: "Move a session in one step with PzzaCode"
-    }), "\n", _jsx(_components.h3, {
+    }), "\n", _jsx(DevicesDemo, {}), "\n", _jsx(_components.h3, {
       id: "before-you-start",
       children: "Before you start"
     }), "\n", _jsxs(_components.ul, {
@@ -433,4 +432,7 @@ export default function MDXContent(props = {}) {
       ...props
     })
   }) : _createMdxContent(props);
+}
+function _missingMdxReference(id, component) {
+  throw new Error("Expected " + (component ? "component" : "object") + " `" + id + "` to be defined: you likely forgot to import, pass, or provide it.");
 }

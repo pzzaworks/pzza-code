@@ -17,8 +17,10 @@ function _createMdxContent(props) {
     tr: "tr",
     ul: "ul",
     ...props.components
-  }, {Kbd} = _components;
+  }, {Kbd, TaskModesDemo, WorktreesDemo} = _components;
   if (!Kbd) _missingMdxReference("Kbd", true);
+  if (!TaskModesDemo) _missingMdxReference("TaskModesDemo", true);
+  if (!WorktreesDemo) _missingMdxReference("WorktreesDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(_components.p, {
       children: "Conductor workspaces are ordinary git worktrees on ordinary branches, and both apps run the agents' own command line tools with their own logins. So moving to PzzaCode is mostly a matter of opening the same folders in a new app and recreating a few settings. Nothing in your repositories has to change."
@@ -270,7 +272,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.h2, {
       id: "4-recreate-setup-scripts-and-files-to-copy",
       children: "4. Recreate setup scripts and files to copy"
-    }), "\n", _jsxs(_components.p, {
+    }), "\n", _jsx(WorktreesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open a session in the repository, click the ", _jsx(_components.strong, {
         children: "Worktrees"
       }), " button in the tile's header, and press ", _jsx(_components.strong, {
@@ -345,7 +347,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.h2, {
       id: "6-run-agents-in-parallel",
       children: "6. Run agents in parallel"
-    }), "\n", _jsxs(_components.p, {
+    }), "\n", _jsx(TaskModesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Where you opened a new Conductor workspace per task (", _jsx(Kbd, {
         children: "⌘N"
       }), " there), open Tasks (", _jsx(Kbd, {
