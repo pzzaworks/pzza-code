@@ -21,6 +21,7 @@ function _createMdxContent(props) {
         children: "Show percentage"
       }), " keeps the tightest limit in the menu bar while you work, so a reset never catches you mid-task."]
     }), "\n", _jsx(_components.h2, {
+      id: "what-the-limits-are",
       children: "What the limits are"
     }), "\n", _jsxs(_components.p, {
       children: ["A Claude subscription used through Claude Code has a ", _jsx(_components.strong, {
@@ -29,6 +30,7 @@ function _createMdxContent(props) {
         children: "weekly"
       }), " limit, and some accounts also get a separate weekly limit for a specific model. Once one runs out, that account waits for its reset. That is why the reset time matters as much as the percentage: 90% used with ten minutes to go is fine, 90% used with four days to go is not. Codex subscriptions have a 5-hour and a weekly window too."]
     }), "\n", _jsx(_components.h2, {
+      id: "watch-every-limit-live",
       children: "Watch every limit live"
     }), "\n", _jsx(UsageDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
@@ -55,6 +57,7 @@ function _createMdxContent(props) {
         children: "Credits"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "several-claude-or-codex-accounts",
       children: "Several Claude or Codex accounts"
     }), "\n", _jsx(MultiAccountDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Log in to each account once with its own config folder, like ", _jsx(_components.code, {
@@ -68,6 +71,7 @@ function _createMdxContent(props) {
         children: "Multi-account"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "what-your-agents-cost-per-day",
       children: "What your agents cost per day"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
@@ -86,6 +90,7 @@ function _createMdxContent(props) {
         children: "Other agents"
       }), " lists the rest from the last 30 days with their cost, read from each agent's own local session data: Gemini CLI, Qwen Code, Crush, Kilo Code, Grok Build, Kimi Code and others that keep token counts."]
     }), "\n", _jsx(_components.h2, {
+      id: "plan-around-the-limits",
       children: "Plan around the limits"
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsxs(_components.li, {

@@ -44,6 +44,7 @@ function _createMdxContent(props) {
         children: "Add device"
       }), " sit at the bottom."]
     }), "\n", _jsx(_components.h2, {
+      id: "the-hub",
       children: "The hub"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
@@ -96,6 +97,7 @@ function _createMdxContent(props) {
         }), ": browse the device's home folder, open files and folders as tiles on that device, rename or move, create a file or folder, delete after a confirmation and copy a path."]
       }), "\n"]
     }), "\n", _jsx(_components.h2, {
+      id: "live-stats",
       children: "Live stats"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {

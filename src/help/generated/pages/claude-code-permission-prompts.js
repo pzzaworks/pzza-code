@@ -3,9 +3,12 @@ import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runti
 function _createMdxContent(props) {
   const _components = {
     a: "a",
+    code: "code",
     h2: "h2",
+    h3: "h3",
     li: "li",
     p: "p",
+    pre: "pre",
     strong: "strong",
     table: "table",
     tbody: "tbody",
@@ -22,12 +25,453 @@ function _createMdxContent(props) {
   if (!NotificationsDemo) _missingMdxReference("NotificationsDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsxs(_components.p, {
-      children: ["In PzzaCode you pick how much Claude Code may do without asking right next to the agent, when you start a session or a task. When an agent stops for an approval, the prompt shows up in ", _jsx(_components.strong, {
-        children: "Notifications"
-      }), " with the agent's own choices as buttons, so you can answer it from wherever you are."]
-    }), "\n", _jsx(_components.p, {
-      children: "With one session, a prompt is easy to spot. With several, one of them can sit waiting for ten minutes before you notice."
+      children: [_jsx(_components.strong, {
+        children: "The short answer:"
+      }), " add allow rules, with ", _jsx(_components.code, {
+        children: "/permissions"
+      }), " or in ", _jsx(_components.code, {
+        children: "settings.json"
+      }), ", for the exact commands and MCP servers you trust, and keep deny rules for secrets. Use ", _jsx(_components.strong, {
+        children: "acceptEdits"
+      }), " or ", _jsx(_components.strong, {
+        children: "auto"
+      }), " mode for fewer prompts, and keep ", _jsx(_components.strong, {
+        children: "bypassPermissions"
+      }), " (", _jsx(_components.code, {
+        children: "--dangerously-skip-permissions"
+      }), ") for containers and VMs. With several sessions at once, answer the prompts that remain from one place."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Every Claude Code fact on this page comes from the official ", _jsx(_components.a, {
+        href: "https://code.claude.com/docs/en/permissions",
+        children: "permissions"
+      }), " and ", _jsx(_components.a, {
+        href: "https://code.claude.com/docs/en/permission-modes",
+        children: "permission modes"
+      }), " docs, checked on 2026-12-10. Version numbers matter here, so check ", _jsx(_components.code, {
+        children: "claude --version"
+      }), " when something behaves differently."]
     }), "\n", _jsx(_components.h2, {
+      id: "the-six-permission-modes",
+      children: "The six permission modes"
+    }), "\n", _jsxs(_components.table, {
+      children: [_jsx(_components.thead, {
+        children: _jsxs(_components.tr, {
+          children: [_jsx(_components.th, {
+            children: "Setting value"
+          }), _jsx(_components.th, {
+            children: "Claude Code label"
+          }), _jsx(_components.th, {
+            children: "What it allows without asking"
+          }), _jsx(_components.th, {
+            children: "PzzaCode label"
+          })]
+        })
+      }), _jsxs(_components.tbody, {
+        children: [_jsxs(_components.tr, {
+          children: [_jsxs(_components.td, {
+            children: [_jsx(_components.code, {
+              children: "default"
+            }), " (alias ", _jsx(_components.code, {
+              children: "manual"
+            }), ")"]
+          }), _jsx(_components.td, {
+            children: "Manual"
+          }), _jsx(_components.td, {
+            children: "File reads in your working directories and other actions that need no approval"
+          }), _jsx(_components.td, {
+            children: _jsx(_components.strong, {
+              children: "Ask"
+            })
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: _jsx(_components.code, {
+              children: "acceptEdits"
+            })
+          }), _jsx(_components.td, {
+            children: "Accept edits"
+          }), _jsxs(_components.td, {
+            children: ["Reads, file edits and common filesystem commands such as ", _jsx(_components.code, {
+              children: "mkdir"
+            }), ", ", _jsx(_components.code, {
+              children: "mv"
+            }), " and ", _jsx(_components.code, {
+              children: "cp"
+            })]
+          }), _jsx(_components.td, {
+            children: _jsx(_components.strong, {
+              children: "Accept edits"
+            })
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: _jsx(_components.code, {
+              children: "plan"
+            })
+          }), _jsx(_components.td, {
+            children: "Plan"
+          }), _jsx(_components.td, {
+            children: "Reads, plus classifier-approved commands when auto mode is available"
+          }), _jsx(_components.td, {
+            children: _jsx(_components.strong, {
+              children: "Plan"
+            })
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: _jsx(_components.code, {
+              children: "auto"
+            })
+          }), _jsx(_components.td, {
+            children: "Auto"
+          }), _jsx(_components.td, {
+            children: "Everything, with background safety checks"
+          }), _jsx(_components.td, {
+            children: _jsx(_components.strong, {
+              children: "Auto"
+            })
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: _jsx(_components.code, {
+              children: "dontAsk"
+            })
+          }), _jsx(_components.td, {
+            children: "Don't ask"
+          }), _jsx(_components.td, {
+            children: "Reads and pre-approved tools; anything that would prompt is denied"
+          }), _jsx(_components.td, {
+            children: _jsx(_components.strong, {
+              children: "Don't ask"
+            })
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: _jsx(_components.code, {
+              children: "bypassPermissions"
+            })
+          }), _jsx(_components.td, {
+            children: "Bypass permissions"
+          }), _jsx(_components.td, {
+            children: "Everything, with a few exceptions; for isolated containers and VMs only"
+          }), _jsx(_components.td, {
+            children: _jsx(_components.strong, {
+              children: "Bypass"
+            })
+          })]
+        })]
+      })]
+    }), "\n", _jsx(_components.h3, {
+      id: "switch-modes-with-shifttab",
+      children: "Switch modes with Shift+Tab"
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(Kbd, {
+        children: "⇧Tab"
+      }), " cycles the modes during a session: from ", _jsx(_components.code, {
+        children: "auto"
+      }), " the first press goes to ", _jsx(_components.code, {
+        children: "default"
+      }), ", and then the cycle runs ", _jsx(_components.code, {
+        children: "default"
+      }), ", ", _jsx(_components.code, {
+        children: "acceptEdits"
+      }), ", ", _jsx(_components.code, {
+        children: "plan"
+      }), ". Optional modes slot in after ", _jsx(_components.code, {
+        children: "plan"
+      }), ", ", _jsx(_components.code, {
+        children: "bypassPermissions"
+      }), " first and ", _jsx(_components.code, {
+        children: "auto"
+      }), " last. ", _jsx(_components.code, {
+        children: "dontAsk"
+      }), " never appears in the cycle."]
+    }), "\n", _jsx(_components.h3, {
+      id: "set-a-default-mode-in-settings",
+      children: "Set a default mode in settings"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Start a session in a mode with ", _jsx(_components.code, {
+        children: "claude --permission-mode <value>"
+      }), ", or set ", _jsx(_components.code, {
+        children: "permissions.defaultMode"
+      }), " in your settings. The flag wins over the setting. ", _jsx(_components.code, {
+        children: "\"auto\""
+      }), " and ", _jsx(_components.code, {
+        children: "\"bypassPermissions\""
+      }), " do not take effect from a project's ", _jsx(_components.code, {
+        children: ".claude/settings.json"
+      }), " or ", _jsx(_components.code, {
+        children: ".claude/settings.local.json"
+      }), "; set them in your user settings instead."]
+    }), "\n", _jsx(_components.h3, {
+      id: "which-mode-a-new-session-starts-in",
+      children: "Which mode a new session starts in"
+    }), "\n", _jsxs(_components.p, {
+      children: ["On Claude Code v2.1.283 or later, ", _jsx(_components.strong, {
+        children: "auto"
+      }), " is the built-in starting mode for interactive terminal and VS Code sessions; ", _jsx(_components.code, {
+        children: "claude -p"
+      }), " and the Agent SDK start in ", _jsx(_components.code, {
+        children: "default"
+      }), ". PzzaCode does not rely on the built-in default: it starts Claude Code in ", _jsx(_components.strong, {
+        children: "Ask"
+      }), " explicitly, so a new session asks unless you pick another mode."]
+    }), "\n", _jsx(_components.h2, {
+      id: "always-allow-a-command-or-tool",
+      children: "Always allow a command or tool"
+    }), "\n", _jsxs(_components.p, {
+      children: ["When Claude Code asks, ", _jsx(_components.strong, {
+        children: "Yes, and don't ask again"
+      }), " saves a rule, and how long it lasts depends on the tool:"]
+    }), "\n", _jsxs(_components.table, {
+      children: [_jsx(_components.thead, {
+        children: _jsxs(_components.tr, {
+          children: [_jsx(_components.th, {
+            children: "Tool"
+          }), _jsx(_components.th, {
+            children: "\"Don't ask again\" lasts"
+          })]
+        })
+      }), _jsxs(_components.tbody, {
+        children: [_jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "Bash commands"
+          }), _jsx(_components.td, {
+            children: "Permanently, per repository and command"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "File edits"
+          }), _jsx(_components.td, {
+            children: "Until the session ends"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "WebFetch"
+          }), _jsx(_components.td, {
+            children: "Permanently, per repository and domain"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "WebSearch"
+          }), _jsx(_components.td, {
+            children: "Permanently, per repository"
+          })]
+        })]
+      })]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Permanent answers are saved to ", _jsx(_components.code, {
+        children: ".claude/settings.local.json"
+      }), " at the root of the git repository."]
+    }), "\n", _jsx(_components.h3, {
+      id: "use-permissions",
+      children: "Use /permissions"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Type ", _jsx(_components.code, {
+        children: "/permissions"
+      }), " in a session to see every permission rule and the settings file it comes from. A change made there applies from Claude's next tool call."]
+    }), "\n", _jsx(_components.h3, {
+      id: "write-rules-in-settingsjson",
+      children: "Write rules in settings.json"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Rules live in three lists, ", _jsx(_components.code, {
+        children: "allow"
+      }), ", ", _jsx(_components.code, {
+        children: "ask"
+      }), " and ", _jsx(_components.code, {
+        children: "deny"
+      }), ", under ", _jsx(_components.code, {
+        children: "permissions"
+      }), " in a settings file:"]
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-json",
+        children: "{\n  \"permissions\": {\n    \"allow\": [\"Bash(npm run test *)\", \"Bash(git diff *)\"],\n    \"ask\": [\"Bash(git push *)\"],\n    \"deny\": [\"Read(./.env)\", \"Read(./.env.*)\", \"Read(./secrets/**)\"]\n  }\n}\n"
+      })
+    }), "\n", _jsxs(_components.p, {
+      children: ["The files, from strongest to weakest: managed settings set by your organisation, command line flags, ", _jsx(_components.code, {
+        children: ".claude/settings.local.json"
+      }), " (this project, just you), ", _jsx(_components.code, {
+        children: ".claude/settings.json"
+      }), " (this project, shared with your team) and ", _jsx(_components.code, {
+        children: "~/.claude/settings.json"
+      }), " (you, every project). Rules are enforced by Claude Code itself; asking in ", _jsx(_components.code, {
+        children: "CLAUDE.md"
+      }), " is not the same thing."]
+    }), "\n", _jsx(_components.h3, {
+      id: "rule-syntax-cheatsheet",
+      children: "Rule syntax cheatsheet"
+    }), "\n", _jsxs(_components.ul, {
+      children: ["\n", _jsxs(_components.li, {
+        children: [_jsx(_components.code, {
+          children: "Tool"
+        }), " matches every use of a tool, ", _jsx(_components.code, {
+          children: "Tool(specifier)"
+        }), " narrows it: ", _jsx(_components.code, {
+          children: "Bash(npm run test)"
+        }), " matches that exact command."]
+      }), "\n", _jsxs(_components.li, {
+        children: ["A trailing ", _jsx(_components.code, {
+          children: "*"
+        }), " is a wildcard: ", _jsx(_components.code, {
+          children: "Bash(npm run *)"
+        }), " matches any npm script. The older ", _jsx(_components.code, {
+          children: "Bash(npm run:*)"
+        }), " form means the same, and the permission dialog writes the space form."]
+      }), "\n", _jsxs(_components.li, {
+        children: ["Put the ", _jsx(_components.code, {
+          children: "*"
+        }), " after the subcommand, as in ", _jsx(_components.code, {
+          children: "Bash(git commit *)"
+        }), ", so it does not match more than you meant."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.code, {
+          children: "Read(./.env)"
+        }), " and ", _jsx(_components.code, {
+          children: "Read(./secrets/**)"
+        }), " are paths relative to the project."]
+      }), "\n"]
+    }), "\n", _jsx(_components.h2, {
+      id: "always-allow-mcp-tools",
+      children: "Always allow MCP tools"
+    }), "\n", _jsxs(_components.p, {
+      children: ["MCP tools are named ", _jsx(_components.code, {
+        children: "mcp__<server>__<tool>"
+      }), ", and allow rules use those names:"]
+    }), "\n", _jsx(_components.h3, {
+      id: "allow-one-mcp-server",
+      children: "Allow one MCP server"
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.code, {
+        children: "mcp__github"
+      }), " or ", _jsx(_components.code, {
+        children: "mcp__github__*"
+      }), " allows every tool of the ", _jsx(_components.code, {
+        children: "github"
+      }), " server. Characters such as dots or spaces in a server name become ", _jsx(_components.code, {
+        children: "_"
+      }), " in the rule. Servers from plugins are named ", _jsx(_components.code, {
+        children: "mcp__plugin_<plugin>_<server>"
+      }), ", so ", _jsx(_components.code, {
+        children: "mcp__plugin_my-plugin_database-tools__*"
+      }), " allows all of one plugin server's tools."]
+    }), "\n", _jsx(_components.h3, {
+      id: "allow-one-mcp-tool",
+      children: "Allow one MCP tool"
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.code, {
+        children: "mcp__github__get_issue"
+      }), " allows just that tool. A glob after a full server prefix works too: ", _jsx(_components.code, {
+        children: "mcp__github__get_*"
+      }), " allows every tool of that server whose name starts with ", _jsx(_components.code, {
+        children: "get_"
+      }), "."]
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-json",
+        children: "{\n  \"permissions\": {\n    \"allow\": [\"mcp__github__get_*\", \"mcp__linear\"],\n    \"deny\": [\"mcp__github__delete_repository\"]\n  }\n}\n"
+      })
+    }), "\n", _jsx(_components.h3, {
+      id: "why-mcp__-in-allow-does-nothing",
+      children: "Why mcp__* in allow does nothing"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Allow rules only accept globs after a literal ", _jsx(_components.code, {
+        children: "mcp__<server>__"
+      }), " prefix. An unanchored allow glob such as ", _jsx(_components.code, {
+        children: "\"*\""
+      }), " or ", _jsx(_components.code, {
+        children: "\"mcp__*\""
+      }), " is skipped and approves nothing. In a deny rule, ", _jsx(_components.code, {
+        children: "\"mcp__*\""
+      }), " does match every MCP tool on every server, so it is a quick way to switch them all off. Rules on ", _jsx(_components.code, {
+        children: "mcp__"
+      }), " names that contain parentheses are skipped when Claude Code loads a settings file."]
+    }), "\n", _jsx(_components.h2, {
+      id: "allow-everything-bypasspermissions-and---dangerously-skip-permissions",
+      children: "Allow everything: bypassPermissions and --dangerously-skip-permissions"
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.code, {
+        children: "--dangerously-skip-permissions"
+      }), " is the same as ", _jsx(_components.code, {
+        children: "--permission-mode bypassPermissions"
+      }), ". ", _jsx(_components.code, {
+        children: "--allow-dangerously-skip-permissions"
+      }), " only adds bypass to the ", _jsx(Kbd, {
+        children: "⇧Tab"
+      }), " cycle without starting in it. The official guidance is to use this mode only \"in isolated environments like containers, VMs, or dev containers without internet access\"."]
+    }), "\n", _jsx(_components.h3, {
+      id: "what-bypass-still-blocks",
+      children: "What bypass still blocks"
+    }), "\n", _jsxs(_components.ul, {
+      children: ["\n", _jsx(_components.li, {
+        children: "Deny rules still block in every mode, bypass included. Allow rules have no effect in bypass, since everything is allowed anyway."
+      }), "\n", _jsxs(_components.li, {
+        children: ["Explicit ", _jsx(_components.code, {
+          children: "ask"
+        }), " rules, Claude's own questions to you and ", _jsx(_components.code, {
+          children: "rm"
+        }), " on critical paths still stop for you."]
+      }), "\n", _jsxs(_components.li, {
+        children: ["Protected paths such as ", _jsx(_components.code, {
+          children: ".git"
+        }), ", ", _jsx(_components.code, {
+          children: ".claude"
+        }), ", shell rc files and ", _jsx(_components.code, {
+          children: ".mcp.json"
+        }), " are writable in bypass."]
+      }), "\n", _jsxs(_components.li, {
+        children: ["Claude Code refuses to start in bypass as root or under ", _jsx(_components.code, {
+          children: "sudo"
+        }), ", outside a recognised sandbox, and shows a warning dialog the first time you start an interactive session in it."]
+      }), "\n"]
+    }), "\n", _jsx(_components.h3, {
+      id: "safer-ways-to-cut-prompts",
+      children: "Safer ways to cut prompts"
+    }), "\n", _jsxs(_components.ul, {
+      children: ["\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Allow rules"
+        }), " for the commands you run all day, like tests, linting and ", _jsx(_components.code, {
+          children: "git diff"
+        }), "."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "acceptEdits"
+        }), " to stop file-edit prompts while commands still ask."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "auto"
+        }), ", where a classifier reviews each action in the background."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "dontAsk"
+        }), " with an allowlist, for runs where anything not pre-approved should just be refused."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.code, {
+          children: "permissions.denyInsteadOfPrompting"
+        }), " (Claude Code v2.1.319 or later, user or managed settings): a call that would wait on a prompt is denied and the turn continues, so an unattended run never stalls."]
+      }), "\n"]
+    }), "\n", _jsx(_components.h3, {
+      id: "turn-bypass-off-for-a-team",
+      children: "Turn bypass off for a team"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Administrators can block the mode by setting ", _jsx(_components.code, {
+        children: "permissions.disableBypassPermissionsMode"
+      }), " to ", _jsx(_components.code, {
+        children: "\"disable\""
+      }), " in managed settings."]
+    }), "\n", _jsx(_components.h2, {
+      id: "which-rule-wins",
+      children: "Which rule wins"
+    }), "\n", _jsx(_components.p, {
+      children: "Rules are checked deny first, then ask, then allow. A tool denied at any level cannot be allowed at another, and an allow rule cannot carve an exception out of a deny rule. Managed settings cannot be overridden. Deny rules on files are not a complete block either: they do not cover a script that opens files itself, which is what Claude Code's sandbox is for."
+    }), "\n", _jsx(_components.h2, {
+      id: "answer-prompts-from-many-sessions-in-one-place",
+      children: "Answer prompts from many sessions in one place"
+    }), "\n", _jsx(_components.p, {
+      children: "With one session, a prompt is easy to spot. With several, one of them can sit waiting for ten minutes before you notice. PzzaCode picks the mode when it starts the agent and relays its prompts; the rules themselves stay in Claude Code's settings."
+    }), "\n", _jsx(_components.h3, {
+      id: "pick-a-mode-per-session",
       children: "Pick a mode per session"
     }), "\n", _jsx(AgentOptionsDemo, {}), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
@@ -36,71 +480,7 @@ function _createMdxContent(props) {
         children: "Tasks"
       }), " show the mode next to the agent. Claude Code starts in ", _jsx(_components.strong, {
         children: "Ask"
-      }), " unless you pick another:"]
-    }), "\n", _jsxs(_components.table, {
-      children: [_jsx(_components.thead, {
-        children: _jsxs(_components.tr, {
-          children: [_jsx(_components.th, {
-            children: "Mode"
-          }), _jsx(_components.th, {
-            children: "What it does"
-          })]
-        })
-      }), _jsxs(_components.tbody, {
-        children: [_jsxs(_components.tr, {
-          children: [_jsxs(_components.td, {
-            children: [_jsx(_components.strong, {
-              children: "Ask"
-            }), " (default)"]
-          }), _jsx(_components.td, {
-            children: "Asks before edits and commands"
-          })]
-        }), _jsxs(_components.tr, {
-          children: [_jsx(_components.td, {
-            children: _jsx(_components.strong, {
-              children: "Accept edits"
-            })
-          }), _jsx(_components.td, {
-            children: "Edits files without asking"
-          })]
-        }), _jsxs(_components.tr, {
-          children: [_jsx(_components.td, {
-            children: _jsx(_components.strong, {
-              children: "Plan"
-            })
-          }), _jsx(_components.td, {
-            children: "Reads and plans only"
-          })]
-        }), _jsxs(_components.tr, {
-          children: [_jsx(_components.td, {
-            children: _jsx(_components.strong, {
-              children: "Auto"
-            })
-          }), _jsx(_components.td, {
-            children: "A classifier approves safe actions"
-          })]
-        }), _jsxs(_components.tr, {
-          children: [_jsx(_components.td, {
-            children: _jsx(_components.strong, {
-              children: "Don't ask"
-            })
-          }), _jsx(_components.td, {
-            children: "Runs pre-approved tools without asking, denies the rest"
-          })]
-        }), _jsxs(_components.tr, {
-          children: [_jsx(_components.td, {
-            children: _jsx(_components.strong, {
-              children: "Bypass"
-            })
-          }), _jsx(_components.td, {
-            children: "Skips permission prompts"
-          })]
-        })]
-      })]
-    }), "\n", _jsxs(_components.p, {
-      children: ["PzzaCode starts Claude Code in ", _jsx(_components.strong, {
-        children: "Ask"
-      }), " explicitly instead of relying on the CLI's own default, so a new session asks unless you chose otherwise. Keep in mind that pre-approved tools in ", _jsx(_components.strong, {
+      }), " unless you pick another. Keep in mind that pre-approved tools in ", _jsx(_components.strong, {
         children: "Don't ask"
       }), " can include shell commands, and those run without asking."]
     }), "\n", _jsx(Callout, {
@@ -131,10 +511,11 @@ function _createMdxContent(props) {
         children: "Auto"
       }), ". See ", _jsx(_components.a, {
         href: "/docs/agents",
-        children: "Agents & modes"
+        children: "agents and their modes"
       }), "."]
-    }), "\n", _jsx(_components.h2, {
-      children: "Answer approval prompts from Notifications"
+    }), "\n", _jsx(_components.h3, {
+      id: "answer-from-notifications",
+      children: "Answer from Notifications"
     }), "\n", _jsx(NotificationsDemo, {}), "\n", _jsx(_components.p, {
       children: "PzzaCode reads the approval prompts of Claude Code, Codex, OpenCode and other agents it runs straight from the tile's screen. When an agent waits in a hidden tile, in another workspace or next to other agents, it gets a notice behind the bell in the menu bar, with approvals still waiting on top."
     }), "\n", _jsxs(_components.p, {
@@ -145,7 +526,8 @@ function _createMdxContent(props) {
       children: ["A tile you are looking at simply shows the agent's own prompt, and you answer it there with the keyboard. If you answer in the terminal while a notice is open, the notice reads ", _jsx(_components.strong, {
         children: "Already answered in the terminal"
       }), "."]
-    }), "\n", _jsx(_components.h2, {
+    }), "\n", _jsx(_components.h3, {
+      id: "never-miss-a-waiting-agent",
       children: "Never miss a waiting agent"
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsxs(_components.li, {
@@ -173,7 +555,47 @@ function _createMdxContent(props) {
       children: ["In the ", _jsx(_components.a, {
         href: "/docs/notifications",
         children: "Notifications"
-      }), " preferences you can turn system alerts on or off, pause everything for an hour, or switch off single events such as approval requests."]
+      }), " preferences you can turn system alerts on or off, pause everything for an hour, or switch off single events such as approval requests. To let agents work with PzzaCode itself, ", _jsx(_components.a, {
+        href: "/docs/mcp",
+        children: "connect agents to PzzaCode over MCP"
+      }), "."]
+    }), "\n", _jsx(_components.h2, {
+      id: "recipes",
+      children: "Recipes"
+    }), "\n", _jsxs(_components.p, {
+      children: ["These use only the rule forms the official docs describe. Put them in ", _jsx(_components.code, {
+        children: ".claude/settings.json"
+      }), " to share them with your team, or in ", _jsx(_components.code, {
+        children: "~/.claude/settings.json"
+      }), " for every project."]
+    }), "\n", _jsx(_components.p, {
+      children: "Allow your test and lint commands:"
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-json",
+        children: "{ \"permissions\": { \"allow\": [\"Bash(npm run test *)\", \"Bash(npm run lint *)\"] } }\n"
+      })
+    }), "\n", _jsx(_components.p, {
+      children: "Keep secrets out of reach:"
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-json",
+        children: "{ \"permissions\": { \"deny\": [\"Read(./.env)\", \"Read(./.env.*)\", \"Read(./secrets/**)\"] } }\n"
+      })
+    }), "\n", _jsx(_components.p, {
+      children: "Allow one MCP server:"
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-json",
+        children: "{ \"permissions\": { \"allow\": [\"mcp__github\"] } }\n"
+      })
+    }), "\n", _jsx(_components.p, {
+      children: "Block every MCP tool:"
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-json",
+        children: "{ \"permissions\": { \"deny\": [\"mcp__*\"] } }\n"
+      })
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Related:"
@@ -190,6 +612,82 @@ function _createMdxContent(props) {
         href: "/agents/claude-code",
         children: "Claude Code in PzzaCode"
       })]
+    }), "\n", _jsx(_components.h2, {
+      id: "faq",
+      children: "FAQ"
+    }), "\n", _jsx(_components.h3, {
+      id: "how-do-i-make-claude-code-always-allow-an-mcp-server",
+      children: "How do I make Claude Code always allow an MCP server?"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Add ", _jsx(_components.code, {
+        children: "mcp__<server>"
+      }), " or ", _jsx(_components.code, {
+        children: "mcp__<server>__*"
+      }), " to the ", _jsx(_components.code, {
+        children: "allow"
+      }), " list under ", _jsx(_components.code, {
+        children: "permissions"
+      }), " in your settings, for example ", _jsx(_components.code, {
+        children: "\"allow\": [\"mcp__github\"]"
+      }), ". An unanchored ", _jsx(_components.code, {
+        children: "mcp__*"
+      }), " in allow is skipped and approves nothing."]
+    }), "\n", _jsx(_components.h3, {
+      id: "how-do-i-allow-all-permissions-in-claude-code",
+      children: "How do I allow all permissions in Claude Code?"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Start Claude Code with ", _jsx(_components.code, {
+        children: "--dangerously-skip-permissions"
+      }), ", which is the same as ", _jsx(_components.code, {
+        children: "--permission-mode bypassPermissions"
+      }), ". The official docs say to use it only in isolated containers or VMs; allow rules or auto mode cut most prompts without that risk."]
+    }), "\n", _jsx(_components.h3, {
+      id: "what-does---dangerously-skip-permissions-do",
+      children: "What does --dangerously-skip-permissions do?"
+    }), "\n", _jsx(_components.p, {
+      children: "It starts Claude Code in bypassPermissions mode, where tool calls run without asking. Deny rules, explicit ask rules and a few protected actions still apply, and it refuses to run as root or under sudo outside a recognised sandbox."
+    }), "\n", _jsx(_components.h3, {
+      id: "is-bypass-permissions-mode-safe",
+      children: "Is bypass permissions mode safe?"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Not on a normal laptop. The official docs say to use it only in isolated environments like containers, VMs or dev containers without internet access, because the agent can run any command and write protected paths such as ", _jsx(_components.code, {
+        children: ".git"
+      }), "."]
+    }), "\n", _jsx(_components.h3, {
+      id: "where-are-claude-code-permission-rules-stored",
+      children: "Where are Claude Code permission rules stored?"
+    }), "\n", _jsxs(_components.p, {
+      children: ["In settings files: ", _jsx(_components.code, {
+        children: "~/.claude/settings.json"
+      }), " for you, ", _jsx(_components.code, {
+        children: ".claude/settings.json"
+      }), " for a project and its team, ", _jsx(_components.code, {
+        children: ".claude/settings.local.json"
+      }), " for you in one project, and managed settings from your organisation. The ", _jsx(_components.code, {
+        children: "/permissions"
+      }), " command shows which file each rule comes from."]
+    }), "\n", _jsx(_components.h3, {
+      id: "how-do-i-stop-claude-code-asking-before-every-command",
+      children: "How do I stop Claude Code asking before every command?"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Add allow rules for the commands you trust, such as ", _jsx(_components.code, {
+        children: "Bash(npm run test *)"
+      }), ", or answer prompts with \"Yes, and don't ask again\". For fewer prompts overall, switch to acceptEdits or auto mode with Shift+Tab."]
+    }), "\n", _jsx(_components.h3, {
+      id: "what-is-the-difference-between-auto-mode-and-bypass-mode",
+      children: "What is the difference between auto mode and bypass mode?"
+    }), "\n", _jsx(_components.p, {
+      children: "In auto mode a classifier reviews actions in the background and lets safe ones through. Bypass mode skips the prompts altogether, with only a few exceptions, and is meant for isolated containers and VMs."
+    }), "\n", _jsx(_components.h3, {
+      id: "do-deny-rules-still-work-in-bypass-mode",
+      children: "Do deny rules still work in bypass mode?"
+    }), "\n", _jsx(_components.p, {
+      children: "Yes. Deny rules block in every mode, bypassPermissions included. Allow rules have no effect in bypass, since everything else is allowed anyway."
+    }), "\n", _jsx(_components.h3, {
+      id: "how-do-i-see-all-claude-code-permission-prompts-in-one-place",
+      children: "How do I see all Claude Code permission prompts in one place?"
+    }), "\n", _jsx(_components.p, {
+      children: "Run your sessions in PzzaCode. Approval prompts from every session land in its Notifications panel with Claude Code's own choices as buttons, and Cmd+J jumps to the next session waiting on you."
     })]
   });
 }

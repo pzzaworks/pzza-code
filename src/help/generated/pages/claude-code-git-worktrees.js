@@ -31,6 +31,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "A worktree is a second working directory of the same repository, with its own branch and files. Two agents in two worktrees can edit, build and commit at the same time without ever touching each other's half-finished changes."
     }), "\n", _jsx(_components.h2, {
+      id: "start-a-session-in-a-worktree",
       children: "Start a session in a worktree"
     }), "\n", _jsx(WorktreesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["In ", _jsx(_components.strong, {
@@ -68,6 +69,7 @@ function _createMdxContent(props) {
         children: "Merged"
       }), ", and open a PR, merge or remove each one from its row."]
     }), "\n", _jsx(_components.h2, {
+      id: "set-up-every-new-worktree-the-same-way",
       children: "Set up every new worktree the same way"
     }), "\n", _jsxs(_components.p, {
       children: ["A fresh worktree only has what git tracks. The ", _jsx(_components.strong, {
@@ -83,6 +85,7 @@ function _createMdxContent(props) {
         }), "."]
       })
     }), "\n", _jsx(_components.h2, {
+      id: "merge-it-or-open-a-pull-request",
       children: "Merge it or open a pull request"
     }), "\n", _jsx(LandDemo, {}), "\n", _jsxs(_components.p, {
       children: ["A tile working in a worktree has ", _jsx(_components.strong, {
@@ -112,6 +115,7 @@ function _createMdxContent(props) {
         children: "Open PR & merge"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "clean-up",
       children: "Clean up"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
@@ -120,6 +124,7 @@ function _createMdxContent(props) {
         children: "Remove"
       }), " on a single row keeps a branch that was never merged."]
     }), "\n", _jsx(_components.h2, {
+      id: "move-an-agent-that-is-already-running",
       children: "Move an agent that is already running"
     }), "\n", _jsxs(_components.p, {
       children: ["Started two agents in the same checkout by accident? When two tiles run agents on the same branch, the tile shows a warning. Click it and confirm: the same agent, in the same mode, starts in a fresh worktree in a new tile, while the original session keeps running. See ", _jsx(_components.a, {
@@ -141,6 +146,12 @@ function _createMdxContent(props) {
       }), " · ", _jsx(_components.a, {
         href: "/agents/claude-code",
         children: "Claude Code in PzzaCode"
+      }), " · ", _jsx(_components.a, {
+        href: "/compare/parallel-coding-agent-tools",
+        children: "Compare parallel agent tools"
+      }), " · ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-claude-squad",
+        children: "PzzaCode vs Claude Squad"
       })]
     })]
   });

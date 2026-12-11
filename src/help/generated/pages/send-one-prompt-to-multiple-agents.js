@@ -23,6 +23,7 @@ function _createMdxContent(props) {
         children: "Enter"
       }), ", and every agent gets it. A session waiting on an approval prompt is skipped, so your message never answers that prompt by accident."]
     }), "\n", _jsx(_components.h2, {
+      id: "when-this-is-useful",
       children: "When this is useful"
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsx(_components.li, {
@@ -40,6 +41,7 @@ function _createMdxContent(props) {
         children: "Compare Claude Code and Codex on the same task"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "pick-the-sessions",
       children: "Pick the sessions"
     }), "\n", _jsx(BroadcastDemo, {}), "\n", _jsxs(_components.p, {
       children: [_jsx(Kbd, {
@@ -58,6 +60,7 @@ function _createMdxContent(props) {
         children: "Esc"
       }), " clears the selection."]
     }), "\n", _jsx(_components.h2, {
+      id: "write-and-send",
       children: "Write and send"
     }), "\n", _jsxs(_components.p, {
       children: ["Type the message, pick one from ", _jsx(_components.strong, {
@@ -76,6 +79,7 @@ function _createMdxContent(props) {
         children: "Send"
       }), ". Each session gets the message followed by Enter, and the composer tells you about any that failed."]
     }), "\n", _jsx(_components.h2, {
+      id: "why-approvals-are-skipped",
       children: "Why approvals are skipped"
     }), "\n", _jsxs(_components.p, {
       children: ["Typing into a terminal blindly is risky: if an agent is sitting on an approval prompt, your text and Enter would land in that prompt and could answer it for you. Broadcast checks each session first and leaves those alone. Answer them from their tile or from ", _jsx(_components.a, {
@@ -108,6 +112,9 @@ function _createMdxContent(props) {
       }), " · ", _jsx(_components.a, {
         href: "/docs/run-multiple-claude-code-sessions",
         children: "How to run multiple Claude Code sessions in parallel"
+      }), " · ", _jsx(_components.a, {
+        href: "/compare/parallel-coding-agent-tools",
+        children: "Other tools that run agents side by side"
       })]
     })]
   });

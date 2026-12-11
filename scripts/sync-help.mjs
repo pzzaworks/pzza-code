@@ -5,8 +5,9 @@
  * from one source.
  *
  * - pages: every docs page (content/docs/(section)/*.mdx, in the order of the
- *   sections' meta.json), compiled with the docs' own MDX compiler and GFM to
- *   plain JS modules (pages/<slug>.js, typed by pages/<slug>.d.ts), with their
+ *   sections' meta.json), compiled with the docs' own MDX compiler, GFM and
+ *   the docs' heading ids (rehype-slug, so /docs/<slug>#<heading> links land)
+ *   to plain JS modules (pages/<slug>.js, typed by pages/<slug>.d.ts), with their
  *   frontmatter and nav labels in docs.ts
  * - scenes: the scene entries of the docs' MDX component map
  *   (components/DocsMdx.tsx: `Tag: scene(Shot)` and the area registries it
@@ -49,6 +50,7 @@ const appRequire = createRequire(join(app, "package.json"));
 const webImport = async (name) => import(pathToFileURL(webRequire.resolve(name)).href);
 const { compile, createProcessor } = await webImport("@mdx-js/mdx");
 const { default: remarkGfm } = await webImport("remark-gfm");
+const { default: rehypeSlug } = await webImport("rehype-slug");
 const matter = webRequire("gray-matter");
 const postcss = webRequire("postcss");
 const ts = appRequire("typescript");
@@ -122,9 +124,10 @@ for (const page of allPages) {
     const target = /^\/docs(?:\/([\w-]+))?(?:#.*)?$/.exec(link);
     if (target && !slugs.has(target[1] ?? "index")) throw new Error(`${webPath(page.file)} links to ${link}, which is not a docs page`);
   }
-  // The docs' compiler (pzzadocs: @mdx-js/mdx with GFM) to a plain module; the
-  // components come in through the `components` prop, as on the website.
-  const compiled = await compile(content, { outputFormat: "program", remarkPlugins: [remarkGfm], development: false });
+  // The docs' compiler (pzzadocs: @mdx-js/mdx with GFM, headings slugged as on
+  // the website) to a plain module; the components come in through the
+  // `components` prop, as on the website.
+  const compiled = await compile(content, { outputFormat: "program", remarkPlugins: [remarkGfm], rehypePlugins: [rehypeSlug], development: false });
   write(join(out, "pages", `${page.slug}.js`), jsHeader(webPath(page.file)) + String(compiled));
   write(join(out, "pages", `${page.slug}.d.ts`), `${jsHeader(webPath(page.file))}import type { MdxContent } from "../mdx";\n\ndeclare const content: MdxContent;\nexport default content;\n`);
 }

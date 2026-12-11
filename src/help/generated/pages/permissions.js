@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -46,6 +47,11 @@ function _createMdxContent(props) {
       }), "; you can still change a single type in Finder with Get Info. ", _jsx(_components.strong, {
         children: "This device"
       }), " shows whether its agent, storage and terminal backend are working."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Looking for the permission modes of an agent instead? See ", _jsx(_components.a, {
+        href: "/docs/claude-code-permission-prompts",
+        children: "Claude Code's own permission modes"
+      }), " (not macOS permissions)."]
     })]
   });
 }

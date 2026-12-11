@@ -100,14 +100,20 @@ export function AgentToolsShot() {
           File, device and session tools remain available when window control is off, except ending a session: the user confirms that in an app window with
           window control on.
         </p>
-        <section className="settings-section" aria-label="Connection">
-          <div className="settings-form">
-            <label className="settings-field">
-              <span>App SSH host</span>
-              <input className="field-input" value="" placeholder="Local app (default)" spellCheck={false} readOnly />
-              <small>Optional SSH target for an app on another device.</small>
-            </label>
+        <section className="settings-section" aria-label="Window control from other devices">
+          <h3 className="set-title">Window control from other devices</h3>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <span>Devbox</span>
+              <small role="status">Off</small>
+            </div>
+            <button type="button" className="switch" role="switch" aria-label="Allow window control from Devbox" aria-checked={false}>
+              <span className="switch-knob" />
+            </button>
           </div>
+          <p className="set-note">
+            Tools on an allowed device control this window through that device&apos;s own PzzaCode agent, reached over SSH from here. The device needs Node.js and PzzaCode running; its credentials never leave it.
+          </p>
         </section>
         <section className="settings-section" aria-label="Integration health">
           <div className="settings-row">

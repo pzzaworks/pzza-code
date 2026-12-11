@@ -21,6 +21,7 @@ function _createMdxContent(props) {
         children: "Release to open in its own window"
       }), " shows."]
     }), "\n", _jsx(_components.h2, {
+      id: "a-window-that-is-its-own-app",
       children: "A window that is its own app"
     }), "\n", _jsxs(_components.p, {
       children: ["A detached session is a separate app to macOS. It has its own Dock icon, named after the session and drawn from its own animated background, so every session's icon looks different, and its own place in ", _jsx(Kbd, {
@@ -35,6 +36,7 @@ function _createMdxContent(props) {
         children: "⌘ Tab"
       }), " too."]
     }), "\n", _jsx(_components.h2, {
+      id: "back-to-the-grid",
       children: "Back to the grid"
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsxs(_components.li, {

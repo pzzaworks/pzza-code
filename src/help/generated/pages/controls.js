@@ -24,7 +24,10 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Move to workspace"
-      }), " sends the session to another workspace, ", _jsx(_components.strong, {
+      }), " sends the session to another workspace (with a remote device added, the same button can also ", _jsx(_components.a, {
+        href: "/docs/move-claude-code-session-to-another-machine",
+        children: "move a session to another device"
+      }), "), ", _jsx(_components.strong, {
         children: "Detach into its own window"
       }), " opens it as a window of its own (see ", _jsx(_components.a, {
         href: "/docs/detach",

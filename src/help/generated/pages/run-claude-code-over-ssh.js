@@ -24,23 +24,27 @@ function _createMdxContent(props) {
         children: "localhost"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "add-the-machine-as-a-device",
       children: "Add the machine as a device"
     }), "\n", _jsx(DevicesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["In ", _jsx(_components.strong, {
         children: "Settings → Devices"
+      }), ", press ", _jsx(_components.strong, {
+        children: "Add device"
       }), ", pick a host from your ", _jsx(_components.code, {
         children: "~/.ssh/config"
-      }), " or type one, then press ", _jsx(_components.strong, {
+      }), " or type an SSH target, then press ", _jsx(_components.strong, {
         children: "Add device"
-      }), ". No PzzaCode agent on it yet? ", _jsx(_components.strong, {
-        children: "Install agent over SSH"
-      }), " installs it over the connection you already have. The machine needs Node.js 18 or later and tmux. On Linux the agent runs as a systemd user service, on macOS as a launchd agent."]
+      }), " in the dialog. PzzaCode installs its agent over the connection you already have, together with Node.js, tmux and anything else the agent needs that is missing, and then adds the device. If the install needs the machine's sudo password, a terminal opens for you to type it. On Linux the agent runs as a systemd user service, on macOS as a launchd agent."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Expand a device to see its system, uptime, CPU and memory, along with its live tmux sessions. You can add any of them to a workspace or terminate it. See ", _jsx(_components.a, {
+      children: [_jsx(_components.strong, {
+        children: "Settings"
+      }), " on a device's tile opens its page, with its system, uptime, CPU and memory, along with its live tmux sessions. You can add any of them to a workspace or end it. See ", _jsx(_components.a, {
         href: "/docs/devices",
         children: "Devices"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "start-claude-code-on-it",
       children: "Start Claude Code on it"
     }), "\n", _jsxs(_components.p, {
       children: ["Press ", _jsx(_components.strong, {
@@ -57,17 +61,18 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "The tile runs in tmux on the remote machine. Closing PzzaCode or losing the connection only detaches your view; the agent keeps working and the tile is back when you reconnect. Because these are ordinary tmux sessions, they also show up when you log in over plain SSH."
     }), "\n", _jsx(_components.h2, {
+      id: "open-the-dev-server-on-localhost",
       children: "Open the dev server on localhost"
     }), "\n", _jsx(PortsDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["In ", _jsx(_components.strong, {
-        children: "Settings → Devices → Port forwarding"
-      }), ", pick the ", _jsx(_components.strong, {
-        children: "Source device"
-      }), ", where the services listen, and the ", _jsx(_components.strong, {
-        children: "Receiver"
-      }), ", where they should open on ", _jsx(_components.code, {
+      children: ["Open the remote device's page in ", _jsx(_components.strong, {
+        children: "Settings → Devices"
+      }), " and, under ", _jsx(_components.strong, {
+        children: "Port forwarding"
+      }), ", turn on ", _jsx(_components.strong, {
+        children: "Forward this device's ports here"
+      }), ". Services that listen on that device then open on ", _jsx(_components.code, {
         children: "localhost"
-      }), ". Then turn it on."]
+      }), " on this Mac, through SSH."]
     }), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Devices"
@@ -86,6 +91,7 @@ function _createMdxContent(props) {
         children: "Ports"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "everything-else-works-on-the-remote-too",
       children: "Everything else works on the remote too"
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsxs(_components.li, {
@@ -128,6 +134,12 @@ function _createMdxContent(props) {
       }), " · ", _jsx(_components.a, {
         href: "/docs/keep-claude-code-running",
         children: "Keep Claude Code running after you close the terminal"
+      }), " · ", _jsx(_components.a, {
+        href: "/docs/move-claude-code-session-to-another-machine",
+        children: "Move a running Claude Code session between machines"
+      }), " · ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-cmux",
+        children: "PzzaCode vs cmux"
       }), " · ", _jsx(_components.a, {
         href: "/agents/claude-code",
         children: "Claude Code in PzzaCode"

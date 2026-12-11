@@ -25,10 +25,12 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "Why the worktree? Two agents in the same folder share every file, so one rewrites what the other is halfway through editing. A worktree gives each agent its own checkout of the same repository."
     }), "\n", _jsx(_components.h2, {
+      id: "see-every-session-at-once",
       children: "See every session at once"
     }), "\n", _jsx(OverviewDemo, {}), "\n", _jsx(_components.p, {
       children: "Each tile is a live terminal running in tmux on its device. All of them stay visible while they work, and quitting PzzaCode only detaches your view: open it again and every session is still running. Arrange them however you like, hide the ones you do not need to watch, and spread them over several workspaces."
     }), "\n", _jsx(_components.h2, {
+      id: "start-sessions-one-at-a-time",
       children: "Start sessions one at a time"
     }), "\n", _jsxs(_components.p, {
       children: ["Press ", _jsx(_components.strong, {
@@ -53,6 +55,7 @@ function _createMdxContent(props) {
         children: "Enter"
       }), ", and repeat for the next one."]
     }), "\n", _jsx(_components.h2, {
+      id: "start-several-at-once-from-tasks",
       children: "Start several at once from Tasks"
     }), "\n", _jsx(TaskModesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open Tasks from the menu bar (", _jsx(Kbd, {
@@ -75,6 +78,7 @@ function _createMdxContent(props) {
         children: "pzza/"
       }), " branch. If more than four would start from one press, the form tells you first, since each has its own worktree, session and usage."]
     }), "\n", _jsx(_components.h2, {
+      id: "know-which-session-needs-you",
       children: "Know which session needs you"
     }), "\n", _jsx(_components.p, {
       children: "With five agents running, the hard part is noticing which one stopped."
@@ -118,6 +122,7 @@ function _createMdxContent(props) {
         children: "Shared branch"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "bring-the-work-back",
       children: "Bring the work back"
     }), "\n", _jsxs(_components.p, {
       children: ["Each worktree is an ordinary branch. A tile working in one has ", _jsx(_components.strong, {
@@ -159,9 +164,23 @@ function _createMdxContent(props) {
         href: "/docs/best-of-n",
         children: "Task modes"
       }), " · ", _jsx(_components.a, {
+        href: "/docs/claude-code-permission-prompts",
+        children: "Claude Code permission prompts"
+      }), " · ", _jsx(_components.a, {
         href: "/agents/claude-code",
         children: "Claude Code in PzzaCode"
       })]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Looking at other apps for this? See ", _jsx(_components.a, {
+        href: "/compare/parallel-coding-agent-tools",
+        children: "tools for running parallel coding agents"
+      }), ", ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-conductor",
+        children: "PzzaCode vs Conductor"
+      }), " and ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-superset",
+        children: "PzzaCode vs Superset (Paradev)"
+      }), "."]
     })]
   });
 }

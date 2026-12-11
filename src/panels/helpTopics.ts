@@ -9,7 +9,7 @@ import { DOCS_PAGES, DOCS_SECTIONS, type DocSlug } from "../help/generated/docs"
 // navigation and app control only need to know which topics exist.
 const SECTIONS = [
   { id: "getting-started", icon: Rocket, topics: ["start", "setup", "permissions", "topbar", "new-session", "agents", "palette", "settings"] },
-  { id: "guides", icon: BookOpen, topics: ["run-multiple-claude-code-sessions", "claude-code-git-worktrees", "compare-claude-code-and-codex", "send-one-prompt-to-multiple-agents", "run-claude-code-over-ssh", "keep-claude-code-running", "claude-code-permission-prompts", "track-claude-code-usage-limits"] },
+  { id: "guides", icon: BookOpen, topics: ["run-multiple-claude-code-sessions", "claude-code-git-worktrees", "compare-claude-code-and-codex", "send-one-prompt-to-multiple-agents", "run-claude-code-over-ssh", "keep-claude-code-running", "claude-code-permission-prompts", "track-claude-code-usage-limits", "move-claude-code-session-to-another-machine", "migrate-from-conductor"] },
   { id: "workspace", icon: LayoutGrid, topics: ["tiles", "controls", "detach", "focus", "layout", "spacing", "workspaces", "snapshots", "restore", "broadcast"] },
   { id: "git", icon: GitBranch, topics: ["git", "ci", "shared-branch", "worktrees", "land", "changes", "review"] },
   { id: "terminal", icon: SquareTerminal, topics: ["links", "paths", "paste", "drop", "find", "search", "prompts", "code"] },

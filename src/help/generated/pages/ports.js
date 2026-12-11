@@ -12,13 +12,13 @@ function _createMdxContent(props) {
     children: [_jsx(PortsDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Port forwarding mirrors the ports a remote device listens on to localhost on this Mac, over SSH, so a dev server on Devbox opens at ", _jsx(_components.code, {
         children: "localhost:3000"
-      }), " and OAuth callbacks and cookies keep working. Set it up in ", _jsx(_components.strong, {
-        children: "Settings → Devices → Port forwarding"
-      }), ": pick the ", _jsx(_components.strong, {
-        children: "Source device"
-      }), " where the services run and the ", _jsx(_components.strong, {
-        children: "Receiver"
-      }), " where they should open, then turn forwarding on. Listening ports are forwarded automatically, so there is no list to maintain."]
+      }), " and OAuth callbacks and cookies keep working. Set it up on the remote device's page in ", _jsx(_components.strong, {
+        children: "Settings → Devices"
+      }), ": under ", _jsx(_components.strong, {
+        children: "Port forwarding"
+      }), ", turn on ", _jsx(_components.strong, {
+        children: "Forward this device's ports here"
+      }), ". Listening ports are forwarded automatically, so there is no list to maintain."]
     }), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Devices"
@@ -40,11 +40,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "The stop button on a row stops that service after you confirm: a container is stopped, otherwise its processes are terminated, on whichever device it runs. SSH, DNS, printing, remote desktop and the PzzaCode agent itself can never be stopped from here. System services and coding agents' helper ports stay hidden until you show them."
     }), "\n", _jsxs(_components.p, {
-      children: ["The ", _jsx(_components.strong, {
-        children: "Receiver"
-      }), " must be this device, since forwarding runs here, and the ", _jsx(_components.strong, {
-        children: "Source device"
-      }), " must be a remote one. ", _jsx(_components.strong, {
+      children: ["Ports always open on this Mac, since forwarding runs here, and they come from one remote device at a time: turning forwarding on for another device moves it there. ", _jsx(_components.strong, {
         children: "Forwarded"
       }), " only appears once you have added a remote device."]
     })]

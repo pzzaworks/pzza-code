@@ -39,6 +39,7 @@ function _createMdxContent(props) {
         children: "Cancel sync"
       }), " stops the remaining work, and repositories already in progress finish safely first. If something fails or needs your attention, it shows up in Notifications with the reason."]
     }), "\n", _jsx(_components.h2, {
+      id: "repositories",
       children: "Repositories"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
@@ -71,6 +72,7 @@ function _createMdxContent(props) {
         children: "~/Projects"
       }), " by default) must be inside your home folder, because Sync looks for the same path, relative to home, on every device. Projects are matched by their remote, not their folder name, so the same repository is recognized even if it sits at a different path on another device. If a device holds two copies of one project under the folder, that device is skipped for that project until only one copy remains."]
     }), "\n", _jsx(_components.h2, {
+      id: "preferences",
       children: "Preferences"
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {

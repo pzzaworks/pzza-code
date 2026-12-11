@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -24,6 +25,11 @@ function _createMdxContent(props) {
       children: ["In ", _jsx(_components.strong, {
         children: "Settings → Notifications → Preferences"
       }), " you can turn on system alerts for when the app is not focused, pause alerts for an hour, and switch off whole categories or single events. History stays on this device for 30 days, up to 300 entries."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["For Claude Code's own modes and allow rules, see ", _jsx(_components.a, {
+        href: "/docs/claude-code-permission-prompts",
+        children: "answer Claude Code permission prompts"
+      }), "."]
     })]
   });
 }

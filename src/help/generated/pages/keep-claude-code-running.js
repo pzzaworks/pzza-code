@@ -20,6 +20,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "A normal terminal window owns the programs started in it, so closing it stops Claude Code mid-task. tmux keeps the session alive on its own, without a window."
     }), "\n", _jsx(_components.h2, {
+      id: "quit-the-app-keep-the-sessions",
       children: "Quit the app, keep the sessions"
     }), "\n", _jsx(OverviewDemo, {}), "\n", _jsx(_components.p, {
       children: "There is nothing to set up:"
@@ -57,6 +58,7 @@ function _createMdxContent(props) {
         }), ", sessions run in that machine's tmux, so they keep going while your laptop sleeps."]
       }), "\n"]
     }), "\n", _jsx(_components.h2, {
+      id: "keep-the-mac-awake",
       children: "Keep the Mac awake"
     }), "\n", _jsxs(_components.p, {
       children: ["A sleeping Mac pauses its agents too. In ", _jsx(_components.strong, {
@@ -73,6 +75,7 @@ function _createMdxContent(props) {
         children: "Set up"
       }), " button that installs a small helper, approved once in System Settings → Login Items, so the Mac keeps running with the lid shut. Quit PzzaCode and normal sleep is back."]
     }), "\n", _jsx(_components.h2, {
+      id: "bring-everything-back-after-a-reboot",
       children: "Bring everything back after a reboot"
     }), "\n", _jsx(RestoreDemo, {}), "\n", _jsx(_components.p, {
       children: "A restart ends tmux along with its sessions, but snapshots remember what was running so you can start it all again in one go."
@@ -103,6 +106,7 @@ function _createMdxContent(props) {
         children: "Restore snapshots"
       }), "."]
     }), "\n", _jsx(_components.h2, {
+      id: "resume-one-conversation",
       children: "Resume one conversation"
     }), "\n", _jsxs(_components.p, {
       children: ["Starting a single agent by hand? ", _jsx(_components.strong, {
@@ -110,6 +114,17 @@ function _createMdxContent(props) {
       }), " in New session resumes the last conversation in that folder. Any earlier conversation waits in ", _jsx(_components.strong, {
         children: "Agent sessions"
       }), " in the menu bar."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Leaving the laptop for the night? ", _jsx(_components.a, {
+        href: "/docs/move-claude-code-session-to-another-machine",
+        children: "Move the session to an always-on machine"
+      }), " and it carries on there. Comparing tools for this: ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-claude-squad",
+        children: "a GUI for Claude Code in tmux"
+      }), " and ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-cmux",
+        children: "how cmux and PzzaCode handle restarts"
+      }), "."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Related:"

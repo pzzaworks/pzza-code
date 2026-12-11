@@ -124,6 +124,11 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                         ("keep-claude-code-running", "Keep sessions running"),
                         ("claude-code-permission-prompts", "Permission prompts"),
                         ("track-claude-code-usage-limits", "Usage limits"),
+                        (
+                            "move-claude-code-session-to-another-machine",
+                            "Move a session",
+                        ),
+                        ("migrate-from-conductor", "Migrate from Conductor"),
                     ],
                 ),
                 (

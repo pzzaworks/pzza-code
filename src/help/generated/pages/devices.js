@@ -13,30 +13,68 @@ function _createMdxContent(props) {
     children: [_jsx(DevicesDemo, {}), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Settings → Devices"
-      }), " lists every machine PzzaCode can run sessions on, starting with this one. To add another, fill in ", _jsx(_components.strong, {
+      }), " lists every machine PzzaCode can run sessions on, starting with this one. To add another, press ", _jsx(_components.strong, {
+        children: "Add device"
+      }), " on the ", _jsx(_components.strong, {
         children: "Add a device"
-      }), " at the bottom: a name, the ", _jsx(_components.strong, {
-        children: "Host / IP"
-      }), " (an SSH alias works) and, if you need one, the ", _jsx(_components.strong, {
-        children: "SSH user"
+      }), " tile. The dialog asks for a ", _jsx(_components.strong, {
+        children: "Device name"
+      }), ", the ", _jsx(_components.strong, {
+        children: "SSH target"
+      }), " (", _jsx(_components.code, {
+        children: "user@host"
+      }), " or an SSH alias), the ", _jsx(_components.strong, {
+        children: "Port"
+      }), " and, if you need one, an ", _jsx(_components.strong, {
+        children: "Identity file"
       }), ". Hosts from your ", _jsx(_components.code, {
         children: "~/.ssh/config"
-      }), " that are not added yet show up as chips that fill the form in one click. Then press ", _jsx(_components.strong, {
+      }), " show up as chips that fill the form in one click. Then press ", _jsx(_components.strong, {
         children: "Add device"
       }), "."]
     }), "\n", _jsxs(_components.p, {
-      children: ["PzzaCode only uses the SSH access you already have, and the other machine needs the PzzaCode agent. No agent there yet? ", _jsx(_components.strong, {
-        children: "Install agent over SSH"
-      }), " takes the SSH target, port and key, installs the agent over that connection, and then adds the device."]
+      children: ["PzzaCode only uses the SSH access you already have. Over that connection it installs the PzzaCode agent on the machine, along with Node.js, tmux and any other tool the agent needs that is missing there, and then adds the device. When the install needs the machine's sudo password, a terminal opens for you to type it, and the device is added once the install finishes. Does the machine already run the agent? ", _jsx(_components.strong, {
+        children: "Already set up?"
+      }), " opens a short form instead: a ", _jsx(_components.strong, {
+        children: "Name"
+      }), ", the ", _jsx(_components.strong, {
+        children: "Host or IP"
+      }), " and an optional ", _jsx(_components.strong, {
+        children: "SSH user"
+      }), ", then ", _jsx(_components.strong, {
+        children: "Add it"
+      }), "."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Click a device to expand it. You see its system, whether it is reachable, its uptime, CPU and memory, with ", _jsx(_components.strong, {
-        children: "More details"
-      }), " for the hostname, addresses, kernel and connection time. These refresh every 10 seconds. For live charts, processes, Docker and files, open the device in the ", _jsx(_components.a, {
+      children: ["Each device's tile shows its address, system, status and live CPU, memory and disk meters. ", _jsx(_components.strong, {
+        children: "Settings"
+      }), " on a tile opens the device's own page: ", _jsx(_components.strong, {
+        children: "About"
+      }), " with its system, kernel, CPU, memory, uptime, load, hostname, connection and addresses, then ", _jsx(_components.strong, {
+        children: "Live stats"
+      }), ", ", _jsx(_components.strong, {
+        children: "Project sync"
+      }), " and its live tmux ", _jsx(_components.strong, {
+        children: "Sessions"
+      }), ". A remote device's page also has ", _jsx(_components.strong, {
+        children: "Port forwarding"
+      }), ", and a remote Linux device's has ", _jsx(_components.strong, {
+        children: "Remote desktop"
+      }), ". The sessions list includes ones PzzaCode never opened: add one to a workspace from its menu, or end it after a confirmation. Ending kills the tmux session and everything running in it, and cannot be undone. ", _jsx(_components.strong, {
+        children: "Open hub"
+      }), " on a tile opens the device in the ", _jsx(_components.a, {
         href: "/docs/devices-hub",
         children: "Devices hub"
-      }), ". Below them are the device's live tmux sessions, including ones PzzaCode never opened: add one to a workspace from its menu, or terminate it after a confirmation. Terminating kills the tmux session and everything running in it, and cannot be undone."]
+      }), " for live charts, processes, Docker and files."]
     }), "\n", _jsx(_components.p, {
       children: "Sessions live in tmux on their own device, so they keep running when PzzaCode closes or the connection drops. The switch next to a device turns it off without removing it: it then leaves pickers, usage, sync, forwarding, remote desktop and the grid until you turn it back on."
+    }), "\n", _jsxs(_components.p, {
+      children: ["A Claude Code session can also ", _jsx(_components.a, {
+        href: "/docs/move-claude-code-session-to-another-machine",
+        children: "move to another device"
+      }), " with its uncommitted work and conversation. How this compares with relay-based remote access: ", _jsx(_components.a, {
+        href: "/compare/pzzacode-vs-superset",
+        children: "SSH devices vs relay remote access"
+      }), "."]
     })]
   });
 }

@@ -20,6 +20,7 @@ function _createMdxContent(props) {
         children: "Race"
       }), " task gives Claude Code and Codex the same prompt from the same base branch, each in its own worktree and tile. You compare the attempts in the task window, land the one you like better, and the rest are discarded after you confirm."]
     }), "\n", _jsx(_components.h2, {
+      id: "start-a-race",
       children: "Start a race"
     }), "\n", _jsx(TaskModesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open Tasks from the menu bar (", _jsx(Kbd, {
@@ -46,6 +47,7 @@ function _createMdxContent(props) {
         children: "pzza/"
       }), " branch. If one of the modes you picked never asks, the form names that agent before you start."]
     }), "\n", _jsx(_components.h2, {
+      id: "keep-the-race-fair",
       children: "Keep the race fair"
     }), "\n", _jsxs(_components.ul, {
       children: ["\n", _jsxs(_components.li, {
@@ -58,6 +60,7 @@ function _createMdxContent(props) {
         }), " Read what changed, run the tests on each attempt, and check what each agent left out. A confident summary is not a passing test suite."]
       }), "\n"]
     }), "\n", _jsx(_components.h2, {
+      id: "compare-the-attempts",
       children: "Compare the attempts"
     }), "\n", _jsx(TasksDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open the task and its ", _jsx(_components.strong, {
@@ -81,6 +84,7 @@ function _createMdxContent(props) {
         }), ", so you do not have to babysit both tiles."]
       }), "\n"]
     }), "\n", _jsx(_components.h2, {
+      id: "keep-the-winner",
       children: "Keep the winner"
     }), "\n", _jsxs(_components.p, {
       children: ["Select the attempt you want and press ", _jsx(_components.strong, {

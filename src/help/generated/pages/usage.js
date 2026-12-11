@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -38,6 +39,11 @@ function _createMdxContent(props) {
       }), " on a card, or an agent under ", _jsx(_components.strong, {
         children: "Other agents"
       }), ", opens its cost for today, yesterday and the last 30 days, with a daily token trend and a day by day breakdown. The costs are API price estimates from local token counts, not what you are billed, unless the agent records its own cost."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["For how Claude Code's 5-hour and weekly limits work and when they reset, see ", _jsx(_components.a, {
+        href: "/docs/track-claude-code-usage-limits",
+        children: "Track Claude Code usage limits and reset times"
+      }), "."]
     })]
   });
 }

@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
     h2: "h2",
     p: "p",
@@ -33,18 +34,24 @@ function _createMdxContent(props) {
         children: "Allow app window control"
       }), " on. That switch lets connected tools read and control terminals, edit files, change settings and manage sessions in this window, so turn it on only for integrations you trust. Consequential actions still ask you to confirm in the app. File, device and session tools keep working with window control off, except ending a session: you confirm that in an app window, which needs window control on."]
     }), "\n", _jsx(_components.h2, {
+      id: "an-agent-on-another-device",
       children: "An agent on another device"
     }), "\n", _jsxs(_components.p, {
-      children: ["To use the server from an agent on another machine, enter the ", _jsx(_components.strong, {
-        children: "App SSH host"
-      }), " this app runs on, then the absolute ", _jsx(_components.strong, {
-        children: "MCP script path"
-      }), ", and press ", _jsx(_components.strong, {
-        children: "Copy"
-      }), " to paste the configuration into that agent. ", _jsx(_components.strong, {
-        children: "Add"
-      }), " is not offered in this mode. The other device needs Node.js, the MCP package installed and key-based SSH access to the app host, with its host key already trusted. The app has to be running. Your credentials stay on the app host and no public port is opened."]
+      children: ["An agent on another machine uses the ", _jsx(_components.code, {
+        children: "pzzacode-mcp"
+      }), " server of that machine, which talks to the PzzaCode agent running there. Its file, device and session tools work on that machine on their own."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["To let it control this app window too, turn on the switch next to that device under ", _jsx(_components.strong, {
+        children: "Window control from other devices"
+      }), ", and confirm. It is off for every device until you turn it on, and it only works while ", _jsx(_components.strong, {
+        children: "Allow app window control"
+      }), " is on. The window then registers with that device's agent over the SSH connection PzzaCode already uses for it, and each device shows its status, such as ", _jsx(_components.strong, {
+        children: "Connected"
+      }), ". The other device needs Node.js and PzzaCode running. Its credentials never leave it and no port is opened. Turning the switch off, removing or disabling the device, or closing the window disconnects it."]
+    }), "\n", _jsx(_components.p, {
+      children: "Several devices can be allowed at once. Actions that ask you first also show which device sent them."
     }), "\n", _jsx(_components.h2, {
+      id: "automatic-repairs",
       children: "Automatic repairs"
     }), "\n", _jsxs(_components.p, {
       children: ["Every minute while the window is visible, PzzaCode checks the server entries installed on each device and repairs any that broke, keeping your configuration and private backups. Each device shows its latest result, such as ", _jsx(_components.strong, {
@@ -54,6 +61,11 @@ function _createMdxContent(props) {
       }), ". ", _jsx(_components.strong, {
         children: "Check now"
       }), " runs the check right away."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["To let Claude Code call these tools without asking each time, see ", _jsx(_components.a, {
+        href: "/docs/claude-code-permission-prompts#always-allow-mcp-tools",
+        children: "always allow MCP tools in Claude Code"
+      }), "."]
     })]
   });
 }

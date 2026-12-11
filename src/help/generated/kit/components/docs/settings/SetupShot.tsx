@@ -54,7 +54,8 @@ export function SetupShot() {
                   </div>
                   <header className="setup-page-head">
                     <div className="setup-head-copy">
-                      <h1 className="setup-step-title">What PzzaCode runs on</h1>
+                      {/* An h2 where the app has an h1: on a docs page the page title is the only h1. */}
+                      <h2 className="setup-step-title">What PzzaCode runs on</h2>
                       <p className="setup-step-body">Node.js runs the agent and tmux keeps terminals alive. Missing ones install themselves with Homebrew.</p>
                     </div>
                   </header>

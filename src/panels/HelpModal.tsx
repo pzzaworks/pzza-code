@@ -23,13 +23,21 @@ function openExternal(event: MouseEvent<HTMLAnchorElement>, url: string) {
   void openUrl(url).catch(() => { /* Rejected or unsupported addresses are simply not opened. */ });
 }
 
-/** A docs link: another docs page opens here in Help, anything else in the browser. */
-function DocLink({ href = "", children, onNavigate }: { href?: string; children?: ReactNode; onNavigate: (topic: HelpTopic) => void }) {
-  const docs = /^\/docs(?:\/([\w-]+))?\/?(?:#.*)?$/.exec(href);
+/** Opens a Help page, at one of its headings when `heading` names one. */
+type HelpNavigate = (topic: HelpTopic, heading?: string) => void;
+
+// The docs' heading ids (rehype-slug at sync time) inside the app's DOM: kept
+// apart from the app's own element ids.
+const headingId = (id: string) => `help-heading-${id}`;
+
+/** A docs link: another docs page opens here in Help (at its heading, for a #fragment), anything else in the browser. */
+function DocLink({ href = "", children, onNavigate }: { href?: string; children?: ReactNode; onNavigate: HelpNavigate }) {
+  const docs = /^\/docs(?:\/([\w-]+))?\/?(?:#(.*))?$/.exec(href);
   const topic = docs ? topicOfSlug(docs[1] ?? "index") : undefined;
+  const heading = docs?.[2] && /^[\w-]+$/.test(docs[2]) ? docs[2] : undefined;
   const url = href.startsWith("/") ? `${DOCS_SITE}${href}` : href;
   if (topic) {
-    return <a href={url} onClick={(event) => { event.preventDefault(); onNavigate(topic); }}>{children}</a>;
+    return <a href={url} onClick={(event) => { event.preventDefault(); onNavigate(topic, heading); }}>{children}</a>;
   }
   return <a href={url} target="_blank" rel="noopener noreferrer" onClick={(event) => openExternal(event, url)}>{children}</a>;
 }
@@ -64,7 +72,7 @@ function figure(Scene: ComponentType): ComponentType {
 }
 const FIGURES: Record<string, ComponentType> = Object.fromEntries(Object.entries(DOCS_SCENES).map(([tag, Scene]) => [tag, figure(Scene)]));
 
-function docsComponents(onNavigate: (topic: HelpTopic) => void): MdxComponents {
+function docsComponents(onNavigate: HelpNavigate): MdxComponents {
   return {
     ...FIGURES,
     Kbd,
@@ -72,8 +80,8 @@ function docsComponents(onNavigate: (topic: HelpTopic) => void): MdxComponents {
     ShortcutTable,
     a: ({ href, children }: { href?: string; children?: ReactNode }) => <DocLink href={href} onNavigate={onNavigate}>{children}</DocLink>,
     // The article's title is its h3, so the page's own headings sit under it.
-    h2: ({ children }: { children?: ReactNode }) => <h4 className="help-h">{children}</h4>,
-    h3: ({ children }: { children?: ReactNode }) => <h5 className="help-h">{children}</h5>,
+    h2: ({ id, children }: { id?: string; children?: ReactNode }) => <h4 className="help-h" id={id ? headingId(id) : undefined}>{children}</h4>,
+    h3: ({ id, children }: { id?: string; children?: ReactNode }) => <h5 className="help-h" id={id ? headingId(id) : undefined}>{children}</h5>,
     p: ({ children }: { children?: ReactNode }) => <p className="doc-p">{children}</p>,
     code: ({ children }: { children?: ReactNode }) => <code className="doc-code">{children}</code>,
     table: ({ children }: { children?: ReactNode }) => <table className="doc-keys help-table">{children}</table>,
@@ -153,7 +161,26 @@ export function HelpContent({ topic, request, onNavigate }: { topic: HelpTopic; 
   }, [request, topic]);
   const navigate = useRef(onNavigate);
   navigate.current = onNavigate;
-  const components = useMemo(() => docsComponents((target) => { paged.current = true; navigate.current(target); }), []);
+  const current = useRef(topic);
+  current.current = topic;
+  // A link to a heading: the page opens (unless it is this one), then scrolls there.
+  const [heading, setHeading] = useState<{ topic: HelpTopic; id: string; serial: number }>();
+  const components = useMemo(() => docsComponents((target, id) => {
+    if (id) setHeading((previous) => ({ topic: target, id, serial: (previous?.serial ?? 0) + 1 }));
+    if (target === current.current) return;
+    paged.current = true;
+    navigate.current(target);
+  }), []);
+  const article = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!heading || heading.topic !== topic) return;
+    // A frame later: Settings scrolls a newly opened page to its top in its own
+    // effect, which runs after this one.
+    const frame = requestAnimationFrame(() => {
+      article.current?.querySelector(`#${CSS.escape(headingId(heading.id))}`)?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [heading, topic]);
   const muted = useRootProperty("--muted");
   const page = helpPage(topic);
   const Content = DOCS_CONTENT[helpSlug(topic)];
@@ -163,7 +190,7 @@ export function HelpContent({ topic, request, onNavigate }: { topic: HelpTopic; 
   const next = HELP_ORDER[index + 1];
   const position = section.topics.findIndex((id) => id === topic);
   const go = (target: HelpTopic) => { paged.current = true; onNavigate(target); };
-  return <article className="help-article" key={topic} data-help-topic={topic}>
+  return <article className="help-article" key={topic} data-help-topic={topic} ref={article}>
     <span className="help-crumb">{section.label} · {position + 1} of {section.topics.length}</span>
     <div className="help-article-head" tabIndex={-1} ref={head}>
       <div>
