@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.3.0",
   "author": "Berke (pzzaworks)",
-  "description": "Every terminal, every agent, one grid. A grid terminal manager for agentic coding - run, watch and orchestrate many terminals and AI coding agents across your machines.",
+  "description": "Every terminal, every agent, one grid. Open-source macOS app for running AI coding agents in a grid: 29 agents like Claude Code and Codex, side by side in tmux-backed terminals.",
   "license": "MIT",
   "type": "module",
   "scripts": {

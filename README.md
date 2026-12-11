@@ -2,8 +2,13 @@
   <img src=".github/banner.webp" alt="PzzaCode" width="100%" />
 </p>
 
+<h3 align="center">Every terminal, every agent, one grid.</h3>
+
 <p align="center">
-  Every terminal, every agent, one grid. A grid terminal manager for agentic coding - run and watch many terminals and AI coding agents across your machines.
+  <a href="https://code.pzza.works/api/download/macos">Download</a> ·
+  <a href="https://code.pzza.works/docs">Docs</a> ·
+  <a href="https://code.pzza.works/changelogs">Changelog</a> ·
+  <a href="https://github.com/pzzaworks/pzza-code/releases">Releases</a>
 </p>
 
 <p align="center">
@@ -15,7 +20,22 @@
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
 </p>
 
-Every tile is a live terminal - a shell or a coding agent (Claude Code, Codex and more) - backed by a **tmux** session on the device. Closing the app just detaches: everything keeps running and comes back exactly where you left it.
+PzzaCode is an open-source macOS app for running AI coding agents in a grid: Claude Code, Codex and the rest of its 29 coding agents side by side. Every tile is a live terminal - a shell or a coding agent - backed by a **tmux** session on the device. Closing the app just detaches: everything keeps running and comes back exactly where you left it.
+
+**[Website](https://code.pzza.works)** · **[Download for macOS (Apple Silicon)](https://code.pzza.works/api/download/macos)**
+
+<p align="center">
+  <img src=".github/screenshot.png" alt="PzzaCode running four Claude Code sessions side by side in its grid" width="100%" />
+</p>
+
+## Why PzzaCode
+
+- **Every agent in one grid** - 29 coding agents or a plain shell, each in its own live terminal tile, instead of one app per vendor.
+- **Nothing stops when you close the app** - sessions live in tmux on the device, so quitting only detaches and every agent keeps working.
+- **Your machines, not a cloud** - Macs and Linux boxes join over SSH, with their ports forwarded to localhost and your projects kept in sync.
+- **Sessions move with you** - move a running Claude Code or shell session to another device with its branch, unpushed commits and uncommitted files.
+- **Best of N built in** - race several agents on one prompt, each in its own git worktree, and land the best attempt as a pull request or a merge.
+- **Free and MIT-licensed** - no paid tier and no cloud service of its own.
 
 ## Features
 
@@ -37,7 +57,28 @@ Every tile is a live terminal - a shell or a coding agent (Claude Code, Codex an
 - **Voice dictation** - speak into any tile with an on-device Whisper model; the audio never leaves your Mac.
 - **MCP** - a built-in MCP server lets Claude Code, Codex, OpenCode, Cursor, Windsurf or Zed open sessions, arrange tiles and save snapshots.
 
+## How it compares
+
+|  | PzzaCode | [Claude Squad](https://github.com/smtg-ai/claude-squad) | [cmux](https://cmux.com/) | [Emdash](https://emdash.com/) (Classic) | [Paradev](https://paradev.com/) (formerly Superset) | [Conductor](https://www.conductor.build/) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Interface | Desktop app, a grid of terminal tiles | Terminal UI (`cs`) | Native macOS terminal | Desktop app | Desktop app, CLI and mobile apps | Desktop app |
+| Agents supported | 29 CLI agents | Claude Code by default; Codex, Gemini, Aider and other local agents | Any terminal agent | 34 CLI agents | Built-in set plus any CLI agent | Claude Code, Codex, Cursor, OpenCode, Muse Code, Antigravity |
+| Git worktree tasks and Best of N | Worktree per session or task; Best of N races | Worktree per agent; Best of N not documented | Worktrees set up by you; Best of N not documented | Worktree per agent; Best of N not documented | Worktree per agent; Race agents recipe | Worktree per workspace; approaches compared by hand |
+| Remote devices over SSH | Mac and Linux, with port forwarding and project sync | Not documented | `cmux ssh` workspaces | SSH/SFTP | Another host through Paradev Relay (Pro) | Not on your own machines |
+| Move a running session to another device | Claude Code and shell sessions, with uncommitted work | Not documented | Stopped Claude Code sessions only (`cmux session move`) | Not documented | Not documented | Not documented |
+| Sessions survive closing the app | Yes, tmux on each device | Runs in tmux; tasks complete in the background | Restores layout and supported agents; no live process checkpoint | tmux keeps agent sessions alive across reconnects | Terminals keep running when you close or update the app | Local agents survive app restarts and updates |
+| Built-in MCP server | Yes: agents open sessions, arrange tiles and save snapshots | Not documented | `cmux mcp serve`, in the nightly docs | Manages the agents' MCP configs only | Yes | Hosted, for cloud workspaces |
+| On-device voice dictation | Yes, a local Whisper model | Not documented | macOS system dictation; on-device in the iOS beta | Not built in (Claude Code's own `/voice`) | Dictation in the mobile app; desktop not documented | Yes, Apple's on-device dictation (macOS 26) |
+| Platforms | macOS on Apple Silicon; remote devices on macOS and Linux | Release builds for macOS, Linux and Windows; needs tmux | macOS | macOS, Windows, Linux | macOS, experimental Linux; iOS and Android (Pro) | macOS; iOS app |
+| License | MIT | AGPL-3.0 | GPL-3.0-or-later (server parts BUSL-1.1) | Apache-2.0 | MIT | Proprietary |
+
+Every fact about another tool comes from its own README, docs or changelog, read in December 2026; "Not documented" means its own pages do not say. Sources: [Claude Squad README](https://github.com/smtg-ai/claude-squad/blob/main/README.md) · cmux [README](https://github.com/manaflow-ai/cmux), [SSH](https://cmux.com/docs/ssh), [session restore](https://cmux.com/docs/session-restore), [MCP](https://cmux.com/docs/nightly/next/mcp), [changelog](https://cmux.com/docs/changelog) · Emdash [README](https://github.com/generalaction/emdash), [docs](https://emdash.com/docs), [remote development](https://emdash.com/docs/remote-development), [MCP](https://emdash.com/docs/library/mcp), [changelog](https://emdash.com/changelog) · Paradev [README](https://github.com/ParadevAI/Paradev), [install](https://docs.paradev.com/install), [remote access](https://docs.paradev.com/remote-access), [race agents](https://docs.paradev.com/recipes/race-agents), [MCP server](https://docs.paradev.com/mcp-server), [mobile](https://docs.paradev.com/mobile) · Conductor [docs](https://www.conductor.build/docs), [terms](https://www.conductor.build/terms), [parallel agents](https://www.conductor.build/docs/concepts/parallel-agents), [cloud FAQ](https://www.conductor.build/docs/cloud/faq), [MCP](https://www.conductor.build/docs/api/mcp), [changelog 0.103.0](https://www.conductor.build/changelog/0.103.0-antigravity-in-conductor). The full comparison, with a source for every cell, is at [code.pzza.works/compare/parallel-coding-agent-tools](https://code.pzza.works/compare/parallel-coding-agent-tools).
+
 ## Getting Started
+
+**[Download PzzaCode for macOS (Apple Silicon)](https://code.pzza.works/api/download/macos)** and open it. A short [first-launch setup](https://code.pzza.works/docs/setup) installs Node.js and tmux with Homebrew and asks for the macOS permissions it needs. Older versions are on the [All releases](https://github.com/pzzaworks/pzza-code/releases) page.
+
+### Build from source
 
 Install the agent on a device (Node 18+ and tmux required):
 
