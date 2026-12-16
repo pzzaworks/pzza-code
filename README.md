@@ -190,7 +190,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --release --lib
 
 ## Community
 
-Questions, ideas and feedback are welcome in [GitHub Discussions](https://github.com/pzzaworks/pzza-code/discussions). Report bugs in [Issues](https://github.com/pzzaworks/pzza-code/issues).
+Questions, ideas and feedback are welcome in [GitHub Discussions](https://github.com/pzzaworks/pzza-code/discussions). Report bugs in [Issues](https://github.com/pzzaworks/pzza-code/issues). Report security vulnerabilities privately through [GitHub's vulnerability reporting](https://github.com/pzzaworks/pzza-code/security/advisories/new), never in public issues.
+
+Before opening a pull request, read the [contributing guide](https://github.com/pzzaworks/.github/blob/main/CONTRIBUTING.md).
 
 ## License
 
