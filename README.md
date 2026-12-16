@@ -8,16 +8,18 @@
   <a href="https://code.pzza.works/api/download/macos">Download</a> ·
   <a href="https://code.pzza.works/docs">Docs</a> ·
   <a href="https://code.pzza.works/changelogs">Changelog</a> ·
-  <a href="https://github.com/pzzaworks/pzza-code/releases">Releases</a>
+  <a href="https://github.com/pzzaworks/pzza-code/releases">Releases</a> ·
+  <a href="https://github.com/pzzaworks/pzza-code/discussions">Discussions</a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/pzzaworks/pzza-code/releases/latest"><img src="https://img.shields.io/github/v/release/pzzaworks/pzza-code?label=release" alt="Latest release" /></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
   <a href="https://tauri.app/"><img src="https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white" alt="Tauri" /></a>
   <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" alt="React" /></a>
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-CE412B?logo=rust&logoColor=white" alt="Rust" /></a>
   <a href="https://github.com/tmux/tmux"><img src="https://img.shields.io/badge/tmux-1BB91F?logo=tmux&logoColor=white" alt="tmux" /></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
 </p>
 
 PzzaCode is an open-source macOS app for running AI coding agents in a grid: Claude Code, Codex and the rest of its 29 coding agents side by side. Every tile is a live terminal - a shell or a coding agent - backed by a **tmux** session on the device. Closing the app just detaches: everything keeps running and comes back exactly where you left it.
@@ -27,6 +29,20 @@ PzzaCode is an open-source macOS app for running AI coding agents in a grid: Cla
 [![PzzaCode demo](.github/demo.gif)](https://youtu.be/kcWcO2GuwiQ)
 
 <p align="center"><a href="https://youtu.be/kcWcO2GuwiQ">Watch the full 4K demo on YouTube</a> (0:31)</p>
+
+## Contents
+
+- [Why PzzaCode](#why-pzzacode)
+- [Features](#features)
+- [Supported agents](#supported-agents)
+- [Screenshot](#screenshot)
+- [Getting started](#getting-started)
+- [Build from source](#build-from-source)
+- [Project structure](#project-structure)
+- [Running tests](#running-tests)
+- [Documentation](#documentation)
+- [Community](#community)
+- [License](#license)
 
 ## Why PzzaCode
 
@@ -51,39 +67,88 @@ PzzaCode is an open-source macOS app for running AI coding agents in a grid: Cla
 - **Move sessions between devices** - move a Claude Code or shell session to another device with its branch, unpushed commits and uncommitted files; Claude Code continues the same conversation there.
 - **Devices hub** - live CPU, memory, disk and temperature for every device, plus processes, Docker, files and a remote desktop to a Linux (GNOME) device over an SSH-tunneled RDP session.
 - **Project sync** - keep the same git repos on every device: clone what is missing, stash local edits, align to `development` or `main` and carry `.env` files across. Every project and device can opt out.
+- **Git protection** - for repositories you choose, commits, pushes and pull requests are scanned for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) through pre-commit and pre-push hooks and the MCP tools, so credentials and environment files stay out of your remotes.
 - **Agent usage and multi-account** - Claude and Codex 5-hour and weekly limits with reset times, cost for your other agents, and several Claude or Codex accounts tracked side by side.
 - **Code editor** - read and edit files beside the terminal, local or remote.
 - **Quick Chat** - ask an agent something from a dropdown without opening a tile.
 - **Voice dictation** - speak into any tile with an on-device Whisper model; the audio never leaves your Mac.
 - **MCP** - a built-in MCP server lets Claude Code, Codex, OpenCode, Cursor, Windsurf or Zed open sessions, arrange tiles and save snapshots.
 
-## Where PzzaCode goes further
+More on how PzzaCode differs from other tools, with a source for every fact about them, is at [code.pzza.works/compare](https://code.pzza.works/compare).
 
-- **Remote devices over SSH** - add Mac and Linux devices, with port forwarding and project sync.
-- **Move a running session to another device** - Claude Code and shell sessions move with their uncommitted work.
+## Supported agents
 
-More on how it differs from other tools, with a source for every fact about them, is at [code.pzza.works/compare](https://code.pzza.works/compare).
+The agent catalog lives in [`server/lib/session-agents.js`](server/lib/session-agents.js). The app lists 20 agents first and marks the other 9 as limited support.
 
-## Getting Started
+| | Agents |
+| --- | --- |
+| **Agents** | Claude Code, Codex, OpenCode, Gemini CLI, Cursor Agent, GitHub Copilot CLI, Pi, Cline, goose, Antigravity CLI, Qwen Code, Crush, Kilo Code, Grok Build, Amp, Factory Droid, Kiro CLI, CodeBuddy Code, Kimi Code, Devin CLI |
+| **More agents** (limited support) | Mistral Vibe, Aider, Warp Agent, Auggie, Letta Code, Qoder CLI, ForgeCode, Rovo Dev, Junie |
 
-**[Download PzzaCode for macOS (Apple Silicon)](https://code.pzza.works/api/download/macos)** and open it. A short [first-launch setup](https://code.pzza.works/docs/setup) installs Node.js and tmux with Homebrew and asks for the macOS permissions it needs. Older versions are on the [All releases](https://github.com/pzzaworks/pzza-code/releases) page.
+PzzaCode runs each agent's own CLI in a terminal; install the agents you want to use on the device that runs them. The first-launch setup lists the agents it finds.
 
-### Build from source
+## Screenshot
 
-Install the agent on a device (Node 18+ and tmux required):
+![PzzaCode with four Claude Code sessions in a grid](.github/screenshot.png)
+
+## Getting started
+
+**[Download PzzaCode for macOS (Apple Silicon)](https://code.pzza.works/api/download/macos)** and open it. A short [first-launch setup](https://code.pzza.works/docs/setup) installs Node.js and tmux with Homebrew and asks for the macOS permissions it needs. Older versions are on the [Releases](https://github.com/pzzaworks/pzza-code/releases) page.
+
+The app updates itself from GitHub Releases. Release notes for each version are in [`release-notes/`](release-notes) and on the [changelog](https://code.pzza.works/changelogs).
+
+To add another machine, open **Add a device** in the app: it installs the PzzaCode agent on any Mac or Linux box you can SSH into. See [Devices](https://code.pzza.works/docs/devices).
+
+## Build from source
+
+### Requirements
+
+- macOS on Apple Silicon for the desktop app
+- Node.js 18 or newer and npm
+- tmux
+- A Rust toolchain, the Xcode Command Line Tools and CMake (the native side builds whisper.cpp for dictation)
+
+### Device agent
+
+The app talks to a PzzaCode agent on each device. [`install.sh`](install.sh) sets it up on the current machine, installs its prerequisites (Node.js 18+, tmux and, on Linux, the tools it needs) where it can, and registers it as a background service. It is safe to re-run:
 
 ```bash
 ./install.sh
 ```
 
-Run the app:
+It runs on macOS and on Linux with `apt-get`, `dnf`, `zypper`, `pacman` or `apk`. The agent listens on port 5190 unless you set `PORT`.
+
+### Desktop app
 
 ```bash
 npm install
-npm run dev
+npm run tauri dev
 ```
 
-Open the printed URL. From **Add a device** in the setup wizard you can install the agent on any other machine you can SSH into.
+`tauri dev` fetches the pinned ONNX Runtime used by dictation, bundles the MCP server and starts the Vite dev server on `http://localhost:1420` before it opens the native window.
+
+`npm run dev` on its own starts only the Vite dev server. Opened in a regular browser, the interface runs in a themed preview mode without the native features.
+
+### Other scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Type-checks with `tsc` and builds the web frontend into `dist/` |
+| `npm run build:mcp` | Bundles the MCP server into `build/mcp/server.js` |
+| `npm run build:local` | Builds a signed `PzzaCode.app` for this Mac only; needs a Developer ID Application certificate in the keychain (or `APPLE_SIGNING_IDENTITY`) |
+| `npm run sync:help` | Regenerates the in-app Help pages from the website docs |
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| [`src/`](src) | React and TypeScript interface: grid, tiles, workspaces, panels, editor, Help |
+| [`src-tauri/`](src-tauri) | Tauri 2 native shell in Rust: windows, local tmux, SSH, port forwarding, dictation, RDP |
+| [`server/`](server) | Device agent in Node.js (`node-pty`, `ws`): terminals, ports, git, sync and saved state |
+| [`mcp/`](mcp) | MCP server that exposes sessions, ports and app control to coding agents |
+| [`scripts/`](scripts) | Build, release, Help sync and agent catalog scripts |
+| [`release-notes/`](release-notes) | Notes for each release |
+| [`install.sh`](install.sh) | Device agent installer for macOS and Linux |
 
 ## Running tests
 
@@ -116,6 +181,16 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked --release --lib
 ```
 
 `npm run test:native:full` runs the same tests plus the ignored ones, which need the installed speech models, the microphone or a macOS login session.
+
+## Documentation
+
+- [Docs](https://code.pzza.works/docs) - setup, tiles, workspaces, devices, sync, MCP, shortcuts and guides. The same pages ship inside the app under Help.
+- [Changelog](https://code.pzza.works/changelogs) - what changed in each release.
+- [Compare](https://code.pzza.works/compare) - how PzzaCode differs from other tools.
+
+## Community
+
+Questions, ideas and feedback are welcome in [GitHub Discussions](https://github.com/pzzaworks/pzza-code/discussions). Report bugs in [Issues](https://github.com/pzzaworks/pzza-code/issues).
 
 ## License
 
