@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Brain, FoldVertical, Info, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Brain, Clock, Download, FoldVertical, Info, Loader2, RefreshCw } from "lucide-react";
 import { compactSessionAgent, fetchSessionAgentsCost, type SessionAgentsCost, type SessionAgentUsage, type SessionContext, type SessionCost } from "../serverApi";
-import { sessionAgent } from "../../server/lib/session-agents.js";
+import { SESSION_AGENTS_PROTOCOL, sessionAgent } from "../../server/lib/session-agents.js";
 import { AgentIcon } from "../icons/AgentIcon";
 import { AsyncButton } from "../ui/AsyncButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
@@ -11,6 +11,9 @@ import { agentBrand, barColor } from "../panels/UsageMenu";
 import { fmtCost, fmtTokens } from "../panels/UsageSpend";
 import { hasPendingPermission } from "../state/permissionPrompts";
 import { useStore } from "../state/store";
+import { notify } from "../state/notifications";
+import { deviceHost } from "../devices";
+import { updateDeviceAgent } from "../deviceAgentUpdate";
 import { Switch } from "../ui/Switch";
 import { detectPermissionPrompt } from "../terminal/permissionPrompts";
 import { paneLines } from "../terminal/paneMode";
@@ -71,17 +74,20 @@ function windowNote(context: SessionContext): string {
 interface Compacting { since: number; sawBusy: boolean }
 
 // Why one agent cannot be compacted now, or null. The device checks the same
-// before typing; this keeps the button honest without a round trip.
-function compactBlocked(entry: SessionAgentUsage, tileId: string, compacting: boolean): string | null {
+// before typing; this keeps the button honest without a round trip. `queue`
+// marks the one reason that passes on its own (it is working): a click then
+// asks the device to compact once the agent is idle.
+function compactBlocked(entry: SessionAgentUsage, tileId: string, compacting: boolean, canQueue = true): { reason: string; queue: boolean } | null {
   const agent = sessionAgent(entry.agent);
   const label = agent?.label ?? "This agent";
-  if (!agent?.compact) return `${label} has no compact command.`;
-  if (compacting) return "Compacting...";
-  if (!entry.active) return "Only the active pane of a window can be compacted. Select this pane in tmux first.";
-  if (entry.inMode) return "The pane is in copy mode. Leave it first.";
-  if (hasPendingPermission(tileId)) return "Waiting on an approval prompt. Answer it first.";
-  if (entry.state === "busy") return `${label} is working. Compact once it is idle.`;
-  if (entry.state !== "idle") return `Not sure ${label} is idle, so it cannot be compacted now.`;
+  const no = (reason: string) => ({ reason, queue: false });
+  if (!agent?.compact) return no(`${label} has no compact command.`);
+  if (compacting) return no("Compacting...");
+  if (!entry.active) return no("Only the active pane of a window can be compacted. Select this pane in tmux first.");
+  if (entry.inMode) return no("The pane is in copy mode. Leave it first.");
+  if (hasPendingPermission(tileId)) return no("Waiting on an approval prompt. Answer it first.");
+  if (entry.state === "busy") return canQueue ? { reason: `${label} is working. Click to compact once it is idle.`, queue: true } : no(`${label} is working. Compact once it is idle.`);
+  if (entry.state !== "idle") return no(`Not sure ${label} is idle, so it cannot be compacted now.`);
   return null;
 }
 
@@ -89,15 +95,14 @@ function compactBlocked(entry: SessionAgentUsage, tileId: string, compacting: bo
 // (the fullest). Same radio as the top bar's Agent usage limits.
 interface ContextPin { pinned: boolean; auto: boolean; onToggle: () => void }
 
-function ContextMeter({ context, onCompact, blocked, agentName, pin }: {
-  context: SessionContext; onCompact: () => void; blocked: string | null; agentName: string; pin: ContextPin | null;
+function ContextMeter({ context, onCompact, action, disabled, agentName, pin }: {
+  context: SessionContext; onCompact: () => void; action: string; disabled: boolean; agentName: string; pin: ContextPin | null;
 }) {
   const percent = contextPercent(context);
   const shown = percent === null ? null : Math.min(100, Math.max(0, percent));
   const limit = context.window ? fmtTokens(context.window) : null;
   const text = percent === null ? `${fmtTokens(context.tokens)} tokens` : `${percent}% of ${limit}`;
   const title = `${agentName} context: ${fmtTokens(context.tokens)} tokens${limit ? ` of ${limit}` : ""}. ${windowNote(context)}`;
-  const action = blocked ?? `Compact ${agentName}'s conversation`;
   return (
     <div className="usage-bar-row tile-usage-context">
       <div className="usage-bar-top">
@@ -120,7 +125,7 @@ function ContextMeter({ context, onCompact, blocked, agentName, pin }: {
         ) : null}
       </div>
       {shown === null ? null : (
-        <button type="button" className="tile-usage-meter" disabled={blocked !== null} title={action} aria-label={`${text} context used. ${action}`} onClick={onCompact}>
+        <button type="button" className="tile-usage-meter" disabled={disabled} title={action} aria-label={`${text} context used. ${action}`} onClick={onCompact}>
           <span className="usage-bar">
             <span className="usage-bar-fill" style={{ width: `${shown}%`, background: barColor(shown) }} />
           </span>
@@ -130,12 +135,16 @@ function ContextMeter({ context, onCompact, blocked, agentName, pin }: {
   );
 }
 
-function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, pin }: {
-  entry: SessionAgentUsage; multiWindow: boolean; tileId: string; compacting: boolean; error: string | undefined; onCompact: () => void; pin: ContextPin | null;
+function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, pin, canQueue }: {
+  entry: SessionAgentUsage; multiWindow: boolean; tileId: string; compacting: boolean; error: string | undefined; onCompact: () => void; pin: ContextPin | null; canQueue: boolean;
 }) {
   const brand = agentBrand(entry.agent, sessionAgent(entry.agent)?.label ?? entry.agent);
   const usage = entry.usage;
-  const blocked = compactBlocked(entry, tileId, compacting);
+  const blocked = compactBlocked(entry, tileId, compacting, canQueue);
+  // A compact the device holds until the agent is idle: the button cancels it.
+  const queued = entry.compactQueued === true && !compacting;
+  const action = queued ? `Compacts once ${brand.name} is idle. Click to cancel.` : blocked?.reason ?? `Compact ${brand.name}'s conversation`;
+  const disabled = !queued && blocked !== null && !blocked.queue;
   const known = priced(usage) && usage.found ? usage : null;
   const tokens = known?.tokens ?? null;
   return (
@@ -149,8 +158,8 @@ function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, p
         {known ? <span className="tile-usage-cost" title={agentCostTitle(known)}>
           {costLabel(known.cost, known.pricedCost)}
         </span> : null}
-        <AsyncButton className="btn btn-sm tile-usage-compact" icon={FoldVertical} iconSize={12} loading={compacting} disabled={blocked !== null} title={blocked ?? `Compact ${brand.name}'s conversation`} onClick={onCompact}>
-          {compacting ? "Compacting" : "Compact"}
+        <AsyncButton className={`btn btn-sm tile-usage-compact ${queued ? "is-queued" : ""}`} icon={queued ? Clock : FoldVertical} iconSize={12} loading={compacting} disabled={disabled} title={action} onClick={onCompact}>
+          {compacting ? "Compacting" : queued ? "Queued" : blocked?.queue ? "When idle" : "Compact"}
         </AsyncButton>
       </div>
       {!usage || (priced(usage) && !usage.found) ? (
@@ -166,11 +175,43 @@ function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, p
             <span><b>{fmtTokens(tokens.output)}</b> out</span>
             <span>cache <b>{fmtTokens(tokens.cacheRead)}</b> / <b>{fmtTokens(tokens.cacheWrite)}</b></span>
           </div> : null}
-          {usage.context ? <ContextMeter context={usage.context} onCompact={onCompact} blocked={blocked} agentName={brand.name} pin={pin} /> : null}
+          {usage.context ? <ContextMeter context={usage.context} onCompact={onCompact} action={action} disabled={disabled} agentName={brand.name} pin={pin} /> : null}
           {entry.shared ? <p className="usage-estimate-note" role="note"><Info size={12} aria-hidden="true" /><span>Same conversation as another pane, counted once in the totals.</span></p> : null}
         </div>
       )}
       {error ? <div className="usage-err" role="alert">{error}</div> : null}
+    </div>
+  );
+}
+
+// The device's agent predates session usage: update it from here. The update
+// keeps the port and role it runs with; when sudo needs a password it moves to
+// a terminal, as adding a device does.
+function OutdatedAgent({ host, onUpdated, partly = false }: { host: string; onUpdated: () => void; partly?: boolean }) {
+  const name = useStore((state) => state.devices.find((device) => deviceHost(device) === host || device.host === host)?.name ?? host);
+  const [phase, setPhase] = useState<"idle" | "updating" | "terminal" | "failed">("idle");
+  const [reason, setReason] = useState<string | null>(null);
+  const update = async () => {
+    setPhase("updating");
+    setReason(null);
+    const result = await updateDeviceAgent(host);
+    if (result.ok) {
+      setPhase("idle");
+      notify({ category: "app", event: "setup-installed", title: "Agent updated", body: `${name} runs this app's agent now.` });
+      onUpdated();
+      return;
+    }
+    setPhase(result.terminal ? "terminal" : "failed");
+    setReason(result.error);
+  };
+  return (
+    <div className="tile-usage-outdated">
+      <p><AlertTriangle size={14} className="sw-warn" aria-hidden="true" /><span>{partly ? `${name}'s PzzaCode agent is older than this app: Compact when idle and its input check need the update.` : `${name}'s PzzaCode agent is older than this app. Update it to see cost and context for these agents.`}</span></p>
+      {phase === "terminal" ? <p className="muted">Finish the update in the terminal that opened, then refresh.</p> : null}
+      {phase === "failed" && reason ? <div className="usage-err" role="alert">{reason}</div> : null}
+      <AsyncButton className="btn btn-sm" icon={Download} iconSize={12} loading={phase === "updating"} onClick={() => void update()}>
+        {phase === "updating" ? "Updating" : "Update agent"}
+      </AsyncButton>
     </div>
   );
 }
@@ -182,9 +223,13 @@ function panelStyle(anchor: DOMRect): CSSProperties {
   return { position: "fixed", top: "auto", right: "auto", left, bottom: window.innerHeight - anchor.top + 6, width: PANEL_WIDTH, maxWidth: `calc(100vw - ${2 * EDGE}px)`, maxHeight: Math.max(160, anchor.top - 2 * EDGE) };
 }
 
-export function TileAgentUsage({ tileId, session, window: windowIndex, visible }: { tileId: string; session: string; window?: number; visible: boolean }) {
+// host: the device the session runs on ("" = this one); its agents are read and
+// compacted there, through that device's own agent.
+export function TileAgentUsage({ tileId, session, window: windowIndex, host, visible }: { tileId: string; session: string; window?: number; host: string; visible: boolean }) {
   const [data, setData] = useState<SessionAgentsCost | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The device's agent predates this route: the item stays, muted, to say so.
+  const [outdated, setOutdated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
@@ -221,19 +266,22 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, visible }
     setLoading(true);
     // A device that does not answer is given up on, like an unmount aborts.
     const timeout = setTimeout(() => controller.abort(), 20_000);
-    fetchSessionAgentsCost(session, windowIndex, controller.signal, fresh)
-      .then((next) => { setData(next); setError(null); })
+    fetchSessionAgentsCost(session, windowIndex, controller.signal, fresh, host)
+      .then((next) => { setData(next); setError(null); setOutdated(false); })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
         setError(reason instanceof Error ? reason.message : "Session usage is unavailable.");
+        setOutdated(reason instanceof Error && reason.cause === 404);
       })
       .finally(() => {
         clearTimeout(timeout);
         if (request.current === controller) { request.current = null; setLoading(false); }
       });
-  }, [session, windowIndex]);
+  }, [host, session, windowIndex]);
   useEffect(() => () => request.current?.abort(), []);
 
+  // A device whose agent predates queued compacts and the input check.
+  const stale = !!host && !!data && (data.protocol ?? 1) < SESSION_AGENTS_PROTOCOL;
   const anyCompacting = Object.keys(compacting).length > 0;
   const interval = anyCompacting ? COMPACTING_MS : open ? OPEN_MS : visible ? SUMMARY_MS : null;
   useEffect(() => {
@@ -288,28 +336,39 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, visible }
   }, [open]);
 
   const compact = useCallback(async (entry: SessionAgentUsage) => {
-    if (compactBlocked(entry, tileId, compacting[entry.pane] !== undefined)) return;
+    const blocked = compactBlocked(entry, tileId, compacting[entry.pane] !== undefined, !stale);
+    const cancel = entry.compactQueued === true;
+    if (blocked && !blocked.queue && !cancel) return;
     setCompactErrors((current) => Object.fromEntries(Object.entries(current).filter(([pane]) => pane !== entry.pane)));
     try {
-      // An approval prompt on the agent's screen would take the keys: read
-      // the pane right before sending, as the device cannot.
-      const lines = await paneLines({ session, window: entry.window });
-      let end = lines.length;
-      while (end > 0 && !lines[end - 1].trim()) end--;
-      if (detectPermissionPrompt({ rows: lines.slice(Math.max(0, end - SCREEN_ROWS), end) }, entry.agent)) {
-        throw new Error("Waiting on an approval prompt. Answer it first.");
+      if (cancel) {
+        await compactSessionAgent(session, windowIndex, entry.pane, AbortSignal.timeout(15_000), host, "cancel");
+        load(true);
+        return;
       }
-      await compactSessionAgent(session, windowIndex, entry.pane, AbortSignal.timeout(15_000));
-      setCompacting((current) => ({ ...current, [entry.pane]: { since: Date.now(), sawBusy: false } }));
+      // Working: the device holds the compact and sends it once the agent is idle.
+      const queue = blocked?.queue === true;
+      if (!queue) {
+        // An approval prompt on the agent's screen would take the keys: read
+        // the pane right before sending.
+        const lines = await paneLines({ host, session, window: entry.window });
+        let end = lines.length;
+        while (end > 0 && !lines[end - 1].trim()) end--;
+        if (detectPermissionPrompt({ rows: lines.slice(Math.max(0, end - SCREEN_ROWS), end) }, entry.agent)) {
+          throw new Error("Waiting on an approval prompt. Answer it first.");
+        }
+      }
+      const result = await compactSessionAgent(session, windowIndex, entry.pane, AbortSignal.timeout(15_000), host, queue ? "queue" : undefined);
+      if (!result.queued) setCompacting((current) => ({ ...current, [entry.pane]: { since: Date.now(), sawBusy: false } }));
       load(true);
     } catch (reason: unknown) {
       setCompactErrors((current) => ({ ...current, [entry.pane]: reason instanceof Error ? reason.message : "Could not compact this agent." }));
     }
-  }, [compacting, load, session, tileId, windowIndex]);
+  }, [compacting, host, load, session, stale, tileId, windowIndex]);
 
   const agents = data?.agents ?? [];
   // No agent in the session: nothing to show in the bar.
-  if (!open && !agents.length) return null;
+  if (!open && !agents.length && !outdated) return null;
   const totals = data?.totals;
   // The context the status bar shows: the pinned agent while it still has
   // one, otherwise Auto, the fullest.
@@ -328,11 +387,11 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, visible }
   } : null;
   const totalTokens = totals?.tokens ? totals.tokens.input + totals.tokens.output + totals.tokens.cacheRead + totals.tokens.cacheWrite : null;
   const summaryCost = totals && totals.priced ? costLabel(totals.cost, totals.pricedCost) : null;
-  const label = `Session usage: ${agents.length} agent${agents.length === 1 ? "" : "s"}${summaryCost ? `, ${summaryCost}` : ""}${totalTokens !== null ? `, ${fmtTokens(totalTokens)} tokens` : ""}${barContext ? `, context ${barContext.percent}%` : ""}`;
+  const label = outdated && !agents.length ? (error ?? "Update the agent on this device to see session usage.") : `Session usage: ${agents.length} agent${agents.length === 1 ? "" : "s"}${summaryCost ? `, ${summaryCost}` : ""}${totalTokens !== null ? `, ${fmtTokens(totalTokens)} tokens` : ""}${barContext ? `, context ${barContext.percent}%` : ""}`;
   const multiWindow = new Set(agents.map((entry) => entry.window)).size > 1;
 
   return <>
-    <button ref={triggerRef} type="button" className={`tile-strip-usage ${open ? "is-open" : ""}`} title={label} aria-label={label} aria-expanded={open} aria-haspopup="dialog"
+    <button ref={triggerRef} type="button" className={`tile-strip-usage ${open ? "is-open" : ""} ${outdated && !agents.length ? "is-muted" : ""}`} title={label} aria-label={label} aria-expanded={open} aria-haspopup="dialog"
       onMouseDown={(event) => event.stopPropagation()} onClick={toggle}>
       <Brain size={11} aria-hidden="true" />
       {showCost && summaryCost ? <span>{summaryCost}</span> : null}
@@ -359,15 +418,16 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, visible }
           {!data && !error ? (
             <div className="usage-empty">{showSpinner ? <Loader2 size={15} className="sw-spin" /> : null} Loading...</div>
           ) : error && !data ? (
-            <div className="usage-empty"><AlertTriangle size={15} className="sw-warn" /> {error}</div>
+            outdated ? <OutdatedAgent host={host} onUpdated={() => load(true)} /> : <div className="usage-empty"><AlertTriangle size={15} className="sw-warn" /> {error}</div>
           ) : !agents.length ? (
             <div className="usage-empty muted">No coding agents are running in this session.</div>
           ) : <>
+            {stale ? <OutdatedAgent host={host} partly onUpdated={() => load(true)} /> : null}
             {/* The header stays put; only the agents scroll, however many run. */}
             <div className="tile-usage-list">
               {agents.map((entry) => (
                 <AgentCard key={entry.pane} entry={entry} multiWindow={multiWindow} tileId={tileId} compacting={compacting[entry.pane] !== undefined}
-                  error={compactErrors[entry.pane]} onCompact={() => void compact(entry)} pin={pinFor(entry.pane)} />
+                  error={compactErrors[entry.pane]} onCompact={() => void compact(entry)} pin={pinFor(entry.pane)} canQueue={!stale} />
               ))}
             </div>
             {error ? <div className="usage-err" role="alert">{error}</div> : null}

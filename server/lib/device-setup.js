@@ -89,16 +89,20 @@ const validPort = port => Number.isInteger(port) && port >= 1 && port <= 65535;
 function agentInstallScript(connection) {
   const invalid = () => { throw new Error("Invalid device connection for the agent install."); };
   if (!connection || typeof connection !== "object" || Array.isArray(connection)) invalid();
-  if (Object.keys(connection).some(key => !["target", "port", "identity", "agentPort", "serverHost", "result"].includes(key))) invalid();
-  const { target, port, identity, agentPort = 5190, serverHost, result } = connection;
+  if (Object.keys(connection).some(key => !["target", "port", "identity", "agentPort", "serverHost", "result", "update"].includes(key))) invalid();
+  const { target, port, identity, agentPort = 5190, serverHost, result, update } = connection;
   if (typeof target !== "string" || !SSH_TOKEN.test(target)) invalid();
   if (port !== undefined && !validPort(port)) invalid();
   if (identity !== undefined && (typeof identity !== "string" || !IDENTITY_PATH.test(identity))) invalid();
   if (!validPort(agentPort)) invalid();
   if (serverHost !== undefined && (typeof serverHost !== "string" || !SSH_TOKEN.test(serverHost))) invalid();
   if (typeof result !== "string" || !RESULT_ID.test(result)) invalid();
+  // An update keeps the device's own port and role (install.sh PZZA_UPDATE).
+  if (update !== undefined && (typeof update !== "boolean" || (update && (serverHost !== undefined || connection.agentPort !== undefined)))) invalid();
   // `env` sets the variables in any login shell on the device (csh has no VAR=value prefix).
-  const install = `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost ?? ""} PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`;
+  const install = update
+    ? `env PZZA_UPDATE=1 PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`
+    : `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost ?? ""} PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`;
   // -t gives sudo a terminal to ask on; strict host keys as in every other ssh call.
   const ssh = ["ssh", "-t", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
     ...(port ? ["-p", String(port)] : []), ...(identity ? ["-i", identity] : []),

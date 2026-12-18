@@ -3,7 +3,7 @@ import test from "node:test";
 import { contextUsage, contextWindow } from "../lib/agent-usage/context-windows.js";
 import {
   OUTPUT_IDLE_MS, SessionAgentsRequestError, agentState, compactRefusal, compactRequest, compactSessionAgent, parsePaneFacts,
-  sessionAgentCosts, sessionAgentsScope, sessionTotals,
+  checkedSessionAgentsCost, claudeInput, createRemoteSessionAgents, createSessionAgentCostsRouter, sessionAgentCosts, sessionAgentsScope, sessionTotals,
 } from "../lib/session-agent-costs.js";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
@@ -11,7 +11,12 @@ const seconds = (ms) => String(Math.floor(ms / 1000));
 
 // One session with a Claude Code pane, a Codex pane beside it in window 0,
 // an Aider pane in window 1 and a plain shell.
-function fixture({ claudeStatus = "idle", codexActivity = NOW - 60_000, second = "codex" } = {}) {
+// Claude Code's input box as `tmux capture-pane -p -e` prints it: a rule, the
+// prompt with its dim placeholder (or typed text), a rule, then its hints.
+const RULE = "─".repeat(40);
+const claudeScreen = (prompt = "\x1b[2mTry \"fix lint errors\"\x1b[0m") => ["⏺ Done.", "", RULE, `\x1b[39m❯ ${prompt}`, RULE, "  ⏵⏵ auto mode on (shift+tab to cycle)", "", ""].join("\n");
+
+function fixture({ claudeStatus = "idle", codexActivity = NOW - 60_000, second = "codex", screen = claudeScreen() } = {}) {
   const panes = [
     { session: "work", window: 0, pid: 101, cwd: "/Users/dev/app", created: NOW / 1000 - 3600, paneActive: true },
     { session: "work", window: 0, pid: 102, cwd: "/Users/dev/app", created: NOW / 1000 - 3600, paneActive: true },
@@ -37,7 +42,7 @@ function fixture({ claudeStatus = "idle", codexActivity = NOW - 60_000, second =
   };
   const run = async (file, args) => {
     calls.push({ file, args });
-    return args.includes("list-panes") ? facts : "";
+    return args.includes("list-panes") ? facts : args.includes("capture-pane") ? screen : "";
   };
   return { probe, run, calls };
 }
@@ -156,4 +161,158 @@ test("context windows come only from the agent's record or the documented model 
   assert.deepEqual(contextWindow("gemini", "gemini-2.5-pro", { tokens: 10 }), { window: null, windowBasis: null });
   assert.equal(contextUsage("claude", "claude-opus-4-7", null), null);
   assert.equal(contextUsage("claude", "claude-opus-4-7", { tokens: 0, at }), null);
+});
+
+// A route call against createSessionAgentCostsRouter: the request, its JSON body, and what it answered.
+async function route(router, { method = "GET", path, body }) {
+  const url = new URL(path, "http://127.0.0.1");
+  const req = (async function* request() { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); })();
+  req.method = method;
+  let answer = null;
+  const handled = await router(req, {}, url, (_res, status, value) => { answer = { status, value }; });
+  return { handled, ...answer };
+}
+
+const REMOTE_ANSWER = { session: "work", at: NOW, agents: [{ pane: "%3", window: 0, agent: "claude", active: true, state: "idle", inMode: false, usage: { found: true } }], totals: { agents: 1 } };
+
+test("a session on another device is read and compacted there, never here", async () => {
+  const calls = [];
+  const remote = {
+    async costs(host, scope, fresh) { calls.push(["costs", host, scope, fresh]); return REMOTE_ANSWER; },
+    async compact(host, request) { calls.push(["compact", host, request]); return { sent: true, agent: "claude", command: "/compact" }; },
+  };
+  const local = async () => { throw new Error("read locally"); };
+  const router = createSessionAgentCostsRouter({ costs: local, compact: local, remote, client: false });
+  const read = await route(router, { path: "/session/agents/cost?host=devbox&session=work&window=1&fresh=1" });
+  assert.deepEqual([read.status, read.value], [200, REMOTE_ANSWER]);
+  const sent = await route(router, { method: "POST", path: "/session/agents/compact", body: { host: "devbox", session: "work", window: 1, pane: "%3" } });
+  assert.equal(sent.status, 200);
+  assert.deepEqual(calls, [["costs", "devbox", { session: "work", window: 1 }, true], ["compact", "devbox", { session: "work", window: 1, pane: "%3" }]]);
+  for (const bad of [
+    { path: "/session/agents/cost?host=-oProxyCommand%3Dx&session=work" },
+    { method: "POST", path: "/session/agents/compact", body: { host: "-oProxyCommand=x", session: "work", pane: "%3" } },
+    { method: "POST", path: "/session/agents/compact", body: { host: 7, session: "work", pane: "%3" } },
+    { method: "POST", path: "/session/agents/compact", body: { host: "devbox", session: "work", pane: "%3; kill-server" } },
+  ]) assert.equal((await route(router, bad)).status, 400, JSON.stringify(bad));
+  assert.equal(calls.length, 2);
+  assert.equal((await route(router, { method: "POST", path: "/session/agents/cost?session=work" })).status, 405);
+  assert.equal((await route(router, { path: "/session/other" })).handled, false);
+});
+
+test("a device's failures become an update hint, its own refusal or an unreachable device", async () => {
+  const failing = (error) => createSessionAgentCostsRouter({ client: false, remote: { costs: async () => { throw error; }, compact: async () => { throw error; } } });
+  const outdated = await route(failing(Object.assign(new Error("x"), { status: 404 })), { path: "/session/agents/cost?host=devbox&session=work" });
+  assert.equal(outdated.status, 404);
+  assert.match(outdated.value.error, /Update the agent on this device/);
+  const refused = await route(failing(Object.assign(new Error("x"), { status: 409, detail: "Claude Code is working. Compact once it is idle." })),
+    { method: "POST", path: "/session/agents/compact", body: { host: "devbox", session: "work", pane: "%3" } });
+  assert.deepEqual([refused.status, refused.value], [409, { sent: false, error: "Claude Code is working. Compact once it is idle." }]);
+  const down = await route(failing(new Error("Device agent is unavailable.")), { path: "/session/agents/cost?host=devbox&session=work" });
+  assert.deepEqual([down.status, down.value.error], [503, "Device agent is unavailable."]);
+  const client = createSessionAgentCostsRouter({ client: true, remote: { costs: async () => REMOTE_ANSWER } });
+  assert.equal((await route(client, { path: "/session/agents/cost?host=devbox&session=work" })).status, 400);
+});
+
+test("reads of one device's session share a round trip, are checked, and a compact makes the next read fresh", async () => {
+  let clock = NOW;
+  const requests = [];
+  let release;
+  const request = (host, endpoint, options) => {
+    requests.push([host, endpoint, options]);
+    if (endpoint === "/session/agents/compact") return Promise.resolve({ sent: true, agent: "claude", command: "/compact" });
+    return new Promise((resolve) => { release = () => resolve(REMOTE_ANSWER); });
+  };
+  const remote = createRemoteSessionAgents({ request, now: () => clock });
+  const first = remote.costs("devbox", { session: "work" });
+  const second = remote.costs("devbox", { session: "work" });
+  release();
+  assert.deepEqual(await first, REMOTE_ANSWER);
+  assert.equal(await second, await first);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0], ["devbox", "/session/agents/cost?session=work", undefined]);
+  assert.equal(await remote.costs("devbox", { session: "work" }), REMOTE_ANSWER);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(await remote.compact("devbox", { session: "work", window: 0, pane: "%3" }), { sent: true, agent: "claude", command: "/compact" });
+  assert.deepEqual(requests[1], ["devbox", "/session/agents/compact", { method: "POST", body: { session: "work", window: 0, pane: "%3" } }]);
+  const after = remote.costs("devbox", { session: "work" });
+  release();
+  await after;
+  assert.equal(requests.length, 3);
+  clock += 1;
+  const fresh = remote.costs("devbox", { session: "work", window: 2 }, true);
+  release();
+  await fresh;
+  assert.equal(requests.at(-1)[1], "/session/agents/cost?session=work&window=2&fresh=1");
+});
+
+test("a device's answer must name the session and carry well-formed agents", () => {
+  assert.equal(checkedSessionAgentsCost(REMOTE_ANSWER, { session: "work" }), REMOTE_ANSWER);
+  for (const value of [null, [], { ...REMOTE_ANSWER, session: "other" }, { ...REMOTE_ANSWER, agents: "x" }, { ...REMOTE_ANSWER, totals: null },
+    { ...REMOTE_ANSWER, agents: [{ pane: "3", agent: "claude" }] }, { ...REMOTE_ANSWER, agents: [{ pane: "%3", agent: "<script>" }] },
+    { ...REMOTE_ANSWER, agents: Array.from({ length: 33 }, () => REMOTE_ANSWER.agents[0]) }]) {
+    assert.throws(() => checkedSessionAgentsCost(value, { session: "work" }), /invalid answer/, JSON.stringify(value)?.slice(0, 80));
+  }
+});
+
+test("Claude Code's input box is read from the screen: its dim placeholder is empty, typed text and questions are not", () => {
+  assert.deepEqual(claudeInput(claudeScreen()), { found: true, text: "" });
+  assert.deepEqual(claudeInput(claudeScreen("sda")), { found: true, text: "sda" });
+  // Text typed over two lines, the second drawn under the first.
+  assert.deepEqual(claudeInput(claudeScreen("first line\n  second line")), { found: true, text: "first line\n  second line" });
+  // A question with numbered answers is not the input box.
+  assert.equal(claudeInput(["Do you want to proceed?", "❯ 1. Yes", "  2. No", ""].join("\n")).found, false);
+  assert.equal(claudeInput("").found, false);
+});
+
+test("compact never adds its command to text the user typed in Claude Code's input", async () => {
+  const typed = fixture({ screen: claudeScreen("sda") });
+  const result = await compactSessionAgent({ session: "work", pane: "%1" }, { now: NOW, probe: typed.probe, run: typed.run });
+  assert.deepEqual(result, { sent: false, error: "There is text in Claude Code's input. Send or clear it first." });
+  assert.ok(!typed.calls.some((call) => call.args?.includes("send-keys")));
+  const asking = fixture({ screen: ["Do you want to proceed?", "❯ 1. Yes", "  2. No"].join("\n") });
+  assert.match((await compactSessionAgent({ session: "work", pane: "%1" }, { now: NOW, probe: asking.probe, run: asking.run })).error, /not at its input box/);
+  assert.ok(!asking.calls.some((call) => call.args?.includes("send-keys")));
+});
+
+test("a compact asked for while the agent works waits on the device, shows as queued, and can be cancelled", async () => {
+  const busy = fixture({ claudeStatus: "busy" });
+  const queued = await compactSessionAgent({ session: "work", pane: "%1", queue: true }, { now: NOW, probe: busy.probe, run: busy.run, tick: 60_000 });
+  assert.deepEqual(queued, { sent: false, queued: true });
+  assert.ok(!busy.calls.some((call) => call.args?.includes("send-keys")));
+  const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true });
+  assert.equal(read.agents.find((entry) => entry.pane === "%1").compactQueued, true);
+  // The answer says what this device can do, so the app can offer an older one an update.
+  assert.equal(read.protocol, 2);
+  assert.equal(read.agents.find((entry) => entry.pane === "%2").compactQueued, undefined);
+  // Only "it is working" waits: a pane that is not the active one is refused at once.
+  const inactive = fixture({ claudeStatus: "busy" });
+  assert.match((await compactSessionAgent({ session: "work", pane: "%2", queue: true }, { now: NOW, probe: inactive.probe, run: inactive.run, tick: 60_000 })).error, /active pane/);
+  assert.deepEqual(await compactSessionAgent({ session: "work", pane: "%1", cancel: true }, { now: NOW }), { sent: false, cancelled: true });
+  const after = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true });
+  assert.equal(after.agents.find((entry) => entry.pane === "%1").compactQueued, undefined);
+  assert.deepEqual(compactRequest({ session: "work", pane: "%1", queue: true }), { session: "work", pane: "%1", queue: true });
+  for (const body of [{ session: "work", pane: "%1", queue: "yes" }, { session: "work", pane: "%1", queue: true, cancel: true }]) {
+    assert.throws(() => compactRequest(body), SessionAgentsRequestError);
+  }
+});
+
+test("a queued compact is sent once the agent is idle with an empty input", async () => {
+  let status = "busy";
+  const base = fixture();
+  const sends = [];
+  const probe = async () => {
+    const value = await base.probe({}, null, { session: "work" });
+    return { ...value, rows: value.rows.map((row, index) => (index === 0 ? { ...row, launch: { ...row.launch, status } } : row)) };
+  };
+  const run = async (file, args) => {
+    if (args.includes("send-keys")) sends.push(args);
+    return base.run(file, args);
+  };
+  assert.deepEqual(await compactSessionAgent({ session: "work", pane: "%1", queue: true }, { now: NOW, probe, run, tick: 20 }), { sent: false, queued: true });
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  assert.equal(sends.length, 0);
+  status = "idle";
+  for (let wait = 0; wait < 50 && !sends.length; wait++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(sends.length, 1);
+  assert.deepEqual(sends[0].slice(sends[0].indexOf("send-keys")), ["send-keys", "-t", "%1", "-l", "/compact", ";", "send-keys", "-t", "%1", "Enter"]);
 });

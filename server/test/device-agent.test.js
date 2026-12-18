@@ -136,3 +136,76 @@ test("agent session lists are asked only in their canonical form and never forwa
     syncBuiltinESMExports();
   }
 });
+
+test("a session's agents are read in their canonical form and only compact may be posted, over the shared connection", async t => {
+  const requests = [];
+  const transport = t.mock.method(childProcess, "execFile", (command, args, _options, callback) => {
+    assert.equal(command, "ssh");
+    assert.equal(args.at(-2), "trusted-device");
+    for (const option of ["ControlMaster=auto", "ControlPersist=120", "ForwardAgent=no", "StrictHostKeyChecking=yes"]) assert.ok(args.includes(option), option);
+    // The hardened options come first, so ssh keeps them over the shared defaults.
+    assert.ok(args.indexOf("ConnectTimeout=3") < args.indexOf("ConnectTimeout=5"));
+    return { stdin: { on() {}, end(input) { requests.push(JSON.parse(input)); callback(null, JSON.stringify({ ok: true })); } } };
+  });
+  syncBuiltinESMExports();
+  try {
+    for (const endpoint of ["/session/agents/cost?session=work", "/session/agents/cost?session=work&window=2", "/session/agents/cost?session=work&window=2&fresh=1"]) {
+      assert.deepEqual(await deviceAgentRequest("trusted-device", endpoint), { ok: true });
+      assert.deepEqual(requests.at(-1), { endpoint });
+    }
+    const body = { session: "work", window: 1, pane: "%7" };
+    await deviceAgentRequest("trusted-device", "/session/agents/compact", { method: "POST", body });
+    assert.deepEqual(requests.at(-1), { endpoint: "/session/agents/compact", method: "POST", body });
+    for (const endpoint of ["/session/agents/cost", "/session/agents/cost?session=work&host=other", "/session/agents/cost?window=2&session=work",
+      "/session/agents/cost?session=work&fresh=0", "/session/agents/cost?session=a%0Ab", "/session/agents/cost?session=work&token=x", "/session/agents/compact"]) {
+      await assert.rejects(deviceAgentRequest("trusted-device", endpoint), /Invalid device agent request/, endpoint);
+    }
+    for (const [endpoint, value] of [
+      ["/session/agents/compact", { ...body, host: "other" }], ["/session/agents/compact", { session: "work", pane: "%7; kill-server" }],
+      ["/session/agents/compact", { pane: "%7", session: "work" }], ["/session/agents/compact", { ...body, text: "rm -rf /" }],
+      ["/usage", undefined], ["/session/agents/cost?session=work", body],
+    ]) {
+      await assert.rejects(deviceAgentRequest("trusted-device", endpoint, { method: "POST", body: value }), /Invalid device agent request/, JSON.stringify(value));
+    }
+    await assert.rejects(deviceAgentRequest("trusted-device", "/session/agents/cost?session=work", { body }), /Invalid device agent request/);
+    assert.equal(requests.length, 4);
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("a device's refusal reaches the caller with its status and reason", async t => {
+  const transport = t.mock.method(childProcess, "execFile", (_command, _args, _options, callback) => ({
+    stdin: { on() {}, end() { callback(null, JSON.stringify({ deviceAgentError: 409, detail: "Claude Code is working. Compact once it is idle." })); } },
+  }));
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(deviceAgentRequest("trusted-device", "/session/agents/compact", { method: "POST", body: { session: "work", pane: "%7" } }),
+      (error) => error.status === 409 && error.detail === "Claude Code is working. Compact once it is idle.");
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("a queued or cancelled compact reaches the device only in its canonical form", async t => {
+  const requests = [];
+  const transport = t.mock.method(childProcess, "execFile", (_command, _args, _options, callback) => ({
+    stdin: { on() {}, end(input) { requests.push(JSON.parse(input)); callback(null, JSON.stringify({ sent: false, queued: true })); } },
+  }));
+  syncBuiltinESMExports();
+  try {
+    for (const body of [{ session: "work", pane: "%7", queue: true }, { session: "work", window: 2, pane: "%7", cancel: true }]) {
+      await deviceAgentRequest("trusted-device", "/session/agents/compact", { method: "POST", body });
+      assert.deepEqual(requests.at(-1).body, body);
+    }
+    for (const body of [{ session: "work", pane: "%7", queue: false }, { session: "work", pane: "%7", queue: true, cancel: true }, { session: "work", pane: "%7", cancel: true, queue: undefined, extra: 1 }]) {
+      await assert.rejects(deviceAgentRequest("trusted-device", "/session/agents/compact", { method: "POST", body }), /Invalid device agent request/, JSON.stringify(body));
+    }
+    assert.equal(requests.length, 2);
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
+  }
+});

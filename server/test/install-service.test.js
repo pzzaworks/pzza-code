@@ -27,3 +27,16 @@ test("the launchd job abandons its process group so tmux outlives an agent resta
   const plist = section("<<PLIST", "\nPLIST\n");
   assert.match(plist, /<key>AbandonProcessGroup<\/key><true\/>/);
 });
+
+test("an update restarts a running agent and keeps the port and role it runs with", async () => {
+  const register = section("register_systemd() {", "\n}\n");
+  // enable --now leaves an agent that already runs on its old files.
+  assert.match(register, /systemctl --user restart pzzacode-agent\.service/);
+  assert.doesNotMatch(register, /^\s*systemctl --user enable --now/m);
+  const settings = section("installed_setting() {", "\nPORT=\"${PORT:-5190}\"");
+  assert.match(settings, /\[ "\$\{PZZA_UPDATE:-\}" = 1 \]/);
+  assert.match(settings, /\[ -n "\$\{PORT\+x\}" \] \|\| PORT="\$\(installed_setting PORT\)"/);
+  assert.match(settings, /\[ -n "\$\{PZZA_SERVER_HOST\+x\}" \] \|\| PZZA_SERVER_HOST="\$\(installed_setting PZZA_SERVER_HOST\)"/);
+  // Values read back from a unit or plist are checked like any other.
+  assert.match(installer, /if ! \[\[ "\$PORT" =~ \^\[0-9\]\{1,5\}\$ \]\]; then echo "invalid PORT"/);
+});

@@ -334,6 +334,12 @@ test("the agent install setup opens only on this device and reaches the new devi
   assert.ok(line.includes(`ssh -t -o StrictHostKeyChecking=yes -o ConnectTimeout=8 -p 2222 -i ~/.ssh/devbox_ed25519 -- dev@devbox "env PORT=5191 PZZA_SERVER_HOST=source-box PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh"`));
   const plain = deviceSetupCommand("agent-install", { target: "devbox", result });
   assert.ok(!plain.includes(" -p ") && plain.includes("env PORT=5190 PZZA_SERVER_HOST= PZZA_INSTALL_RESULT="));
+  // An update names neither port nor role: the device keeps its own.
+  const update = deviceSetupCommand("agent-install", { target: "devbox", result, update: true });
+  assert.ok(update.includes(`"env PZZA_UPDATE=1 PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh"`) && !update.includes("PORT="));
+  for (const extra of [{ update: "yes" }, { update: true, serverHost: "source-box" }, { update: true, agentPort: 5191 }]) {
+    assert.throws(() => deviceSetupCommand("agent-install", { target: "devbox", result, ...extra }), /Invalid device connection/, JSON.stringify(extra));
+  }
 
   const calls = [];
   const run = (command, args, options, callback) => {

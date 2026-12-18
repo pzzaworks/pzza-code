@@ -216,6 +216,7 @@ export interface AgentProcess {
 export const SESSION_AGENTS: readonly SessionAgentDefinition[];
 export const SESSION_AGENT_IDS: readonly SessionAgentId[];
 export const SESSION_PROMPT_MAX_LENGTH: number;
+export const SESSION_AGENTS_PROTOCOL: number;
 export function sessionAgent(id: unknown): SessionAgentDefinition | undefined;
 export function defaultSessionAgentMode(agent: SessionAgentDefinition): SessionAgentMode;
 export function sessionAgentMode(agent: SessionAgentDefinition, modeId: unknown): SessionAgentMode;

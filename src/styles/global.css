@@ -1887,11 +1887,15 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 }
 .tile-strip-usage:hover,
 .tile-strip-usage.is-open { background: var(--surface-alt); color: var(--text); }
+.tile-strip-usage.is-muted { opacity: 0.55; }
 .tile-strip-usage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 /* Header and totals stay put; the agent list scrolls within the panel's
    height. A panel too short for even those falls back to scrolling whole. */
 .tile-usage-menu { display: flex; flex-direction: column; overflow: hidden; }
 .tile-usage-menu > .usage-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.tile-usage-outdated { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 2px 2px; font-size: var(--fs-sm); color: var(--text); }
+.tile-usage-outdated p { display: flex; gap: 6px; margin: 0; line-height: 1.5; }
+.tile-usage-outdated p > svg { flex: 0 0 auto; margin-top: 2px; }
 .tile-usage-list { flex: 1 1 auto; min-height: 0; margin-top: 4px; overflow-y: auto; overscroll-behavior: contain; }
 .tile-usage-menu .usage-card + .usage-card { margin-top: 8px; }
 .tile-usage-menu .usage-card .usage-detail-rows { gap: 4px; }
@@ -1902,6 +1906,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 .tile-usage-tokens { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .tile-usage-tokens b { font-weight: 600; color: var(--text); }
 .tile-usage-compact.btn-sm { flex: 0 0 auto; height: 22px; margin-left: auto; padding: 0 8px; gap: 4px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
+.tile-usage-compact.is-queued { color: var(--accent-foreground, var(--accent)); }
 .tile-usage-cost + .tile-usage-compact.btn-sm { margin-left: 4px; }
 .tile-usage-context { margin-top: 4px; }
 /* The context bar is a button: a click compacts the conversation. */

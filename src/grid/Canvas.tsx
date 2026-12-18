@@ -378,8 +378,8 @@ function TileStatusStrip({ tileId, session, window: windowIndex, host, gitHost, 
     {git && shown("status:git") ? <FooterGit git={git} remote={remote} shared={shared} onReview={() => { if (path) useStore.getState().openTileChanges(tileId, path); }} onIsolate={isolate} isolating={isolating}
       onSendChecks={sendChecks} sendingChecks={sendingChecks} /> : null}
     {git && path && shown("status:worktree") ? <FooterWorktree host={gitHost} path={path} git={git} hasPullRequest={!!remote?.pr && remote.pr.state !== "CLOSED"} /> : null}
-    {/* Usage reads this device's agents and transcripts only. */}
-    {!gitHost && shown("status:usage") ? <TileAgentUsage tileId={tileId} session={session} window={windowIndex} visible={visible} /> : null}
+    {/* Usage is read on the device the session runs on: this one, or gitHost's through its agent. */}
+    {shown("status:usage") ? <TileAgentUsage tileId={tileId} session={session} window={windowIndex} host={gitHost} visible={visible} /> : null}
     {path && shown("status:path") ? <FooterPath path={path} /> : null}
     {createdAt && shown("status:started") ? <time className="tile-strip-time" dateTime={new Date(createdAt).toISOString()} title={`Session started ${new Date(createdAt).toLocaleString()}`}>
       started {startedLabel(createdAt)}

@@ -734,6 +734,8 @@ export type DeviceSetupId = "git" | "github" | "github-ssh";
 export interface DeviceSetupConnection {
   target: string; port?: number; identity?: string;
   agentPort?: number; serverHost?: string; result: string;
+  /** Update an installed agent, keeping its own port and role. */
+  update?: boolean;
 }
 // The agent install runs in a terminal on this machine when sudo on the device
 // needs a password: an interactive ssh there, where sudo asks for it.
@@ -1260,6 +1262,8 @@ export interface InstallOpts {
   identity?: string;
   serverHost?: string; // set for a client-role device (forwards to this source)
   agentPort?: number;
+  /** Update an installed agent, keeping its own port and role (no serverHost or agentPort then). */
+  update?: boolean;
 }
 // Install the agent on a remote device over SSH; progress streams back as text.
 export async function installAgent(
@@ -1981,6 +1985,8 @@ export interface SessionAgentUsage {
   inMode: boolean;
   /** `{ tracked: false }` for agents whose usage the app cannot read. */
   usage: SessionCost | { tracked: false } | null;
+  /** A compact asked for while it worked, sent by the device once it is idle. */
+  compactQueued?: true;
   /** Same conversation as an earlier pane: counted once in the totals. */
   shared?: true;
 }
@@ -1996,32 +2002,40 @@ export interface SessionAgentsCost {
   session: string;
   window?: number;
   at: number;
+  /** The device's routes (SESSION_AGENTS_PROTOCOL); absent on agents older than 2. */
+  protocol?: number;
   agents: SessionAgentUsage[];
   totals: SessionAgentsTotals;
 }
 
 async function sessionAgentsError(res: Response, fallback: string): Promise<Error> {
   const value: unknown = await res.json().catch(() => null);
-  return new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : fallback);
+  // The status rides along as the cause: 404 means the device's agent is too old for the route.
+  return new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : fallback, { cause: res.status });
 }
 
-// Every coding agent of one tmux session on this device, with the usage of
+// Every coding agent of one tmux session on this device (or, with a host, on
+// that device), with the usage of
 // each one's conversation and the session's totals.
-export async function fetchSessionAgentsCost(session: string, window: number | undefined, signal?: AbortSignal, fresh = false): Promise<SessionAgentsCost> {
-  const params = new URLSearchParams({ session, ...(window === undefined ? {} : { window: String(window) }), ...(fresh ? { fresh: "1" } : {}) });
+export async function fetchSessionAgentsCost(session: string, window: number | undefined, signal?: AbortSignal, fresh = false, host = ""): Promise<SessionAgentsCost> {
+  const params = new URLSearchParams({ ...(host ? { host } : {}), session, ...(window === undefined ? {} : { window: String(window) }), ...(fresh ? { fresh: "1" } : {}) });
   const res = await agentFetch(`${SERVER_HTTP}/session/agents/cost?${params}`, { signal });
   if (!res.ok) throw await sessionAgentsError(res, `session agents ${res.status}`);
   return res.json();
 }
 
 // Types an agent's own compact command into its pane; the device refuses
-// unless that agent is still there, in the active pane, and idle.
-export async function compactSessionAgent(session: string, window: number | undefined, pane: string, signal?: AbortSignal): Promise<void> {
+// unless that agent is still there, in the active pane, and idle. "queue":
+// while it works, the device sends it once it is idle ({ queued: true });
+// "cancel" drops a queued one.
+export async function compactSessionAgent(session: string, window: number | undefined, pane: string, signal?: AbortSignal, host = "", mode?: "queue" | "cancel"): Promise<{ queued: boolean }> {
   const res = await agentFetch(`${SERVER_HTTP}/session/agents/compact`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session, window, pane }),
+    body: JSON.stringify({ ...(host ? { host } : {}), session, window, pane, ...(mode ? { [mode]: true } : {}) }),
     signal,
   });
   if (!res.ok) throw await sessionAgentsError(res, "Could not compact this agent.");
+  const value: unknown = await res.json().catch(() => null);
+  return { queued: !!value && typeof value === "object" && "queued" in value && value.queued === true };
 }

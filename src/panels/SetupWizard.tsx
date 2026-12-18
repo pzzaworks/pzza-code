@@ -4,15 +4,10 @@ import { Modal } from "../ui/Modal";
 import { PathField } from "../ui/PathField";
 import { useStore } from "../state/store";
 import { notify } from "../state/notifications";
-import { THIS_MAC, deviceHost } from "../devices";
+import { deviceHost } from "../devices";
 import { fetchSshHosts, installAgent, type DeviceSetupConnection, type InstallOpts, type SshHost, type SshHosts } from "../serverApi";
-import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
+import { INSTALL_SUCCEEDED, NEEDS_TERMINAL, openAgentInstallTerminal } from "../deviceAgentUpdate";
 
-// The line server/lib/install.js writes when sudo on the device needs a
-// password: the install continues in a terminal, as the run it names, and the
-// stream waits for it and ends as any install does.
-const NEEDS_TERMINAL = /^==> NEEDS TERMINAL ([0-9a-f]{32})\b/m;
-const SUCCEEDED = /DONE - agent installed/;
 
 // Add a device: takes the SSH details of another machine the user can already
 // reach, and installs the agent on it over that connection - the user handles
@@ -68,13 +63,8 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
     setOpening(true);
     setTerminalError("");
     try {
-      await enqueueLaunch(async () => {
-        await creationIdle();
-        const name = uniqueSessionName("agent-install", takenSessionNames(""));
-        return createSessionInApp({ name, deviceId: THIS_MAC.id, deviceSetup: { id: "agent-install", connection } });
-      });
+      await openAgentInstallTerminal(connection);
       onClose();
-      window.dispatchEvent(new Event("pzza-notification-terminal"));
     } catch (e) {
       setTerminalError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -140,7 +130,7 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
     }
     setInstalling(false);
     setDone(true);
-    if (SUCCEEDED.test(text)) {
+    if (INSTALL_SUCCEEDED.test(text)) {
       finishDevice(label, request.target);
     } else if (handedOff) {
       // The dialog stepped aside for the terminal; say so where the user is.

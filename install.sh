@@ -59,8 +59,27 @@ unset PZZA_INSTALL_BASH
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# A setting the installed agent already runs with, from its systemd unit or
+# launchd plist (both written below), or nothing.
+installed_setting() {
+  local unit="$HOME/.config/systemd/user/pzzacode-agent.service"
+  local plist="$HOME/Library/LaunchAgents/com.pzzacode.app.agent.plist"
+  if [ -f "$unit" ]; then
+    sed -n "s/^Environment=$1=//p" "$unit" | head -n 1
+  elif [ -f "$plist" ]; then
+    sed -n "s/.*<key>$1<\/key><string>\([^<]*\)<\/string>.*/\1/p" "$plist" | head -n 1
+  fi
+}
+# An update (PZZA_UPDATE=1, the app's Update agent) keeps the port and role
+# the agent runs with now, unless the caller names them.
+if [ "${PZZA_UPDATE:-}" = 1 ]; then
+  [ -n "${PORT+x}" ] || PORT="$(installed_setting PORT)"
+  [ -n "${PZZA_SERVER_HOST+x}" ] || PZZA_SERVER_HOST="$(installed_setting PZZA_SERVER_HOST)"
+fi
 PORT="${PORT:-5190}"
 SERVER_HOST="${PZZA_SERVER_HOST:-}"
+if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]]; then echo "invalid PORT" >&2; exit 2; fi
+if ! [[ "$SERVER_HOST" =~ ^([A-Za-z0-9._][A-Za-z0-9._@-]{0,127})?$ ]]; then echo "invalid PZZA_SERVER_HOST" >&2; exit 2; fi
 STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/pzzacode"
 
 if [ $# -gt 0 ]; then echo "unknown option: $1" >&2; exit 2; fi
@@ -612,7 +631,10 @@ RestartSec=3
 WantedBy=default.target
 UNIT
   systemctl --user daemon-reload
-  systemctl --user enable --now pzzacode-agent.service
+  # restart, not enable --now: an agent that already runs (an update) must
+  # load the files just installed. KillMode=process keeps its tmux sessions.
+  systemctl --user enable pzzacode-agent.service
+  systemctl --user restart pzzacode-agent.service
   loginctl enable-linger "$USER" >/dev/null 2>&1 || warn "could not enable linger (agent won't start until you log in)"
   ok "systemd user service 'pzzacode-agent' enabled and started"
 }

@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { SSH_TOKEN, shQuote } from "./shell.js";
 import { validAgentSessionsEndpoint } from "./agent-sessions-query.js";
+import { SSH_MUX_OPTIONS } from "./device-remote.js";
+import { SESSION_AGENTS_COMPACT_PATH, compactBody, validSessionAgentsCostEndpoint } from "./session-agents-query.js";
 
 // Authentication happens inside the destination account; only the response crosses SSH.
 async function requestOnDevice() {
@@ -9,7 +11,7 @@ async function requestOnDevice() {
   const path = await import("node:path");
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
-  const { endpoint } = JSON.parse(input);
+  const { endpoint, method, body } = JSON.parse(input);
   const file = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "pzzacode", "agent-token");
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   let token;
@@ -19,11 +21,19 @@ async function requestOnDevice() {
     token = fs.readFileSync(fd, "utf8").trim();
   } finally { fs.closeSync(fd); }
   const response = await fetch(`http://127.0.0.1:5190${endpoint}`, {
-    redirect: "error", signal: AbortSignal.timeout(10000),
+    method: method === "POST" ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(10000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
-    process.stdout.write(JSON.stringify({ deviceAgentError: response.status }));
+    // The device's own reason (a refused compact), short and as plain text.
+    let detail;
+    try {
+      const text = await response.text();
+      const value = text.length <= 4096 ? JSON.parse(text) : null;
+      if (value && typeof value.error === "string") detail = value.error.slice(0, 300);
+    } catch { /* no reason given */ }
+    process.stdout.write(JSON.stringify({ deviceAgentError: response.status, ...(detail ? { detail } : {}) }));
     return;
   }
   const text = await response.text();
@@ -38,26 +48,36 @@ export function deviceNodeCommand(script) {
   return `if command -v node >/dev/null 2>&1; then exec node -e ${shQuote(script)}; fi; for runtime in "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do if test -x "$runtime"; then exec "$runtime" -e ${shQuote(script)}; fi; done; exit 127`;
 }
 
-export function deviceAgentRequest(host, endpoint) {
-  // Account summaries, and agent session lists in their canonical form only.
-  const allowed = /^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || validAgentSessionsEndpoint(endpoint);
-  if (!SSH_TOKEN.test(host) || !allowed) return Promise.reject(new Error("Invalid device agent request"));
+// What another device's agent may be asked, in one fixed form each: reads of
+// account summaries, agent session lists and a session's agents, and one
+// action, compacting an agent (its own checks still decide).
+function allowedRequest(endpoint, method, body) {
+  if (method === "POST") return endpoint === SESSION_AGENTS_COMPACT_PATH && JSON.stringify(compactBody(body)) === JSON.stringify(body);
+  return method === "GET" && body === undefined
+    && (/^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || validAgentSessionsEndpoint(endpoint) || validSessionAgentsCostEndpoint(endpoint));
+}
+
+export function deviceAgentRequest(host, endpoint, { method = "GET", body } = {}) {
+  if (!SSH_TOKEN.test(host) || !allowedRequest(endpoint, method, body)) return Promise.reject(new Error("Invalid device agent request"));
   const script = `(${requestOnDevice.toString()})().catch(() => { process.exitCode = 1; });`;
   const command = deviceNodeCommand(script);
   return new Promise((resolve, reject) => {
-    const child = execFile("ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--", host, command],
+    // The shared multiplexed connection (after these options, which win)
+    // saves a handshake on every poll of a device.
+    const child = execFile("ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", ...SSH_MUX_OPTIONS, "--", host, command],
       { timeout: 14000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {
         if (error) return reject(new Error("Device agent is unavailable. Check trusted SSH access, Node.js and that the app is running on the device."));
         let value;
         try { value = JSON.parse(stdout); } catch { return reject(new Error("Device returned an invalid response")); }
         if (value?.deviceAgentError) {
           const status = value.deviceAgentError;
-          return reject(Object.assign(new Error(status === 401 ? "The device agent authentication is out of date. Restart its managed agent." : "Account data is unavailable on the device."), { status }));
+          const detail = typeof value.detail === "string" ? value.detail.slice(0, 300) : undefined;
+          return reject(Object.assign(new Error(status === 401 ? "The device agent authentication is out of date. Restart its managed agent." : "Account data is unavailable on the device."), { status, ...(detail ? { detail } : {}) }));
         }
         resolve(value);
       });
     child.stdin?.on("error", () => {});
-    child.stdin?.end(JSON.stringify({ endpoint }));
+    child.stdin?.end(JSON.stringify(method === "POST" ? { endpoint, method, body } : { endpoint }));
   });
 }
 

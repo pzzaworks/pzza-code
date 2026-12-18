@@ -54,6 +54,16 @@ export function installAgent(opts, res) {
     say("ERROR: invalid devbox host\n");
     return res.end();
   }
+  // An update keeps the port and role the device's agent runs with (install.sh PZZA_UPDATE).
+  if (opts.update !== undefined && typeof opts.update !== "boolean") {
+    say("ERROR: invalid update flag\n");
+    return res.end();
+  }
+  const update = opts.update === true;
+  if (update && (opts.serverHost || opts.agentPort !== undefined)) {
+    say("ERROR: an update keeps the device's own port and role\n");
+    return res.end();
+  }
   const agentPort = opts.agentPort === undefined ? 5190 : Number(opts.agentPort);
   if (!Number.isInteger(agentPort) || agentPort < 1 || agentPort > 65535) {
     say("ERROR: invalid agent port\n");
@@ -151,7 +161,7 @@ export function installAgent(opts, res) {
 
     // `env` sets the variables in any login shell (csh has no VAR=value prefix).
     const code = await runSsh(
-      `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost} sh ~/pzzacode-agent/install.sh`,
+      update ? "env PZZA_UPDATE=1 sh ~/pzzacode-agent/install.sh" : `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost} sh ~/pzzacode-agent/install.sh`,
     );
     if (code === NEEDS_TERMINAL_EXIT) {
       const id = randomBytes(16).toString("hex");
