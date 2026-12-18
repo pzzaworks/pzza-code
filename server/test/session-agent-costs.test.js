@@ -3,7 +3,7 @@ import test from "node:test";
 import { contextUsage, contextWindow } from "../lib/agent-usage/context-windows.js";
 import {
   OUTPUT_IDLE_MS, SessionAgentsRequestError, agentState, compactRefusal, compactRequest, compactSessionAgent, parsePaneFacts,
-  checkedSessionAgentsCost, claudeInput, createRemoteSessionAgents, createSessionAgentCostsRouter, sessionAgentCosts, sessionAgentsScope, sessionTotals,
+  agentAccount, checkedSessionAgentsCost, claudeInput, createRemoteSessionAgents, createSessionAgentCostsRouter, sessionAgentCosts, sessionAgentsScope, sessionTotals,
 } from "../lib/session-agent-costs.js";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
@@ -83,7 +83,7 @@ test("lists every agent pane of the session with its own usage and the session t
     looked.push(query);
     return { found: true, provider: query.provider, startedAt: 1, lastAt: 2, tokens: { input: 10, output: 5, cacheRead: 100, cacheWrite: 20 }, cost: 1.5, pricedCost: 1.5, context: null };
   };
-  const result = await sessionAgentCosts({ session: "work" }, { now: NOW, probe, run, find, fresh: true });
+  const result = await sessionAgentCosts({ session: "work" }, { now: NOW, probe, run, find, fresh: true, accounts: () => [] });
   assert.deepEqual(calls[0], { probe: { session: "work" } });
   assert.deepEqual(calls[1].args.slice(-6, -2), ["list-panes", "-s", "-t", "=work"]);
   assert.deepEqual(result.agents.map((entry) => [entry.pane, entry.window, entry.agent, entry.active, entry.state]), [
@@ -105,7 +105,7 @@ test("lists every agent pane of the session with its own usage and the session t
 test("two panes of one agent that resolve to the same conversation count once", async () => {
   const { probe, run } = fixture({ second: "claude" });
   const find = async ({ provider }) => ({ found: true, provider, startedAt: 1, lastAt: 2, tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 }, cost: 1, pricedCost: 1 });
-  const result = await sessionAgentCosts({ session: "work" }, { now: NOW, probe, run, find, fresh: true });
+  const result = await sessionAgentCosts({ session: "work" }, { now: NOW, probe, run, find, fresh: true, accounts: () => [] });
   assert.deepEqual(result.agents.map((entry) => entry.shared ?? false), [false, true, false]);
   assert.deepEqual(result.totals, { agents: 3, priced: 2, tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 }, cost: 1, pricedCost: 1 });
 });
@@ -279,7 +279,7 @@ test("a compact asked for while the agent works waits on the device, shows as qu
   const queued = await compactSessionAgent({ session: "work", pane: "%1", queue: true }, { now: NOW, probe: busy.probe, run: busy.run, tick: 60_000 });
   assert.deepEqual(queued, { sent: false, queued: true });
   assert.ok(!busy.calls.some((call) => call.args?.includes("send-keys")));
-  const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true });
+  const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true, accounts: () => [] });
   assert.equal(read.agents.find((entry) => entry.pane === "%1").compactQueued, true);
   // The answer says what this device can do, so the app can offer an older one an update.
   assert.equal(read.protocol, 2);
@@ -288,7 +288,7 @@ test("a compact asked for while the agent works waits on the device, shows as qu
   const inactive = fixture({ claudeStatus: "busy" });
   assert.match((await compactSessionAgent({ session: "work", pane: "%2", queue: true }, { now: NOW, probe: inactive.probe, run: inactive.run, tick: 60_000 })).error, /active pane/);
   assert.deepEqual(await compactSessionAgent({ session: "work", pane: "%1", cancel: true }, { now: NOW }), { sent: false, cancelled: true });
-  const after = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true });
+  const after = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true, accounts: () => [] });
   assert.equal(after.agents.find((entry) => entry.pane === "%1").compactQueued, undefined);
   assert.deepEqual(compactRequest({ session: "work", pane: "%1", queue: true }), { session: "work", pane: "%1", queue: true });
   for (const body of [{ session: "work", pane: "%1", queue: "yes" }, { session: "work", pane: "%1", queue: true, cancel: true }]) {
@@ -315,4 +315,27 @@ test("a queued compact is sent once the agent is idle with an empty input", asyn
   for (let wait = 0; wait < 50 && !sends.length; wait++) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].slice(sends[0].indexOf("send-keys")), ["send-keys", "-t", "%1", "-l", "/compact", ";", "send-keys", "-t", "%1", "Enter"]);
+});
+
+test("each agent names the account its config folder belongs to, and none when its launch is unknown", async () => {
+  const accounts = [
+    { provider: "claude", dir: "/home/dev/.claude", label: "Claude", email: "dev@example.com" },
+    { provider: "claude", dir: "/home/dev/.claude-work", label: "claude-work", email: "work@example.com" },
+    { provider: "codex", dir: "/home/dev/.codex", label: "Codex" },
+  ];
+  assert.deepEqual(agentAccount("claude", null, accounts, "/home/dev"), { label: "Claude", email: "dev@example.com" });
+  assert.deepEqual(agentAccount("claude", "/home/dev/.claude-work", accounts, "/home/dev"), { label: "claude-work", email: "work@example.com" });
+  assert.deepEqual(agentAccount("codex", null, accounts, "/home/dev"), { label: "Codex" });
+  assert.equal(agentAccount("claude", "/home/dev/.claude-gone", accounts, "/home/dev"), null);
+  assert.equal(agentAccount("aider", null, accounts, "/home/dev"), null);
+
+  const { probe, run } = fixture();
+  const find = async ({ provider }) => ({ found: false, provider });
+  const home = `${process.env.HOME}`;
+  const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe, run, find, fresh: true,
+    accounts: () => [{ provider: "claude", dir: `${home}/.claude`, label: "Claude", email: "dev@example.com" }] });
+  // The Claude Code pane's launch is known (its default folder); the Codex pane's is not.
+  assert.deepEqual(read.agents.find((entry) => entry.pane === "%1").account, { label: "Claude", email: "dev@example.com" });
+  assert.equal(read.agents.find((entry) => entry.pane === "%2").account, undefined);
+  assert.ok(read.agents.every((entry) => !("accountFolder" in entry)));
 });

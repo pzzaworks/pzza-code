@@ -1985,6 +1985,8 @@ export interface SessionAgentUsage {
   inMode: boolean;
   /** `{ tracked: false }` for agents whose usage the app cannot read. */
   usage: SessionCost | { tracked: false } | null;
+  /** The account it runs under, from its config folder; absent when unknown. */
+  account?: { label: string; email?: string };
   /** A compact asked for while it worked, sent by the device once it is idle. */
   compactQueued?: true;
   /** Same conversation as an earlier pane: counted once in the totals. */

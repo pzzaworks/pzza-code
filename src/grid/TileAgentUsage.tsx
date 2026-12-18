@@ -162,6 +162,13 @@ function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, p
           {compacting ? "Compacting" : queued ? "Queued" : blocked?.queue ? "When idle" : "Compact"}
         </AsyncButton>
       </div>
+      {/* The account it runs under, as Agent usage names it: its label, then its email. */}
+      {entry.account ? (
+        <div className="tile-usage-account" title={[entry.account.label, entry.account.email].filter(Boolean).join(" · ")}>
+          <span className="usage-plan">{entry.account.label}</span>
+          {entry.account.email ? <span className="tile-usage-email">{entry.account.email}</span> : null}
+        </div>
+      ) : null}
       {!usage || (priced(usage) && !usage.found) ? (
         <div className="usage-empty muted">No usage recorded for this conversation yet.</div>
       ) : !priced(usage) ? (

@@ -1901,6 +1901,9 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 .tile-usage-menu .usage-card .usage-detail-rows { gap: 4px; }
 /* An agent in two lines: name, state, cost and Compact; then its tokens. */
 .tile-usage-agent .usage-card-head { margin-bottom: 6px; }
+.tile-usage-account { display: flex; align-items: center; gap: 6px; min-width: 0; margin: -2px 0 6px; font-size: var(--fs-sm); color: var(--muted); }
+.tile-usage-account .usage-plan { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-usage-email { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-usage-agent .usage-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tile-usage-cost { flex: 0 0 auto; margin-left: auto; font-size: var(--fs-md); font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
 .tile-usage-tokens { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }

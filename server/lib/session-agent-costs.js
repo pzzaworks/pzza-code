@@ -11,6 +11,9 @@
 // catalog compact command (session-agents.js `compact`, never client text)
 // into that pane and presses Enter, only while the agent is known to be idle.
 import { execFile } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+import { listAccounts } from "./accounts.js";
 import { IS_CLIENT } from "./config.js";
 import { SESSION_USAGE_AGENTS } from "./agent-usage/index.js";
 import { deviceAgentRequest } from "./device-agent.js";
@@ -89,6 +92,9 @@ async function probeAgents(scope, now, probe, run) {
       cwd: pane.cwd,
       since: Number.isFinite(pane.created) && pane.created > 0 ? pane.created * 1000 : 0,
       conversation: typeof row.launch?.conversation === "string" ? row.launch.conversation : undefined,
+      // Its config folder: a chosen one, else the default (null); unknown
+      // (undefined) when the launch could not be read at all.
+      accountFolder: row.launch ? (typeof row.launch.account === "string" ? row.launch.account : null) : undefined,
     });
   });
   return agents.slice(0, SESSION_AGENT_LIMIT);
@@ -125,12 +131,39 @@ export function sessionTotals(agents) {
   };
 }
 
-async function lookUp(agents, now, find) {
+// The agents whose config folders are accounts (accounts.js): the folder each
+// uses when none was chosen.
+const DEFAULT_ACCOUNT_FOLDERS = { claude: ".claude", codex: ".codex" };
+const ACCOUNTS_MS = 60_000;
+let accountsRead = { at: 0, value: [] };
+
+// This device's accounts with their label and email (never a credential),
+// read again at most once a minute.
+function accountIdentities(now) {
+  if (now - accountsRead.at > ACCOUNTS_MS) {
+    let value = [];
+    try { value = listAccounts(); } catch { /* no accounts */ }
+    accountsRead = { at: now, value };
+  }
+  return accountsRead.value;
+}
+
+/** The account an agent runs under, { label, email? }, from its config folder (null: the default one), or null. */
+export function agentAccount(agent, folder, accounts, home = os.homedir()) {
+  const fallback = DEFAULT_ACCOUNT_FOLDERS[agent];
+  if (!fallback) return null;
+  const dir = path.resolve(folder || path.join(home, fallback));
+  const match = accounts.find((account) => account.provider === agent && path.resolve(account.dir) === dir);
+  return match ? { label: match.label, ...(match.email ? { email: match.email } : {}) } : null;
+}
+
+async function lookUp(agents, now, find, accounts) {
   const answers = new Map();
   const seen = new Map();
   const results = [];
   for (const entry of agents) {
-    const { cwd, since, conversation, ...shown } = entry;
+    const { cwd, since, conversation, accountFolder, ...shown } = entry;
+    const account = accountFolder === undefined ? null : agentAccount(entry.agent, accountFolder, accounts);
     let usage = null;
     if (!PRICED.has(entry.agent)) {
       usage = { tracked: false };
@@ -150,7 +183,7 @@ async function lookUp(agents, now, find) {
       shared = seen.has(identity);
       seen.set(identity, true);
     }
-    results.push({ ...shown, usage, ...(shared ? { shared: true } : {}) });
+    results.push({ ...shown, ...(account ? { account } : {}), usage, ...(shared ? { shared: true } : {}) });
   }
   return results;
 }
@@ -162,14 +195,14 @@ const pending = new Map();
  * The agents of one tmux session on this device with their usage and the
  * session's totals. `probe`, `find` and `run` (tmux) are injectable for tests.
  */
-export async function sessionAgentCosts(scope, { now = Date.now(), probe = probeSessionSnapshot, find = findSessionCost, run = exec, fresh = false } = {}) {
+export async function sessionAgentCosts(scope, { now = Date.now(), probe = probeSessionSnapshot, find = findSessionCost, run = exec, fresh = false, accounts = accountIdentities } = {}) {
   const key = `${scope.session}\n${scope.window ?? ""}`;
   const cached = cache.get(key);
   if (!fresh && cached && now - cached.at < FRESH_MS) return cached.value;
   if (!fresh && pending.has(key)) return pending.get(key);
   const request = (async () => {
     const waiting = queuedCompacts();
-    const agents = (await lookUp(await probeAgents(scope, now, probe, run), now, find)).map((entry) => (waiting.has(entry.pane) ? { ...entry, compactQueued: true } : entry));
+    const agents = (await lookUp(await probeAgents(scope, now, probe, run), now, find, accounts(now))).map((entry) => (waiting.has(entry.pane) ? { ...entry, compactQueued: true } : entry));
     const value = { session: scope.session, ...(scope.window === undefined ? {} : { window: scope.window }), at: now, protocol: SESSION_AGENTS_PROTOCOL, agents, totals: sessionTotals(agents) };
     for (const [entry, saved] of cache) if (now - saved.at >= FRESH_MS) cache.delete(entry);
     cache.set(key, { at: now, value });
