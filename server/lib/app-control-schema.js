@@ -90,6 +90,7 @@ export const APP_COMMANDS = {
     theme: {"type":"string","minLength":1,"maxLength":64,"pattern":THEME_ID_PATTERN,"description":"A theme ID from list_themes."},
     fontSize: {"type":"integer","minimum":9,"maximum":20},
     cursorBlink: {"type":"boolean"},
+    copyOnSelect: {"type":"boolean","description":"Copy terminal text as soon as it is selected with the mouse or Select all."},
     osc52Clipboard: {"type":"boolean"},
     semiTransparent: {"type":"boolean"},
     grayscale: {"type":"boolean"},

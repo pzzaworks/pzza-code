@@ -35,6 +35,7 @@ export const STATUS_BAR_ITEMS = [
   { id: "status:session", label: "Session name" },
   { id: "status:git", label: "Git" },
   { id: "status:worktree", label: "Worktree" },
+  { id: "status:usage", label: "Session usage" },
   { id: "status:path", label: "Folder" },
   { id: "status:started", label: "Start time" },
 ] as const;

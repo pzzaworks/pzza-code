@@ -21,7 +21,7 @@ const BRANDS: Partial<Record<string, { name: string; color: string }>> = {
   opencode: { name: "OpenCode", color: "#94A3B8" },
 };
 
-function agentBrand(provider: string, fallback: string): { name: string; color: string; trend: string } {
+export function agentBrand(provider: string, fallback: string): { name: string; color: string; trend: string } {
   const brand = Object.hasOwn(BRANDS, provider) ? BRANDS[provider] : undefined;
   return { name: brand?.name ?? sessionAgent(provider)?.label ?? fallback, color: brand?.color ?? "var(--text)", trend: brand?.color ?? "var(--accent)" };
 }
@@ -72,7 +72,7 @@ function fmtResetShort(iso: string | null): string {
 // Color always reflects how much is USED (the risk), regardless of what the
 // number shows - a nearly-exhausted window is red whether it reads "5% left"
 // or "95% used".
-function barColor(used: number): string {
+export function barColor(used: number): string {
   if (used >= 90) return "var(--level-danger)";
   if (used >= 70) return "var(--level-warn)";
   return "var(--level-ok)";

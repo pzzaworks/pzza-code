@@ -12,7 +12,7 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
-import { addUsage, epochMs, isDirectory, localDay, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isDirectory, localDay, noteContext, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
 
 const SEEN_KEEP = 500;
 const SESSION_FILE = /^[0-9a-fA-F-]{32,36}\.jsonl$/;
@@ -62,6 +62,7 @@ async function parse(file, start, days, state) {
     const input = count(event.input_token_count);
     const cached = Math.min(count(event.cached_content_token_count), input);
     noteSession(session, at, rec.cwd, model);
+    noteContext(session, at, input);
     addUsage(days, day, model, [input - cached, qwenOutputTokens(event), cached, 0, 0]);
   });
   const keys = [...seen];

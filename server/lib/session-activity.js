@@ -515,7 +515,10 @@ export function processSnapshotComplete(panes, processes) {
 // `cache` (optional, kept by a long-lived caller) maps a process's pid and
 // start time to its selector and entrypoint reads, so only new processes are
 // examined. The returned panes carry each pane's folder for reported models.
-export async function probeSessionSnapshot(tmuxOptions, cache) {
+// `scope` (optional, local only): { session, window? } reads every pane of
+// one session (or of one of its windows), not just each window's active
+// pane; the rows then stand for those panes, one each, in the same order.
+export async function probeSessionSnapshot(tmuxOptions, cache, scope) {
   const { execFile } = await import("node:child_process");
   const fs = await import("node:fs/promises");
   const os = await import("node:os");
@@ -527,10 +530,15 @@ export async function probeSessionSnapshot(tmuxOptions, cache) {
   // A client without a UTF-8 locale (typical for a non-interactive SSH
   // command) prints every tab and non-ASCII byte as `_`; -u keeps both.
   const paneText = await execute("tmux", ["-u", ...tmuxOptions, "list-panes", "-a", "-F", format]);
-  const panes = paneText.split("\n").filter(Boolean).map((line) => {
+  const listed = paneText.split("\n").filter(Boolean).map((line) => {
     const [session, window, active, paneActive, pid, tty, command, created, ...cwd] = line.split("\t");
     return { session, window: Number(window), active: active === "1", paneActive: paneActive === "1", pid: Number(pid), tty, command, created: Number(created), cwd: cwd.join("\t") };
   }).filter((pane) => pane.session && Number.isInteger(pane.window) && pane.pid > 0);
+  // A scoped read detects the agent of every pane in scope, so each one is
+  // examined as a window's active pane is.
+  const panes = scope
+    ? listed.filter((pane) => pane.session === scope.session && (scope.window === undefined || pane.window === scope.window)).map((pane) => ({ ...pane, paneActive: true }))
+    : listed;
   const activePanes = panes.filter((pane) => pane.paneActive);
   const found = new Map();
   if (!activePanes.length) return { rows: detectSessionActivity(panes, [], found), panes, agents: found };

@@ -48,6 +48,7 @@ import { worktreeLandRouter } from "./lib/worktree-land.js";
 import { tasksRouter } from "./lib/tasks.js";
 import { SPEND_FRESH_MS, computeSpend } from "./lib/spend.js";
 import { sessionCostRouter } from "./lib/session-cost.js";
+import { sessionAgentCostsRouter } from "./lib/session-agent-costs.js";
 import { agentSessionsRouter } from "./lib/agent-sessions.js";
 import { deviceInfo } from "./lib/device-info.js";
 import { deviceStatsRouter } from "./lib/device-stats.js";
@@ -55,6 +56,7 @@ import { deviceProcessesRouter } from "./lib/device-processes.js";
 import { deviceDockerRouter } from "./lib/device-docker.js";
 import { deviceReconnectRouter } from "./lib/device-remote.js";
 import { deviceOs, doctor, sshHosts } from "./lib/system.js";
+import { DeviceAddressError, deviceAddress } from "./lib/device-address.js";
 import { mcpConfigs, mcpInstall } from "./lib/mcp.js";
 import { createAppControl, createAppControlRouter } from "./lib/app-control.js";
 import { createRemoteAppControlRouter } from "./lib/app-control-remote.js";
@@ -132,6 +134,8 @@ async function handleRequest(req, res) {
   if (await worktreeLandRouter(req, res, url, json)) return;
   if (await tasksRouter(req, res, url, json)) return;
   if (await sessionCostRouter(req, res, url, json)) return;
+  // Every agent of one tmux session: usage, context, and compacting one.
+  if (await sessionAgentCostsRouter(req, res, url, json)) return;
   // Past agent conversations, of this device or (with ?host=) another one.
   if (await agentSessionsRouter(req, res, url, json)) return;
   if (await quickChatRouter(req, res, url, json)) return;
@@ -247,6 +251,21 @@ async function handleRequest(req, res) {
     return json(res, 200, await deviceOs(host));
   }
   if (url.pathname === "/ssh/hosts") return json(res, 200, sshHosts());
+  // Where a device's SSH target goes now, finding it again after its LAN
+  // address changed, and pointing it at the new address (device-address.js).
+  if (url.pathname.startsWith("/device/address")) {
+    const failed = (error) => json(res, error instanceof DeviceAddressError ? error.status : 503,
+      { error: error instanceof DeviceAddressError ? error.message : "Could not update the device address" });
+    try {
+      if (url.pathname === "/device/address" && req.method === "GET") return json(res, 200, await deviceAddress.describe(url.searchParams.get("host") ?? ""));
+      if (req.method === "POST" && (url.pathname === "/device/address/locate" || url.pathname === "/device/address/apply")) {
+        const body = await readBody(req);
+        if (!isJsonObject(body)) return json(res, 400, { error: "invalid request" });
+        if (url.pathname === "/device/address/locate") return json(res, 200, await deviceAddress.locate(body.host));
+        return json(res, 200, await deviceAddress.apply(body.host, body.address));
+      }
+    } catch (error) { return failed(error); }
+  }
   if (url.pathname === "/windows") {
     const host = url.searchParams.has("host") ? url.searchParams.get("host") : undefined;
     if (host && !SSH_TOKEN.test(host)) return json(res, 400, { error: "invalid host" });

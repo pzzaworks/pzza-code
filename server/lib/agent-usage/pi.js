@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addUsage, epochMs, isDirectory, isJsonl, localDay, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isDirectory, isJsonl, localDay, noteContext, noteSession, parseJson, promptTokens, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
 
 function agentDir() {
   return process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
@@ -79,6 +79,7 @@ async function parse(file, start, days, state) {
     const hour = Math.min(count(u.cacheWrite1h), count(u.cacheWrite));
     const total = Number(u.cost?.total);
     noteSession(session, at, undefined, model);
+    noteContext(session, at, promptTokens(u.input, u.cacheRead, u.cacheWrite));
     addUsage(days, day, model, [u.input, u.output, u.cacheRead, count(u.cacheWrite) - hour, hour], Number.isFinite(total) && total >= 0 ? total : null);
   });
   return { parsedBytes, state: { session, forkedAt, seenHeader } };

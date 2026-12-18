@@ -201,6 +201,24 @@ test("the catalog is plain fixed data that types safely into a shell", () => {
   assert.ok(SESSION_AGENTS.every(agent => agent.command !== "agent" && !agent.detect.names.includes("agent")));
 });
 
+test("every agent names its compact command, or none, as one fixed slash command", () => {
+  const commands = Object.fromEntries(SESSION_AGENTS.map(agent => [agent.id, agent.compact?.command ?? null]));
+  assert.deepEqual(commands, {
+    claude: "/compact", codex: "/compact", opencode: "/compact", gemini: "/compress", cursor: null, copilot: "/compact",
+    pi: "/compact", cline: "/compact", goose: "/compact", antigravity: "/compact", qwen: "/compress", crush: null,
+    kilo: "/compact", grok: "/compact", amp: null, droid: "/compress", kiro: "/compact", codebuddy: "/compact",
+    kimi: "/compact", devin: "/compact", vibe: "/compact", aider: null, warp: "/compact", auggie: "/compact",
+    letta: "/compact", qoder: "/compact", forgecode: "/compact", rovodev: null, junie: "/compress",
+  });
+  for (const agent of SESSION_AGENTS) {
+    assert.ok(Object.hasOwn(agent, "compact"), `${agent.id} says whether it can compact`);
+    if (agent.compact === null) continue;
+    // Typed literally into the pane: one word, no arguments, nothing a shell or tmux would read.
+    assert.deepEqual(Object.keys(agent.compact), ["command"]);
+    assert.match(agent.compact.command, /^\/[a-z][a-z-]*$/);
+  }
+});
+
 test("starting prompts are one line and can never become a flag", () => {
   assert.ok(validSessionPrompt("fix the login bug"));
   for (const prompt of ["", "   ", "two\nlines", "tab\tinside", "x".repeat(4001), 42, "--dangerously-skip-permissions", " -p x", "line separator"]) {

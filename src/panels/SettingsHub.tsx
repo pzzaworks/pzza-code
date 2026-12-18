@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useModalFocus } from "../ui/Modal";
+import { useDraggableDialog } from "../ui/useDraggableDialog";
 import { registerAppControlHandler, registerAppControlState } from "../appControlRuntime";
 import { createPortal } from "react-dom";
 import { Info, ChevronDown, Bell, Blocks, CircleQuestionMark, HardDrive, MessageSquare, Settings, ShieldCheck, X } from "lucide-react";
@@ -166,6 +167,7 @@ export function SettingsHub({ open, section, onSectionChange, onOpen, onClose, s
   const pagesReady = useSurfacesLoaded(SETTINGS_PAGES, open);
   const shown = open && pagesReady;
   useModalFocus(shown, dialog, onClose);
+  useDraggableDialog(shown, dialog);
   useEffect(() => {
     // Device pages show their part of the last scan, so the one Project sync instance starts with them.
     if ((open && (view?.page === "sync" || view?.page === "device")) || syncRequest > 0) setSyncVisited(true);

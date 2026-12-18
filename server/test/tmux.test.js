@@ -594,6 +594,35 @@ test("activity probe reads only pane terminals and falls back to every process w
   assert.equal(processSnapshotComplete(panes, [processRow({ pid: 20, ppid: 10, pgid: 20 })]), false);
 });
 
+test("a scoped activity probe detects the agent of every pane in one session, not only active ones", async (t) => {
+  const { probeSessionSnapshot } = await import("../lib/session-activity.js");
+  const mock = t.mock.method(childProcess, "execFile", (command, args, options, callback) => {
+    if (command === "tmux") {
+      return callback(null, [
+        "work\t0\t1\t1\t500\t/dev/ttys009\tzsh\t1700000000\t/tmp/a",
+        "work\t0\t1\t0\t600\t/dev/ttys010\tclaude\t1700000000\t/tmp/b",
+        "other\t0\t1\t1\t700\t/dev/ttys011\tclaude\t1700000000\t/tmp/c",
+      ].join("\n") + "\n");
+    }
+    if (command === "ps" && args[0] === "-t") {
+      assert.equal(args[1], "/dev/ttys009,/dev/ttys010", "only the session's own terminals are read");
+      return callback(null, scopedProcessLine(500, 400, 500, 500, "ttys009", "-zsh") + scopedProcessLine(600, 400, 600, 610, "ttys010", "-zsh") + scopedProcessLine(610, 600, 610, 610, "ttys010", "claude"));
+    }
+    callback(new Error("unexpected"));
+  });
+  syncBuiltinESMExports();
+  try {
+    const scoped = await probeSessionSnapshot([], undefined, { session: "work" });
+    assert.deepEqual(scoped.rows.map((row) => [row.session, row.window, row.command]), [["work", 0, "zsh"], ["work", 0, "claude"]]);
+    assert.deepEqual(scoped.panes.map((pane) => [pane.pid, pane.cwd]), [[500, "/tmp/a"], [600, "/tmp/b"]]);
+    const windowOnly = await probeSessionSnapshot([], undefined, { session: "work", window: 1 });
+    assert.deepEqual(windowOnly.rows, []);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 test("real activity probe matches a full process snapshot and reads each agent process once", { skip: process.platform !== "darwin", timeout: 20_000 }, async (t) => {
   const { probeSessionSnapshot } = await import("../lib/session-activity.js");
   const root = await mkdtemp("/tmp/pzza-scoped-");

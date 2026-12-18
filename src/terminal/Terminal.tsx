@@ -319,7 +319,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
           if (!await copyToClipboard(selectionText())) throw new Error("Clipboard access failed. Try the keyboard copy shortcut.");
         } },
         { label: "Paste text or image", icon: ClipboardPaste, run: () => clipboardPaste(term.textarea ?? container) },
-        { label: "Select all", icon: TextSelect, disabled: isFullySelected(), run: () => { term.selectAll(); copySelection(); term.focus(); } },
+        { label: "Select all", icon: TextSelect, disabled: isFullySelected(), run: () => { term.selectAll(); if (useStore.getState().copyOnSelect) copySelection(); term.focus(); } },
         { label: "Clear selection", icon: Eraser, disabled: !term.hasSelection(), run: () => term.clearSelection() },
       ]);
       let pointerSelecting = false;
@@ -336,13 +336,14 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       };
       container.addEventListener("copy", onCopy, true);
       // Let the terminal own drag, word and line selection. Copy only selections
-      // made during a pointer gesture, never selection changes from terminal output.
+      // made during a pointer gesture, never selection changes from terminal output,
+      // and only with Copy on select turned on in Settings > Terminal.
       const selectDown = (event: MouseEvent) => {
         pointerSelecting = event.button === 0;
         selectionChanged = false;
       };
       const selectUp = () => {
-        if (pointerSelecting && selectionChanged) copySelection();
+        if (pointerSelecting && selectionChanged && useStore.getState().copyOnSelect) copySelection();
         pointerSelecting = false;
       };
       container.addEventListener("mousedown", selectDown, true);

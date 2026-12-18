@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { SESSION_USAGE_AGENTS, usageAdapter, usageRoots } from "./agent-usage/index.js";
+import { contextUsage } from "./agent-usage/context-windows.js";
 import { bucketCost } from "./agent-usage/pricing.js";
 import { COST_SLOT, UNRECORDED_SLOT, hasRecordedCost, tokenSum } from "./agent-usage/records.js";
 import { parseTranscript } from "./spend-scan.js";
@@ -66,8 +67,11 @@ function sameFolder(session, cwd) {
 
 // The session entry for `cwd` since `since` across the agent's data roots:
 // the newest matching transcript (with its subagent files) or the database's
-// newest matching session.
-async function sessionMatch(adapter, roots, cwd, since, now) {
+// newest matching session. `conversation` (optional) is the conversation id
+// the running process reported (Claude Code names each transcript
+// <id>.jsonl): that transcript is taken first, so two agents in one folder
+// each find their own.
+async function sessionMatch(adapter, roots, cwd, since, now, conversation) {
   if (adapter.sessionEntry) {
     let best = null;
     for (const root of roots) {
@@ -78,7 +82,9 @@ async function sessionMatch(adapter, roots, cwd, since, now) {
   }
   const candidates = [];
   for (const root of roots) candidates.push(...await adapter.sessionFiles(root, cwd, since, now));
-  for (const { file } of candidates.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MAX_CANDIDATES)) {
+  const own = (file) => conversation !== undefined && path.basename(file) === `${conversation}.jsonl`;
+  candidates.sort((a, b) => Number(own(b.file)) - Number(own(a.file)) || b.mtimeMs - a.mtimeMs);
+  for (const { file } of candidates.slice(0, MAX_CANDIDATES)) {
     const entry = await parsed(adapter.id, file);
     if (!entry || !sameFolder(entry.state?.session, cwd) || entry.state?.session?.firstAt == null) continue;
     const entries = [entry];
@@ -128,9 +134,9 @@ function rootsFor(provider, accounts) {
 // Finds the session for `cwd` that ran since `since` and returns its cost and
 // time span, or { found: false }. `accounts` defaults to this device's agent
 // data roots. File paths and transcript text are never returned.
-export async function findSessionCost({ provider, cwd, since, now = Date.now(), accounts = usageRoots() }) {
+export async function findSessionCost({ provider, cwd, since, conversation, now = Date.now(), accounts = usageRoots() }) {
   const adapter = usageAdapter(provider);
-  const match = adapter ? await sessionMatch(adapter, rootsFor(provider, accounts), cwd, since, now) : null;
+  const match = adapter ? await sessionMatch(adapter, rootsFor(provider, accounts), cwd, since, now, conversation) : null;
   if (!match) return { found: false, provider };
   const totals = emptyTotals();
   const session = match.entries[0].state.session;
@@ -156,6 +162,8 @@ export async function findSessionCost({ provider, cwd, since, now = Date.now(), 
     pricedCost: totals.pricedCost,
     unpricedModels: totals.unpricedModels,
     pricingBasis: adapter.pricingBasis,
+    // The main conversation's latest request against its context window.
+    context: contextUsage(provider, session.lastModel, session.context),
   };
 }
 

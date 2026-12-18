@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { discoverAccounts } from "../accounts.js";
-import { addUsage, epochMs, isJsonl, localDay, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isJsonl, localDay, noteContext, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
 
 const COUNTERS = ["input_tokens", "cached_input_tokens", "output_tokens"];
 const MAX_CODEX_DAYS = 31;
@@ -37,6 +37,11 @@ async function parse(file, start, days, state) {
         ? current
         : current.map((now, i) => now - previous[i]);
     previous = current;
+    // What the conversation fills of the window, as Codex itself reads it
+    // (codex-rs protocol.rs: TokenUsage::tokens_in_context_window is the last
+    // request's total_tokens, against info.model_context_window).
+    const last = payload.info.last_token_usage;
+    if (last && typeof last === "object") noteContext(session, epochMs(rec.timestamp), Number(last.total_tokens), Number(payload.info.model_context_window));
     const day = localDay(rec.timestamp);
     if (!model || !day || !delta.some((x) => x)) return;
     noteSession(session, epochMs(rec.timestamp), undefined, model);

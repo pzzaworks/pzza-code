@@ -124,6 +124,12 @@ export interface SessionAgentDefinition {
   /** Another config folder (a second account), picked with this environment variable. */
   account?: SessionAgentAccount;
   storage: SessionAgentStorage;
+  /** The in-session command that compacts the conversation, typed and submitted with Enter; null when the agent has none. */
+  compact: SessionAgentCompact | null;
+}
+
+export interface SessionAgentCompact {
+  command: string;
 }
 
 export interface SessionAgentChoice {

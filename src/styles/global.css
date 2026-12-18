@@ -1868,6 +1868,51 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
+/* Session usage: the summary of the tile's agents (cost, fullest context);
+   a click opens its panel upward, above the bar (TileAgentUsage). */
+.tile-strip-usage {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  line-height: 16px;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+.tile-strip-usage:hover,
+.tile-strip-usage.is-open { background: var(--surface-alt); color: var(--text); }
+.tile-strip-usage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+/* Header and totals stay put; the agent list scrolls within the panel's
+   height. A panel too short for even those falls back to scrolling whole. */
+.tile-usage-menu { display: flex; flex-direction: column; overflow: hidden; }
+.tile-usage-menu > .usage-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.tile-usage-list { flex: 1 1 auto; min-height: 0; margin-top: 4px; overflow-y: auto; overscroll-behavior: contain; }
+.tile-usage-menu .usage-card + .usage-card { margin-top: 8px; }
+.tile-usage-menu .usage-card .usage-detail-rows { gap: 4px; }
+/* An agent in two lines: name, state, cost and Compact; then its tokens. */
+.tile-usage-agent .usage-card-head { margin-bottom: 6px; }
+.tile-usage-agent .usage-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tile-usage-cost { flex: 0 0 auto; margin-left: auto; font-size: var(--fs-md); font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.tile-usage-tokens { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tile-usage-tokens b { font-weight: 600; color: var(--text); }
+.tile-usage-compact.btn-sm { flex: 0 0 auto; height: 22px; margin-left: auto; padding: 0 8px; gap: 4px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
+.tile-usage-cost + .tile-usage-compact.btn-sm { margin-left: 4px; }
+.tile-usage-context { margin-top: 4px; }
+/* The context bar is a button: a click compacts the conversation. */
+.tile-usage-meter { display: block; width: 100%; padding: 2px 0; background: transparent; border: 0; cursor: pointer; }
+.tile-usage-meter:disabled { cursor: default; }
+.tile-usage-meter .usage-bar { display: block; background: var(--surface-alt); }
+.tile-usage-meter .usage-bar-fill { display: block; }
+.tile-usage-meter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.tile-usage-footer { flex: 0 0 auto; justify-content: flex-start; gap: 14px; }
+.tile-usage-footer > span:first-child { margin-right: auto; }
+.tile-usage-toggle { display: inline-flex; align-items: center; gap: 6px; }
 /* A narrowing tile keeps the branch and the folder readable. The start time
    and the tmux session go first; the push and
    pull counts and the pull request number leave the screen but stay in the
@@ -1875,6 +1920,10 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 @container tile (max-width: 560px) {
   .tile-strip-time,
   .tile-strip-target { display: none; }
+}
+/* A narrow tile keeps the usage icon, without its summary. */
+@container tile (max-width: 420px) {
+  .tile-strip-usage > span { display: none; }
 }
 @container tile (max-width: 280px) {
   .tile-strip { gap: 6px; padding-left: 8px; }
@@ -3988,7 +4037,13 @@ html.is-tile-detaching body::after {
   justify-content: space-between;
   padding: 0 10px 0 18px;
   border-bottom: 1px solid var(--divider);
+  /* Dialogs move by their title bar (useDraggableDialog). */
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
+.modal.is-dragging, .modal.is-dragging * { cursor: grabbing; }
 .modal-title {
   display: flex;
   align-items: center;

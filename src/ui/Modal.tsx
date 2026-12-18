@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, type ComponentType, type RefObject } fr
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
+import { useDraggableDialog } from "./useDraggableDialog";
 
 interface Props {
   open: boolean;
@@ -91,6 +92,7 @@ export function Modal({ open, onClose, title, icon: Icon, size = "md", children,
   const dialog = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useModalFocus(open, dialog, onClose, pending, initialFocusRef);
+  useDraggableDialog(open, dialog);
   if (!open) return null;
   const close = () => { if (!pending && topLayer() === dialog.current) onClose(); };
   return createPortal(

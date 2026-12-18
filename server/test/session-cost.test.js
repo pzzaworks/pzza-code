@@ -133,6 +133,57 @@ test("reads a Codex session by its recorded folder and reports unknown models wi
   assert.deepEqual(unpriced.unpricedModels, ["gpt-unlisted-preview"]);
 });
 
+test("reports the newest request's context and takes the running conversation's own transcript first", async (t) => {
+  const root = await fixture(t);
+  const cwd = "/Users/dev/app";
+  const dir = path.join(root, ".claude");
+  const project = path.join(dir, "projects", claudeProjectSlug(cwd));
+  await mkdir(project, { recursive: true });
+  const running = "0b9c4a51-7d0e-4a8e-9d6b-1f2e3a4b5c6d";
+  const mine = path.join(project, `${running}.jsonl`);
+  await writeFile(mine, [
+    claudeLine(1, "2026-09-10T09:01:00Z", cwd, { input_tokens: 5000, output_tokens: 100, cache_read_input_tokens: 10_000 }),
+    // The newest request: fresh input, cache reads and cache writes all fill the window.
+    claudeLine(2, "2026-09-10T09:05:00Z", cwd, { input_tokens: 1000, output_tokens: 900, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 2000 }),
+  ].join("\n") + "\n");
+  // Another agent in the same folder wrote last.
+  const other = path.join(project, "other-session.jsonl");
+  await writeFile(other, claudeLine(3, "2026-09-10T09:20:00Z", cwd, { input_tokens: 90_000, output_tokens: 10 }) + "\n");
+  await touch(mine, "2026-09-10T09:05:00Z");
+  await touch(other, "2026-09-10T09:20:00Z");
+  const query = { provider: "claude", cwd, since: at("2026-09-10T08:55:00Z"), now: at("2026-09-10T10:00:00Z"), accounts: [{ provider: "claude", dir }] };
+
+  const own = await findSessionCost({ ...query, conversation: running });
+  assert.equal(own.lastAt, at("2026-09-10T09:05:00Z"));
+  // Opus 4.7 has a 1M window; Claude Code compacts it at its 400K auto window.
+  assert.deepEqual(own.context, { tokens: 53_000, window: 400_000, windowBasis: "auto-compact", at: at("2026-09-10T09:05:00Z") });
+  // Without a conversation id the folder's newest transcript wins.
+  const newest = await findSessionCost(query);
+  assert.equal(newest.context.tokens, 90_000);
+
+  // Codex records the window and the last request's total with each token count.
+  const codexDir = path.join(root, ".codex");
+  const now = at("2026-09-10T12:00:00Z");
+  const date = new Date(now);
+  const folder = path.join(codexDir, "sessions", String(date.getFullYear()), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0"));
+  await mkdir(folder, { recursive: true });
+  const rollout = path.join(folder, "rollout-context.jsonl");
+  const tokenCount = (iso, total, last) => JSON.stringify({ timestamp: iso, type: "event_msg", payload: { type: "token_count", info: {
+    total_token_usage: { input_tokens: total, cached_input_tokens: 0, output_tokens: 10 },
+    last_token_usage: { input_tokens: last - 10, cached_input_tokens: 0, output_tokens: 10, total_tokens: last },
+    model_context_window: 272_000,
+  } } });
+  await writeFile(rollout, [
+    JSON.stringify({ timestamp: "2026-09-10T10:00:00Z", type: "session_meta", payload: { id: "c", cwd: "/Users/dev/api", timestamp: "2026-09-10T10:00:00Z" } }),
+    JSON.stringify({ timestamp: "2026-09-10T10:00:00Z", type: "turn_context", payload: { cwd: "/Users/dev/api", model: "gpt-5.2" } }),
+    tokenCount("2026-09-10T10:01:00Z", 40_000, 40_000),
+    tokenCount("2026-09-10T10:02:00Z", 100_000, 60_000),
+  ].join("\n") + "\n");
+  await touch(rollout, "2026-09-10T10:02:00Z");
+  const codex = await findSessionCost({ provider: "codex", cwd: "/Users/dev/api", since: at("2026-09-10T09:00:00Z"), now, accounts: [{ provider: "codex", dir: codexDir }] });
+  assert.deepEqual(codex.context, { tokens: 60_000, window: 272_000, windowBasis: "agent-recorded", at: at("2026-09-10T10:02:00Z") });
+});
+
 test("the route answers 400 for bad queries and remote hosts and 405 for writes", async () => {
   const calls = [];
   const json = (res, status, body) => calls.push([status, body]);

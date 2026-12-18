@@ -95,7 +95,37 @@ export function sessionState(state) {
     lastAt: Number.isFinite(session.lastAt) ? session.lastAt : null,
     // The model of the most recent reply: what the session is running now.
     lastModel: typeof session.lastModel === "string" ? session.lastModel : null,
+    context: validContext(session.context),
   };
+}
+
+const MAX_CONTEXT_TOKENS = 1e9;
+
+function validContext(value) {
+  if (!value || typeof value !== "object" || !Number.isFinite(value.at)) return null;
+  const tokens = Number(value.tokens);
+  if (!Number.isFinite(tokens) || tokens < 0 || tokens > MAX_CONTEXT_TOKENS) return null;
+  const window = Number(value.window);
+  return { at: value.at, tokens, window: Number.isFinite(window) && window > 0 && window <= MAX_CONTEXT_TOKENS ? window : null };
+}
+
+// The context of the newest request: the prompt tokens it sent (fresh input,
+// cache reads and cache writes), what the conversation fills of the model's
+// context window right now. `window` is the window size when the agent
+// records it with the request (Codex), else null.
+export function promptTokens(...counts) {
+  return counts.reduce((sum, value) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? sum + n : sum;
+  }, 0);
+}
+
+export function noteContext(session, at, tokens, window = null) {
+  if (!Number.isFinite(at)) return;
+  const next = validContext({ at, tokens, window });
+  if (!next || !next.tokens) return;
+  if (session.context && session.context.at > at) return;
+  session.context = next;
 }
 
 export function noteSession(session, at, cwd, model) {

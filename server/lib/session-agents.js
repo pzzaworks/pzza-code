@@ -112,6 +112,8 @@ export const SESSION_AGENTS = [
       programs: ["claude"], versionProgram: true,
     },
     storage: { paths: ["~/.claude/projects/<cwd slug>/<session>.jsonl"], format: "jsonl", tokens: true, cost: "computed", limits: "api" },
+    // Typed with no arguments and submitted (https://code.claude.com/docs/en/commands).
+    compact: { command: "/compact" },
   },
   {
     id: "codex", label: "Codex", vendor: "OpenAI", tier: 1,
@@ -145,6 +147,8 @@ export const SESSION_AGENTS = [
       programs: ["codex"],
     },
     storage: { paths: ["~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl"], format: "jsonl", tokens: true, cost: "computed", limits: "files" },
+    // Typed with no arguments and submitted (the codex repository, codex-rs/tui/src/slash_command.rs).
+    compact: { command: "/compact" },
   },
   {
     id: "opencode", label: "OpenCode", vendor: "Anomaly", tier: 1,
@@ -175,6 +179,8 @@ export const SESSION_AGENTS = [
       programs: ["opencode"],
     },
     storage: { paths: ["~/.local/share/opencode/opencode.db"], format: "sqlite", tokens: true, cost: "stored", limits: "api" },
+    // Typed with no arguments and submitted (the opencode repository, packages/tui/src/routes/session/index.tsx).
+    compact: { command: "/compact" },
   },
   {
     id: "gemini", label: "Gemini CLI", vendor: "Google", tier: 1,
@@ -204,6 +210,8 @@ export const SESSION_AGENTS = [
       programs: ["gemini"],
     },
     storage: { paths: ["~/.gemini/tmp/<project hash>/chats/session-*.jsonl"], format: "jsonl", tokens: true, cost: "computed", limits: null },
+    // Typed with no arguments and submitted (the gemini repository, docs/reference/commands.md).
+    compact: { command: "/compress" },
   },
   {
     id: "cursor", label: "Cursor Agent", vendor: "Cursor", tier: 1,
@@ -233,6 +241,8 @@ export const SESSION_AGENTS = [
       programs: ["cursor-agent"],
     },
     storage: { paths: ["~/.cursor/chats/<workspace hash>/<chat>/store.db"], format: "sqlite", tokens: false, cost: "none", limits: null },
+    // No compact command: the CLI docs at cursor.com/docs/cli now redirect elsewhere, so no command could be verified.
+    compact: null,
   },
   {
     id: "copilot", label: "GitHub Copilot CLI", vendor: "GitHub", tier: 1,
@@ -265,6 +275,8 @@ export const SESSION_AGENTS = [
       programs: ["copilot"],
     },
     storage: { paths: ["~/.copilot/session-state/<session>/events.jsonl"], format: "jsonl", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://docs.github.com/en/copilot/reference/cli-command-reference).
+    compact: { command: "/compact" },
   },
   {
     id: "pi", label: "Pi", vendor: "Earendil", tier: 1,
@@ -293,6 +305,8 @@ export const SESSION_AGENTS = [
       programs: ["pi"],
     },
     storage: { paths: ["~/.pi/agent/sessions/--<cwd>--/<time>_<session>.jsonl"], format: "jsonl", tokens: true, cost: "stored", limits: null },
+    // Typed with no arguments and submitted (the pi repository, packages/coding-agent/docs/sessions.md).
+    compact: { command: "/compact" },
   },
   {
     id: "cline", label: "Cline", vendor: "Cline", tier: 1,
@@ -321,6 +335,8 @@ export const SESSION_AGENTS = [
       programs: ["cline", ".cline"],
     },
     storage: { paths: ["~/.cline/data/db/sessions.db", "~/.cline/data/sessions/<session>/"], format: "sqlite", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (the cline repository, apps/cli/src/tui/commands/slash-command-registry.ts).
+    compact: { command: "/compact" },
   },
   {
     id: "goose", label: "goose", vendor: "Block", tier: 1,
@@ -352,6 +368,8 @@ export const SESSION_AGENTS = [
       programs: [],
     },
     storage: { paths: ["~/.local/share/goose/sessions/sessions.db"], format: "sqlite", tokens: true, cost: "stored", limits: null },
+    // Typed with no arguments and submitted (https://goose-docs.ai/docs/guides/goose-cli-commands).
+    compact: { command: "/compact" },
   },
   {
     id: "antigravity", label: "Antigravity CLI", vendor: "Google", tier: 1,
@@ -376,6 +394,8 @@ export const SESSION_AGENTS = [
       programs: ["agy"],
     },
     storage: { paths: ["~/.gemini/antigravity-cli/conversations/<conversation>.db", "~/.gemini/antigravity-cli/history.jsonl"], format: "sqlite", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://antigravity.google/docs/cli/commands/compact/).
+    compact: { command: "/compact" },
   },
   {
     id: "qwen", label: "Qwen Code", vendor: "Alibaba", tier: 1,
@@ -406,6 +426,8 @@ export const SESSION_AGENTS = [
       programs: ["qwen"],
     },
     storage: { paths: ["~/.qwen/projects/<cwd slug>/chats/<session>.jsonl"], format: "jsonl", tokens: true, cost: "computed", limits: null },
+    // Typed with no arguments and submitted (the qwen repository, docs/users/features/commands.md).
+    compact: { command: "/compress" },
   },
   {
     id: "crush", label: "Crush", vendor: "Charm", tier: 1,
@@ -432,6 +454,8 @@ export const SESSION_AGENTS = [
       programs: ["crush"],
     },
     storage: { paths: ["<project>/.crush/crush.db"], format: "sqlite", tokens: true, cost: "stored", limits: null },
+    // No compact command: compacting is a command palette item, not a typed command (internal/ui/dialog/commands.go).
+    compact: null,
   },
   {
     id: "kilo", label: "Kilo Code", vendor: "Kilo Code", tier: 1,
@@ -457,6 +481,8 @@ export const SESSION_AGENTS = [
       programs: ["kilo", ".kilo"],
     },
     storage: { paths: ["~/.local/share/kilo/kilo.db"], format: "sqlite", tokens: true, cost: "stored", limits: "cli" },
+    // Typed with no arguments and submitted (https://kilo.ai/docs/cli).
+    compact: { command: "/compact" },
   },
   {
     id: "grok", label: "Grok Build", vendor: "xAI", tier: 1,
@@ -485,6 +511,8 @@ export const SESSION_AGENTS = [
       programs: ["grok"],
     },
     storage: { paths: ["~/.grok/sessions/<cwd>/<session>/"], format: "jsonl", tokens: true, cost: "cli", limits: null },
+    // Typed with no arguments and submitted (https://docs.grok.com/build/modes-and-commands).
+    compact: { command: "/compact" },
   },
   {
     id: "amp", label: "Amp", vendor: "Amp", tier: 1,
@@ -512,6 +540,8 @@ export const SESSION_AGENTS = [
       programs: [],
     },
     storage: { paths: [], format: "remote", tokens: false, cost: "none", limits: "cli" },
+    // No compact command: it only compacts on its own, near a full window (https://ampcode.com/news/neo).
+    compact: null,
   },
   {
     id: "droid", label: "Factory Droid", vendor: "Factory", tier: 1,
@@ -544,6 +574,8 @@ export const SESSION_AGENTS = [
       programs: ["droid"],
     },
     storage: { paths: ["~/.factory/sessions/<cwd slug>/<session>.jsonl"], format: "jsonl", tokens: true, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://docs.factory.com/reference/cli-reference).
+    compact: { command: "/compress" },
   },
   {
     id: "kiro", label: "Kiro CLI", vendor: "Amazon Web Services", tier: 1,
@@ -568,6 +600,8 @@ export const SESSION_AGENTS = [
       programs: ["kiro-cli", "kiro"],
     },
     storage: { paths: ["~/.kiro/"], format: "sqlite", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://kiro.dev/docs/reference/slash-commands/).
+    compact: { command: "/compact" },
   },
   {
     id: "codebuddy", label: "CodeBuddy Code", vendor: "Tencent", tier: 1,
@@ -596,6 +630,8 @@ export const SESSION_AGENTS = [
       programs: ["codebuddy", "cbc"],
     },
     storage: { paths: ["~/.codebuddy/projects/"], format: "jsonl", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://www.codebuddy.ai/docs/cli/slash-commands).
+    compact: { command: "/compact" },
   },
   {
     id: "kimi", label: "Kimi Code", vendor: "Moonshot AI", tier: 1,
@@ -623,6 +659,8 @@ export const SESSION_AGENTS = [
       programs: ["kimi"],
     },
     storage: { paths: ["~/.kimi-code/sessions/<workspace>/<session>/agents/main/wire.jsonl"], format: "jsonl", tokens: true, cost: "computed", limits: "api" },
+    // Typed with no arguments and submitted (the kimi repository, docs/en/guides/sessions.md).
+    compact: { command: "/compact" },
   },
   {
     id: "devin", label: "Devin CLI", vendor: "Cognition", tier: 1,
@@ -650,6 +688,8 @@ export const SESSION_AGENTS = [
       programs: ["devin"],
     },
     storage: { paths: ["~/.local/share/devin/cli/sessions.db"], format: "sqlite", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://docs.devin.ai/cli/essential-commands).
+    compact: { command: "/compact" },
   },
   {
     id: "vibe", label: "Mistral Vibe", vendor: "Mistral AI", tier: 2,
@@ -677,6 +717,8 @@ export const SESSION_AGENTS = [
       programs: ["vibe-rs"],
     },
     storage: { paths: ["~/.vibe/logs/session/<session>/messages.jsonl"], format: "jsonl", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (the vibe repository, CHANGELOG.md).
+    compact: { command: "/compact" },
   },
   {
     id: "aider", label: "Aider", vendor: "Aider-AI", tier: 2,
@@ -706,6 +748,8 @@ export const SESSION_AGENTS = [
       programs: ["aider", "python", "python3", "Python"],
     },
     storage: { paths: ["<git root>/.aider.chat.history.md"], format: "markdown", tokens: false, cost: "none", limits: null },
+    // No compact command: it has /clear, /reset and /drop but nothing that summarizes (https://aider.chat/docs/usage/commands.html).
+    compact: null,
   },
   {
     id: "warp", label: "Warp Agent", vendor: "Warp", tier: 2,
@@ -732,6 +776,8 @@ export const SESSION_AGENTS = [
       programs: ["warp-tui-stable", "warp-tui-preview"],
     },
     storage: { paths: [], format: "remote", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://docs.warp.dev/agents/cli/reference/).
+    compact: { command: "/compact" },
   },
   {
     id: "auggie", label: "Auggie", vendor: "Augment Code", tier: 2,
@@ -751,6 +797,8 @@ export const SESSION_AGENTS = [
       programs: ["auggie"],
     },
     storage: { paths: ["~/.augment/sessions/"], format: "jsonl", tokens: true, cost: "stored", limits: "cli" },
+    // Typed with no arguments and submitted (https://docs.augmentcode.com/cli/interactive).
+    compact: { command: "/compact" },
   },
   {
     id: "letta", label: "Letta Code", vendor: "Letta", tier: 2,
@@ -775,6 +823,8 @@ export const SESSION_AGENTS = [
       programs: ["letta"],
     },
     storage: { paths: ["~/.letta/"], format: "remote", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://docs.letta.com/letta-code/commands).
+    compact: { command: "/compact" },
   },
   {
     id: "qoder", label: "Qoder CLI", vendor: "Qoder", tier: 2,
@@ -800,6 +850,8 @@ export const SESSION_AGENTS = [
       programs: ["qodercli", "qoder"],
     },
     storage: { paths: ["~/.qoder/"], format: "unknown", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://docs.qoder.com/cli/commands).
+    compact: { command: "/compact" },
   },
   {
     id: "forgecode", label: "ForgeCode", vendor: "Tailcall", tier: 2,
@@ -830,6 +882,8 @@ export const SESSION_AGENTS = [
       programs: [],
     },
     storage: { paths: ["~/.forge/"], format: "unknown", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (the forgecode repository, crates/forge_main/src/model.rs).
+    compact: { command: "/compact" },
   },
   {
     id: "rovodev", label: "Rovo Dev", vendor: "Atlassian", tier: 2,
@@ -851,6 +905,8 @@ export const SESSION_AGENTS = [
       programs: ["atlassian_cli_rovodev"],
     },
     storage: { paths: ["~/.rovodev/sessions/<session>/session_context.json"], format: "json", tokens: false, cost: "none", limits: null },
+    // No compact command: /prune drops tool results rather than summarizing (https://support.atlassian.com/rovo/docs/rovo-dev-cli-commands/).
+    compact: null,
   },
   {
     id: "junie", label: "Junie", vendor: "JetBrains", tier: 2,
@@ -871,6 +927,8 @@ export const SESSION_AGENTS = [
       programs: ["junie"],
     },
     storage: { paths: ["<session>/events.jsonl"], format: "jsonl", tokens: false, cost: "none", limits: null },
+    // Typed with no arguments and submitted (https://junie.jetbrains.com/docs/slash-commands.html).
+    compact: { command: "/compress" },
   },
 ];
 

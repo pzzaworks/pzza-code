@@ -175,6 +175,9 @@ const THEME_KEY = "pzza.theme";
 const FONT_KEY = "pzza.fontSize";
 const CURSOR_KEY = "pzza.cursorBlink";
 const OSC52_KEY = "pzza.osc52Clipboard";
+const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
+const TILE_USAGE_COST_KEY = "pzza.tileUsage.showCost";
+const TILE_USAGE_CONTEXT_KEY = "pzza.tileUsage.showContext";
 const AUTO_TRUST_KEY = "pzza.autoTrustFolders";
 const WORKSPACES_KEY = "pzza.workspaces";
 
@@ -546,6 +549,14 @@ interface ConsoleState {
   // output is untrusted and a silent clipboard overwrite is a paste-jacking vector.
   osc52Clipboard: boolean;
   setOsc52Clipboard: (v: boolean) => void;
+  // Copy terminal text as soon as it is selected with the mouse (or Select all).
+  copyOnSelect: boolean;
+  setCopyOnSelect: (v: boolean) => void;
+  // What a tile's status bar usage button shows: the session cost and a context meter.
+  tileUsageShowCost: boolean;
+  setTileUsageShowCost: (v: boolean) => void;
+  tileUsageShowContext: boolean;
+  setTileUsageShowContext: (v: boolean) => void;
   // Answer the folder trust prompt coding agents show when they start in a
   // folder they do not trust yet (see state/folderTrust). Off by default:
   // trusting lets a repository's own agent hooks, MCP servers and settings run.
@@ -1103,6 +1114,21 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setCursorBlink: (v) => {
     persist(CURSOR_KEY, v);
     set({ cursorBlink: v });
+  },
+  tileUsageShowCost: loadValid(TILE_USAGE_COST_KEY, bool, true),
+  setTileUsageShowCost: (v) => {
+    persist(TILE_USAGE_COST_KEY, v);
+    set({ tileUsageShowCost: v });
+  },
+  tileUsageShowContext: loadValid(TILE_USAGE_CONTEXT_KEY, bool, true),
+  setTileUsageShowContext: (v) => {
+    persist(TILE_USAGE_CONTEXT_KEY, v);
+    set({ tileUsageShowContext: v });
+  },
+  copyOnSelect: loadValid(COPY_ON_SELECT_KEY, bool, false),
+  setCopyOnSelect: (v) => {
+    persist(COPY_ON_SELECT_KEY, v);
+    set({ copyOnSelect: v });
   },
   osc52Clipboard: loadValid(OSC52_KEY, bool, false),
   setOsc52Clipboard: (v) => {

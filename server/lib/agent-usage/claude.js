@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { discoverAccounts } from "../accounts.js";
-import { addUsage, epochMs, isJsonl, localDay, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isJsonl, localDay, noteContext, noteSession, parseJson, promptTokens, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
 
 // Cap on the dedup keys persisted per file for incremental resumes. A retry is
 // logged right next to its original, so the last few hundred keys are all a
@@ -39,6 +39,7 @@ async function parse(file, start, days, state) {
     const day = localDay(rec.timestamp);
     if (!day) return;
     noteSession(session, epochMs(rec.timestamp), rec.cwd, model);
+    noteContext(session, epochMs(rec.timestamp), promptTokens(usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens));
     const created = usage.cache_creation || {};
     let five = created.ephemeral_5m_input_tokens;
     const hour = created.ephemeral_1h_input_tokens;

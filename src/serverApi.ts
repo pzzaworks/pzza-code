@@ -1160,6 +1160,8 @@ export interface SessionCost {
   pricedCost?: number;
   unpricedModels?: string[];
   pricingBasis?: AccountSpend["pricingBasis"];
+  /** The latest request of the main conversation against its context window. */
+  context?: SessionContext | null;
 }
 export async function fetchSessionCost(provider: SessionAgentId, cwd: string, since: number, signal?: AbortSignal): Promise<SessionCost> {
   const params = new URLSearchParams({ provider, cwd, since: String(Math.max(0, Math.floor(since))) });
@@ -1209,6 +1211,47 @@ export async function fetchSshHosts(): Promise<SshHosts> {
   const res = await agentFetch(`${SERVER_HTTP}/ssh/hosts`);
   if (!res.ok) throw new Error(`ssh hosts ${res.status}`);
   return res.json();
+}
+
+// Where a device's SSH target goes now (server/lib/device-address.js).
+export interface DeviceAddress {
+  target: string;
+  /** The address ssh connects to: an IP or a host name. */
+  address: string;
+  port: number;
+  /** PzzaCode points this target at a new address in ~/.ssh/pzzacode/config. */
+  managed: boolean;
+  /** A private IPv4 address a router may hand to another machine. */
+  lanIp: boolean;
+  /** known_hosts holds a key for it, so it can be found again by that key. */
+  pinned: boolean;
+  /** <hostname>.local when it reaches the same machine; follows it across DHCP changes. */
+  stableName: string | null;
+}
+export type DeviceLocation =
+  | { found: true; address: string; ip: string | null; stableName: string | null }
+  | { found: false; scanned: number };
+
+async function deviceAddressJson<T>(res: Response): Promise<T> {
+  const value: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : `device address ${res.status}`);
+  }
+  return value as T;
+}
+const postDeviceAddress = (path: "locate" | "apply", body: { host: string; address?: string }) =>
+  agentFetch(`${SERVER_HTTP}/device/address/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export async function fetchDeviceAddress(host: string, signal?: AbortSignal): Promise<DeviceAddress> {
+  return deviceAddressJson(await agentFetch(`${SERVER_HTTP}/device/address?${new URLSearchParams({ host })}`, { signal }));
+}
+/** Finds the device on the local network by its pinned host key. Takes several seconds. */
+export async function locateDevice(host: string): Promise<DeviceLocation> {
+  return deviceAddressJson(await postDeviceAddress("locate", { host }));
+}
+/** Points the device's SSH target at `address`; the server checks the host key there first. */
+export async function applyDeviceAddress(host: string, address: string): Promise<{ target: string; address: string }> {
+  return deviceAddressJson(await postDeviceAddress("apply", { host, address }));
 }
 
 export interface InstallOpts {
@@ -1912,3 +1955,73 @@ export interface DeviceReconnect {
  * device's forwards to re-create them on the new connection.
  */
 export const reconnectDevice = (host: string) => hubPost<DeviceReconnect>("/device/reconnect", { host }, "Could not reconnect to this device.");
+
+// How full a conversation's context window is: the prompt tokens of its
+// latest request. `window` is null when the model's window is not known.
+export interface SessionContext {
+  tokens: number;
+  window: number | null;
+  /**
+   * Where the window comes from: the agent's own record, Claude Code's
+   * default auto-compact window (400K) of a 1M model, the model's documented
+   * window, or the 1M window of a [1m] variant the context already passed 200K of.
+   */
+  windowBasis: "agent-recorded" | "auto-compact" | "documented" | "long-context" | null;
+  at: number;
+}
+
+// One coding agent in a tmux session pane, with its conversation's usage.
+export interface SessionAgentUsage {
+  pane: string;
+  window: number;
+  /** The pane keys reach in its window; only it can be compacted. */
+  active: boolean;
+  agent: SessionAgentId;
+  state: "busy" | "idle" | "unknown";
+  inMode: boolean;
+  /** `{ tracked: false }` for agents whose usage the app cannot read. */
+  usage: SessionCost | { tracked: false } | null;
+  /** Same conversation as an earlier pane: counted once in the totals. */
+  shared?: true;
+}
+export interface SessionAgentsTotals {
+  agents: number;
+  priced: number;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+  /** Null when some priced agent's cost is incomplete; pricedCost is then a lower bound. */
+  cost: number | null;
+  pricedCost: number;
+}
+export interface SessionAgentsCost {
+  session: string;
+  window?: number;
+  at: number;
+  agents: SessionAgentUsage[];
+  totals: SessionAgentsTotals;
+}
+
+async function sessionAgentsError(res: Response, fallback: string): Promise<Error> {
+  const value: unknown = await res.json().catch(() => null);
+  return new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : fallback);
+}
+
+// Every coding agent of one tmux session on this device, with the usage of
+// each one's conversation and the session's totals.
+export async function fetchSessionAgentsCost(session: string, window: number | undefined, signal?: AbortSignal, fresh = false): Promise<SessionAgentsCost> {
+  const params = new URLSearchParams({ session, ...(window === undefined ? {} : { window: String(window) }), ...(fresh ? { fresh: "1" } : {}) });
+  const res = await agentFetch(`${SERVER_HTTP}/session/agents/cost?${params}`, { signal });
+  if (!res.ok) throw await sessionAgentsError(res, `session agents ${res.status}`);
+  return res.json();
+}
+
+// Types an agent's own compact command into its pane; the device refuses
+// unless that agent is still there, in the active pane, and idle.
+export async function compactSessionAgent(session: string, window: number | undefined, pane: string, signal?: AbortSignal): Promise<void> {
+  const res = await agentFetch(`${SERVER_HTTP}/session/agents/compact`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session, window, pane }),
+    signal,
+  });
+  if (!res.ok) throw await sessionAgentsError(res, "Could not compact this agent.");
+}

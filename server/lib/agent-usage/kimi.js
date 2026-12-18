@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addUsage, epochMs, isDirectory, localDay, noteSession, parseJson, readLines, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isDirectory, localDay, noteContext, noteSession, parseJson, promptTokens, readLines, sessionState, walkFiles } from "./records.js";
 
 function kimiRoot() {
   return process.env.KIMI_CODE_HOME || path.join(os.homedir(), ".kimi-code");
@@ -53,6 +53,7 @@ async function parse(file, start, days, state) {
     if (!model || !day) return;
     const u = rec.usage;
     noteSession(session, at, undefined, model);
+    noteContext(session, at, promptTokens(u.inputOther, u.inputCacheCreation, u.inputCacheRead));
     // Kimi bills cache creation at the input rate, so it joins the input bucket.
     addUsage(days, day, model, [count(u.inputOther) + count(u.inputCacheCreation), u.output, u.inputCacheRead, 0, 0]);
   });

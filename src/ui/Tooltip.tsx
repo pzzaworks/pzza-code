@@ -23,6 +23,13 @@ export function Tooltip() {
       let el = start?.closest?.("[data-tip],[title]") as HTMLElement | null;
       // Skip elements that opted out (e.g. the terminal surface).
       while (el && el.getAttribute("data-tip") === "") el = el.parentElement?.closest?.("[data-tip],[title]") as HTMLElement | null;
+      // Text cut off with an ellipsis gets its full text as a tip, unless a
+      // closer (or the same) element already carries its own tip.
+      let node = start instanceof HTMLElement ? start : null;
+      for (let depth = 0; node && node !== el && depth < TRUNCATION_DEPTH; depth++, node = node.parentElement) {
+        if (node.getAttribute("data-tip") === "") break;
+        if (truncatedText(node)) return node;
+      }
       return el ?? null;
     };
 
@@ -34,7 +41,8 @@ export function Tooltip() {
         // An icon-only control was named by its title; keep that name.
         if (!el.hasAttribute("aria-label") && !el.hasAttribute("aria-labelledby") && !el.textContent?.trim()) el.setAttribute("aria-label", native);
       }
-      const text = el.getAttribute("data-tip");
+      // Truncated text is read on every hover: its content and width can change.
+      const text = el.getAttribute("data-tip") || truncatedText(el);
       if (!text) return;
       clearTimeout(timer.current);
       elRef.current = el;
@@ -81,6 +89,21 @@ export function Tooltip() {
   }, []);
 
   return tip ? <Bubble tip={tip} /> : null;
+}
+
+// How far up from the hovered node to look for a truncated text box.
+const TRUNCATION_DEPTH = 6;
+
+// The full text of an element whose content is visibly cut off, by a one-line
+// ellipsis or a multi-line clamp; null when everything already fits.
+function truncatedText(el: HTMLElement): string | null {
+  const style = getComputedStyle(el);
+  const clamped = style.webkitLineClamp !== "" && style.webkitLineClamp !== "none";
+  const cut = (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth) || (clamped && el.scrollHeight > el.clientHeight);
+  if (!cut) return null;
+  const raw = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.innerText;
+  const text = raw.replace(/\s+/g, " ").trim();
+  return text || null;
 }
 
 const EDGE = 8;

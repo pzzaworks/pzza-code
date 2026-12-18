@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, Download, EthernetPort, ExternalLink, FolderSync, HeartPulse, Info, KeyRound, LayoutDashboard, Monitor, Pencil, Plus, RefreshCw, ServerCog, Settings as SettingsIcon, SquarePlus, SquareTerminal, Trash2,
+  Activity, Download, EthernetPort, ExternalLink, FolderSync, HeartPulse, Info, KeyRound, LayoutDashboard, Monitor, Network, Pencil, Plus, RefreshCw, Search, ServerCog, Settings as SettingsIcon, SquarePlus, SquareTerminal, Trash2,
 } from "lucide-react";
 import { useStore } from "../../state/store";
 import { THIS_MAC, DEVICE_NAME_MAX, deviceHost, noticeDeviceFor, type Device } from "../../devices";
@@ -15,7 +15,7 @@ import { IconButton } from "../../ui/IconButton";
 import { AsyncButton } from "../../ui/AsyncButton";
 import { confirmAction } from "../../ui/ConfirmDialog";
 import { notify } from "../../state/notifications";
-import { fetchSshHosts, type SshHost } from "../../serverApi";
+import { applyDeviceAddress, fetchDeviceAddress, fetchSshHosts, locateDevice, type DeviceAddress, type DeviceLocation, type SshHost } from "../../serverApi";
 import { openUrl } from "../../forward";
 import { HAS_TAURI } from "../../tauriEnv";
 import { SetupHealth } from "../../tour/SetupSteps";
@@ -221,6 +221,7 @@ export function DeviceSettingsPage({ deviceId, active, focus, focusKey, onClose,
   return <div className="settings-page dv-page" ref={page}>
     <DeviceHero device={device} active={active} info={info} onClose={onClose} onRemoved={() => onOpenSection("devices")} />
     {device.disabled ? <p className="dv-note">{device.name} is off. Turn it on to use it in sessions, sync, forwarding and remote desktop.</p> : <>
+      {remote ? <AddressCard device={device} active={active} info={info} /> : null}
       <AboutCard info={info} />
       <LiveStatsCard device={device} active={active} onOpenLiveStats={() => onOpenSection("live-stats")} />
       {remote ? <RemoteDesktopCard device={device} active={active} /> : null}
@@ -286,6 +287,73 @@ function DeviceHero({ device, active, info, onClose, onRemoved }: { device: Devi
       {!isLocal(device) ? <button type="button" className="dv-quiet-danger" onClick={() => void remove()}><Trash2 size={12} aria-hidden="true" />Remove</button> : null}
     </div>
   </section>;
+}
+
+type AddressSearch = { state: "idle" } | { state: "searching" } | { state: "done"; location: DeviceLocation };
+
+// Where ssh reaches the device, and keeping it reachable when the router hands
+// it a new IP: switch to its .local name while it answers, or find it again by
+// its SSH host key once it does not (server/lib/device-address.js).
+function AddressCard({ device, active, info }: { device: Device; active: boolean; info: DeviceInfoState }) {
+  const host = deviceHost(device);
+  const [address, setAddress] = useState<DeviceAddress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState<AddressSearch>({ state: "idle" });
+  const [applying, setApplying] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const reachable = info.result ? info.result.health === "reachable" : info.error ? false : null;
+
+  useEffect(() => {
+    if (!active) return;
+    const abort = new AbortController();
+    fetchDeviceAddress(host, abort.signal).then(
+      (value) => { setAddress(value); setError(null); },
+      (cause: unknown) => { if (!abort.signal.aborted) setError(message(cause)); },
+    );
+    return () => abort.abort();
+  }, [host, active, reload, reachable]);
+
+  const find = async () => {
+    setSearch({ state: "searching" });
+    setError(null);
+    try { setSearch({ state: "done", location: await locateDevice(host) }); }
+    catch (cause) { setSearch({ state: "idle" }); setError(message(cause)); }
+  };
+  const use = async (next: string) => {
+    setApplying(next);
+    setError(null);
+    try {
+      await applyDeviceAddress(host, next);
+      setSearch({ state: "idle" });
+      setReload((count) => count + 1);
+      info.refresh();
+      notify({ category: "app", title: `${device.name} now connects to ${next}`, body: "PzzaCode checked its SSH host key there first.", device: noticeDeviceFor([device], host) });
+    } catch (cause) { setError(message(cause)); }
+    finally { setApplying(null); }
+  };
+  const useButton = (next: string) => <AsyncButton className="btn btn-sm" icon={Network} iconSize={13} loading={applying === next} disabled={applying !== null} onClick={() => void use(next)}>Use {next}</AsyncButton>;
+
+  const location = search.state === "done" ? search.location : null;
+  return <Card title="Address" icon={<Network size={14} aria-hidden="true" />}>
+    <Row label="Connects to" hint={address?.managed ? "PzzaCode moved it here after the device's address changed (~/.ssh/pzzacode/config)."
+      : address?.lanIp ? "The router can give this IP to another machine." : undefined}>
+      <span className="dv-muted">{address ? `${address.address}${address.port !== 22 ? `:${address.port}` : ""}` : error ? "Unavailable" : "Checking…"}</span>
+    </Row>
+    {address?.stableName && reachable ? <Row label={`Use ${address.stableName}`} hint="Its network name follows it when the router changes its IP.">
+      {useButton(address.stableName)}
+    </Row> : null}
+    {reachable === false && address ? <Row label={`Not answering at ${address.address}`}
+      hint={address.pinned ? "If the router gave it a new IP, PzzaCode can find it on this network by its SSH host key." : "PzzaCode has no saved host key for it, so it cannot look for it. Connect to it over SSH once first."}>
+      <AsyncButton className="btn btn-sm" icon={Search} iconSize={13} loading={search.state === "searching"} disabled={!address.pinned || applying !== null} onClick={() => void find()}>
+        {search.state === "searching" ? "Searching…" : "Find on network"}
+      </AsyncButton>
+    </Row> : null}
+    {location?.found ? <Row label={`Found ${device.name} at ${location.address}`} hint={location.ip && location.ip !== location.address ? `Now ${location.ip}.` : "It showed the SSH host key saved for it."}>
+      {useButton(location.address)}
+    </Row> : null}
+    {location && !location.found ? <p className="dv-note">Not found among {location.scanned} addresses on this network. Check that it is on and on the same network as this device.</p> : null}
+    {error ? <p className="dv-note" role="alert">{error}</p> : null}
+  </Card>;
 }
 
 function AboutCard({ info: { result, error, loading, refresh } }: { info: DeviceInfoState }) {

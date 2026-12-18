@@ -16,7 +16,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addUsage, epochMs, isDirectory, isJsonl, localDay, noteSession, parseJson, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isDirectory, isJsonl, localDay, noteContext, noteSession, parseJson, promptTokens, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
 
 const SEEN_KEEP = 500;
 
@@ -51,6 +51,8 @@ async function parse(file, start, days, state) {
     const t = rec.tokens;
     const cached = Math.min(count(t.cached), count(t.input));
     noteSession(session, epochMs(rec.timestamp), undefined, model);
+    // Gemini counts cached and tool-use prompt tokens inside or beside its input.
+    noteContext(session, epochMs(rec.timestamp), promptTokens(t.input, t.tool));
     addUsage(days, day, model, [count(t.input) - cached + count(t.tool), count(t.output) + count(t.thoughts), cached, 0, 0]);
   });
   const keys = [...seen];
