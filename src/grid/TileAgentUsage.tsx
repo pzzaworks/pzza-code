@@ -250,6 +250,13 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   };
   useExclusiveMenu(`tile-usage:${tileId}`, open, close);
   const showSpinner = useDelayedLoading(loading);
+  // The refresh icon turns from a click (or a slow read) until the read is
+  // done and its current turn ends, as the top bar's Agent usage does.
+  const [spinning, setSpinning] = useState(false);
+  useEffect(() => { if (showSpinner) setSpinning(true); }, [showSpinner]);
+  useEffect(() => {
+    if (!loading && spinning && window.matchMedia("(prefers-reduced-motion: reduce)").matches) setSpinning(false);
+  }, [loading, spinning]);
   const showCost = useStore((state) => state.tileUsageShowCost);
   const showContext = useStore((state) => state.tileUsageShowContext);
   const [pinnedPane, setPinnedPane] = useState<string | null>(() => contextPins.get(tileId) ?? null);
@@ -410,8 +417,8 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
           <div className="usage-head menu-head">
             <span className="menu-head-title">Session usage</span>
             <div className="usage-tools">
-              <button className="usage-refresh" onClick={() => load(true)} title="Refresh" disabled={loading} aria-busy={loading}>
-                <RefreshCw size={13} className={showSpinner ? "sw-spin" : ""} />
+              <button className="usage-refresh" onClick={() => { setSpinning(true); load(true); }} title="Refresh" disabled={loading || spinning} aria-busy={loading}>
+                <RefreshCw size={13} className={spinning ? "sw-spin" : ""} onAnimationIteration={() => { if (!loading) setSpinning(false); }} />
               </button>
             </div>
           </div>
