@@ -44,7 +44,9 @@ function _createMdxContent(props) {
         children: "Terminate"
       }), " ends the session after you confirm."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Tiles you are not working in show their buttons a little quieter, and a narrow tile moves them under its title instead of dropping any. You can turn any button except Terminate off in ", _jsx(_components.strong, {
+      children: ["Tiles you are not working in show their buttons a little quieter, and a narrow tile keeps its buttons full size: the ones that no longer fit move into a ", _jsx(_components.strong, {
+        children: "…"
+      }), " menu at the end of the header, least used first (Duplicate, Detach, Move, Hide, Maximize, then Code), so none is ever dropped. You can turn any button except Terminate off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"
       }), "."]
     })]

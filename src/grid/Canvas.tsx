@@ -74,6 +74,7 @@ import { unreadTileIds, useNotifications } from "../state/notifications";
 import { useSessionRefresh } from "../state/sessionRefresh";
 import { STATUS_BAR_ID, type BarItemId } from "../barItems";
 import { TileAgentUsage } from "./TileAgentUsage";
+import { TileOverflowMenu, type TileMenuEntry } from "./TileOverflowMenu";
 import { MAX_TILE_ROWS, TileResizeHandles, type TileResizer } from "./TileResizeHandles";
 import { useGitStatus } from "./gitStatus";
 import { sendFailingChecks, useGitRemote, useSharedBranch } from "./gitRemote";
@@ -136,15 +137,47 @@ interface TileParts {
   icon: ReactNode;
   device?: TileDeviceBadge;
   actions: Partial<Record<HeaderAction, ReactNode>>;
+  /** The same buttons as menu items, for the ones the header may move into its "…" menu. */
+  menu?: Partial<Record<HeaderAction, TileMenuEntry>>;
   bodyClass: string;
   body: ReactNode;
   footer?: ReactNode;
 }
 
-// Every header button stays visible: narrow tiles make them compact, group
-// them, and move the whole row under the title (container queries on .tile).
-// Without `actions` it is a static preview; with them, only the given ones show.
-function SessionHeader({ status, icon, title, shortcut, device, actions, dragRegion = false, ...events }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
+// What a narrowing header gives up first: these buttons move into its "…"
+// menu, least used first. Dictation, a file tile's Terminal, Worktrees and
+// Checkpoints (whose panels open at their own button) and Close stay.
+const OVERFLOW_ORDER = ["duplicate", "detach", "move", "hide", "fullscreen", "code"] as const satisfies readonly HeaderAction[];
+// Room the header keeps left of its buttons: the status dot, type icon, a
+// readable title, the shortcut and the device pill with their gaps.
+const HEADER_LEFT_RESERVE = 190;
+const ACTION_WIDTH = 25; // a 24px button and the 1px gap after it
+const GROUP_GAP = 9; // the divider margin before each group's first button
+
+// The buttons' width in a row, with the "…" button (in the view group) when some moved into it.
+function actionsWidth(ids: readonly HeaderAction[], more: boolean): number {
+  const groups = ids.map((id) => HEADER_ACTIONS.find((action) => action.id === id)?.group ?? "view");
+  if (more) groups.splice(Math.max(0, groups.lastIndexOf("close")), 0, "view");
+  return groups.length * ACTION_WIDTH + groups.filter((group, index) => index > 0 && group !== groups[index - 1]).length * GROUP_GAP;
+}
+
+// Which buttons fit in the header at its width; the others go to the "…" menu, in OVERFLOW_ORDER.
+function fitActions(shown: readonly HeaderAction[], movable: readonly HeaderAction[], width: number): { inline: HeaderAction[]; moved: HeaderAction[] } {
+  const room = width - HEADER_LEFT_RESERVE;
+  const moved: HeaderAction[] = [];
+  for (const id of OVERFLOW_ORDER) {
+    const inline = shown.filter((action) => !moved.includes(action));
+    if (actionsWidth(inline, moved.length > 0) <= room) break;
+    if (movable.includes(id) && shown.includes(id)) moved.push(id);
+  }
+  return { inline: shown.filter((action) => !moved.includes(action)), moved: OVERFLOW_ORDER.filter((id) => moved.includes(id)) };
+}
+
+// The header measures itself and keeps every button that fits; the rest are
+// in its "…" menu (`menu` names the buttons that can go there), so buttons
+// never shrink. Without `actions` it is a static preview; with them, only the
+// given ones show.
+function SessionHeader({ status, icon, title, shortcut, device, actions, menu, tileId = "", dragRegion = false, ...events }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   status: TileStatus;
   /** The header is a native window's title bar (a detached session window): its free space moves the window (src/tileWindow). */
   dragRegion?: boolean;
@@ -153,6 +186,8 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, dragReg
   shortcut?: number;
   device?: TileDeviceBadge;
   actions?: Partial<Record<HeaderAction, ReactNode>>;
+  menu?: Partial<Record<HeaderAction, TileMenuEntry>>;
+  tileId?: string;
 }) {
   // Items can be turned off in Settings; the title, Close and a file tile's
   // way to a terminal always stay.
@@ -160,7 +195,26 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, dragReg
   // A detached window's own buttons (in the detach slot) stay too.
   const shown = (id: HeaderAction | "device" | "shortcut") => id === "close" || id === "terminal" || (dragRegion && id === "detach") || !hidden.includes(`header:${id}`);
   const drag = dragRegion ? { "data-tile-window-drag": true } : {};
-  return <div className="tile-head" {...events} {...drag}>
+  const head = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+  const measured = actions !== undefined;
+  // The header's own width, read the same way on mount and on every resize
+  // (rounded, so a subpixel change does not re-render the row).
+  useLayoutEffect(() => {
+    const element = head.current;
+    if (!element || !measured) return;
+    const read = () => setWidth(Math.round(element.getBoundingClientRect().width));
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [measured]);
+  const present = actions ? HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined).map(({ id }) => id) : [];
+  // Only buttons with a menu entry can move (a detached window's own buttons cannot).
+  const movable = HEADER_ACTIONS.filter(({ id }) => menu?.[id] !== undefined).map(({ id }) => id);
+  const { inline, moved } = fitActions(present, movable, width);
+  const entries = moved.flatMap((id) => (menu?.[id] ? [menu[id]] : []));
+  return <div className="tile-head" ref={head} {...events} {...drag}>
     <span className={`stat stat-${status}`} title={status} />
     <span className="tile-icon">{icon}</span>
     {title}
@@ -171,7 +225,13 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, dragReg
     <div className="tile-head-spacer" {...drag} />
     <div className="tile-actions">
       {actions
-        ? headerActionClasses(HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined)).map(({ id, className }) => <span key={id} className={className}>{actions[id]}</span>)
+        ? headerActionClasses([
+          ...HEADER_ACTIONS.filter(({ id }) => inline.includes(id) && id !== "close"),
+          ...(entries.length ? [{ id: "more", group: "view" } as const] : []),
+          ...HEADER_ACTIONS.filter(({ id }) => id === "close" && inline.includes(id)),
+        ]).map(({ id, className }) => <span key={id} className={className}>
+          {id === "more" ? <TileOverflowMenu tileId={tileId} entries={entries} /> : actions[id]}
+        </span>)
         : headerActionClasses(PREVIEW_ACTIONS.filter(({ id }) => shown(id))).map(({ id, Icon, className }) => <span key={id} className={className}>
           <span className={`tile-btn ${id === "close" ? "tile-btn-danger" : ""}`}><Icon size={id === "close" ? 14 : 13} /></span>
         </span>)}
@@ -1385,6 +1445,12 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           <X size={14} />
         </button>),
       },
+      // The same actions as items of the header's "…" menu, for a narrow tile.
+      menu: {
+        code: { label: codeLabel, icon: FileCode, on: codeOpen, onSelect: () => toggleCode() },
+        duplicate: { label: "Duplicate session", icon: Copy, disabled: duplicating !== null, onSelect: () => { void duplicate(t).catch(() => {}); } },
+        ...(HAS_TAURI ? { detach: { label: "Detach into its own window", icon: PictureInPicture2, onSelect: () => { if (fullId === t.id) setFullId(null); detachTile(t.id); } } } : {}),
+      },
       bodyClass: codeOpen ? `tile-body-code-${tileCode[t.id]?.layout ?? "side-by-side"}` : "",
       body: <>
         {((refreshingLocal && (refreshingSessions === null || refreshingSessions.includes(t.session ?? t.name))) || launchCheckLocal) && isLocal ? <div className="term-surface term-refreshing" role="status">
@@ -1666,6 +1732,15 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
             </button>),
             // In its own window: the window's buttons instead of detach, maximize and hide.
             ...(windowTile ? { detach: windowTile.actions, fullscreen: undefined, hide: undefined } : {}),
+          }}
+          tileId={t.id}
+          menu={{
+            ...parts.menu,
+            move: { label: hasRemoteDevice(activeDevices) ? "Move to workspace or device" : "Move to workspace", icon: FolderInput, onSelect: (anchor) => toggleMove(anchor) },
+            fullscreen: { label: isFull ? "Restore" : "Maximize", icon: isFull ? Minimize2 : Maximize2, on: isFull, onSelect: () => toggleFull() },
+            hide: { label: hideLabel, icon: EyeOff, onSelect: () => hide() },
+            // A detached window keeps its own buttons in the header.
+            ...(windowTile ? { detach: undefined, fullscreen: undefined, hide: undefined } : {}),
           }}
         />
         {borderBg ? <div className="tile-color-border" aria-hidden="true" style={{ background: borderBg }} /> : null}

@@ -3620,9 +3620,9 @@ html.is-tile-detaching body::after {
 /* Tiles you are not working in keep every button, just quieter; a button
    under the pointer, a focused one and a live dictation stay at full strength. */
 .tile-inactive .tile-actions .tile-btn:not(:hover, :focus-visible, .dictation-mic-on, .dictation-mic-error) { opacity: 0.78; }
-/* A narrowing tile keeps every button visible: the device pill shrinks to its
-   icon, the buttons get compact, and below that the button row moves under the
-   title as a second row (and wraps again only in the very narrowest tiles). */
+/* A narrowing tile keeps its buttons full size: the device pill shrinks to its
+   icon, the spacing tightens, and the header moves the buttons that no longer
+   fit into its "…" menu (Canvas.tsx fitActions). */
 @container tile (max-width: 480px) {
   /* The device pill keeps its frame and shows just its icon, centered. */
   .tile-device { width: 22px; padding: 0; }
@@ -3638,15 +3638,11 @@ html.is-tile-detaching body::after {
 @container tile (max-width: 400px) {
   .tile-head { gap: 5px; padding: 0 5px 0 9px; }
   .tile-actions { gap: 0; margin-left: 2px; }
-  .tile-actions .tile-btn { width: 22px; border-radius: var(--r-sm); }
   .tile-action-group-start { margin-left: 7px; }
   .tile-action-group-start::before { left: -4px; }
 }
-/* One step tighter before the buttons move under the title, so the title keeps room. */
-@container tile (max-width: 360px) {
-  .tile-actions .tile-btn { width: 20px; }
-}
-@container tile (max-width: 310px) {
+/* Only the very narrowest tiles, where even the buttons that stay do not fit beside the title, move the row under it. */
+@container tile (max-width: 240px) {
   .tile > .tile-head {
     flex-wrap: wrap;
     height: auto;
@@ -3659,22 +3655,23 @@ html.is-tile-detaching body::after {
   .tile-head .tile-title,
   .tile-head .tile-title-input { flex: 1 1 0; max-width: none; }
   .tile-head .tile-head-spacer { display: none; }
-  /* The button row fills the width; buttons narrow a little rather than wrap. */
+  /* The button row fills the width under the title, its buttons at full size. */
   .tile-head .tile-actions {
     flex: 1 0 100%;
     flex-wrap: nowrap;
     min-width: 0;
     margin-left: -4px;
   }
-  .tile-head .tile-action { flex: 0 1 auto; min-width: 0; }
-  .tile-head .tile-actions .tile-btn { width: auto; flex: 0 1 22px; min-width: 18px; }
-  /* A live mic is wider; the other buttons give up a little more room. */
-  .tile-head .tile-actions:has(.dictation-mic-on) .tile-btn:not(.dictation-mic-on) { min-width: 14px; }
-  .tile-head .tile-actions .tile-btn.dictation-mic-on { flex: 0 1 auto; }
   /* Close keeps the far right of the button row. */
   .tile-head .tile-action-close { margin-left: auto; }
   .tile-head .tile-action-close::before { display: none; }
 }
+
+/* The header's "…" menu: the buttons a narrow tile moved out of its header. */
+.tile-overflow-menu { padding: 5px; }
+.tile-overflow-menu .menu-item:disabled { opacity: 0.5; cursor: default; }
+.tile-overflow-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.tile-overflow-check { flex: 0 0 auto; color: var(--accent-foreground, var(--accent)); }
 
 /* Tile layout popover (portal) */
 .layout-pop-backdrop {
