@@ -92,6 +92,8 @@
 .settings-hub-content .switch-knob { width: 14px; height: 14px; left: 2px; top: 2px; border-radius: 50%; background: var(--muted); box-shadow: none; transition: transform 140ms ease; }
 .settings-hub-content .switch-on .switch-knob { background: var(--surface); transform: translateX(14px); }
 .settings-hub-content .settings-disclosure { border-top: 1px solid var(--divider); margin-top: 8px; font-size: var(--fs-sm); }
+/* A disclosure that opens a section sits under that section's divider: no second line. */
+.settings-hub-content .settings-section + .settings-section > .settings-disclosure:first-child { border-top: 0; margin-top: -12px; }
 .settings-disclosure > summary { padding: 12px 0; cursor: pointer; color: var(--muted); }
 .settings-disclosure > summary:hover { color: var(--text); }
 .settings-disclosure-body { padding: 4px 0 10px; }
