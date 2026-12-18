@@ -191,6 +191,11 @@ test("a Claude Code session file is read only when it is a small regular file na
   // An unknown state keeps the conversation and reports no status.
   await write(22, sessionFile({ pid: 22, status: "shell" }));
   assert.deepEqual(await read(22), { conversation: CONVERSATION, procStart: PROCESS_START });
+  // Linux: newer Claude Code records its start as clock ticks since boot (field 22 of /proc/<pid>/stat).
+  await write(23, sessionFile({ pid: 23, status: "idle", procStart: "4815162342", statusUpdatedAt: 1794981290000 }));
+  assert.deepEqual(await read(23), { conversation: CONVERSATION, status: "idle", statusSince: 1794981290000, procStart: "4815162342" });
+  await write(24, sessionFile({ pid: 24, procStart: "481516234x" }));
+  assert.equal(await read(24), null);
 
   const rejected = {
     30: sessionFile(), // another process's file
@@ -200,7 +205,6 @@ test("a Claude Code session file is read only when it is a small regular file na
     34: sessionFile({ pid: 34, sessionId: "not-a-session" }),
     35: sessionFile({ pid: 35, sessionId: `${CONVERSATION}/../x` }),
     36: sessionFile({ pid: 36, procStart: undefined }),
-    37: sessionFile({ pid: 37, procStart: "1794981282000" }),
     38: sessionFile({ pid: "38" }),
     39: "{\"pid\": 39, \"sessionId\":",
     40: "[]",
@@ -231,6 +235,11 @@ test("a pane reports its Claude Code conversation only from a session file this 
   assert.deepEqual(launch({ exactArgs: ["claude", "--dangerously-skip-permissions"], accountDirectory: "/Users/me/.claude-pz", account: "/Users/me/.claude-pz" }),
     { mode: "bypass", account: "/Users/me/.claude-pz", conversation: CONVERSATION, status: "busy" });
   assert.deepEqual(launch({ claudeSession: { conversation: CONVERSATION, procStart: PROCESS_START } }), { mode: null, account: null, conversation: CONVERSATION });
+  // Linux start ticks count only when they equal the process's own /proc start.
+  const ticks = { conversation: CONVERSATION, status: "idle", procStart: "4815162342" };
+  assert.deepEqual(launch({ started: undefined, startTicks: "4815162342", claudeSession: ticks }), { mode: null, account: null, conversation: CONVERSATION, status: "idle" });
+  assert.equal(launch({ started: undefined, startTicks: "4815162343", claudeSession: ticks }), undefined);
+  assert.equal(launch({ started: undefined, claudeSession: ticks }), undefined);
   // A file left by a crashed process whose pid was reused by this one.
   assert.equal(launch({ started: "Wed Nov 18 05:54:43 2026" }), undefined, "pid reuse");
   assert.equal(launch({ started: undefined }), undefined, "no start time to compare");

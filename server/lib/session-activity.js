@@ -200,21 +200,40 @@ function withAgentSession(launch, session) {
 
 // The session state of a process's Claude Code session file, only when the
 // file was written by this very process: a crashed process leaves its file
-// behind, and a later process may reuse the pid. Both sides are `ps lstart`
-// with the C locale in UTC, the exact command Claude Code itself runs, so the
-// start times are equal to the second for the same process.
+// behind, and a later process may reuse the pid. Claude Code records its
+// start time as `ps lstart` (C locale, UTC; equal to the second for the same
+// process) or, on Linux, as the process's start in clock ticks since boot
+// (field 22 of /proc/<pid>/stat), which is compared with that field.
 function verifiedClaudeSession(process) {
   const session = process.claudeSession;
-  if (!session || typeof process.started !== "string" || typeof session.procStart !== "string") return null;
-  if (session.procStart !== process.started.trim().replace(/\s+/g, " ")) return null;
+  if (!session || typeof session.procStart !== "string") return null;
+  if (/^\d+$/.test(session.procStart)) {
+    if (session.procStart !== process.startTicks) return null;
+  } else if (typeof process.started !== "string" || session.procStart !== process.started.trim().replace(/\s+/g, " ")) {
+    return null;
+  }
   return agentSessionState(session.conversation, session.status, session.statusSince);
+}
+
+// A Linux process's start in clock ticks since boot: field 22 of
+// /proc/<pid>/stat, read after the command name, which may hold spaces or
+// parentheses. null when it cannot be read.
+async function linuxStartTicks(fs, pid) {
+  try {
+    const text = await fs.readFile(`/proc/${pid}/stat`, "utf8");
+    const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
+    return /^\d{1,20}$/.test(fields[19] || "") ? fields[19] : null;
+  } catch {
+    return null;
+  }
 }
 
 // Claude Code writes `<config folder>/sessions/<pid>.json` for each running
 // process and removes it on exit. The format is internal and undocumented, so
 // it is read defensively: a small regular file (never a symlink, a FIFO or
 // another device), the same pid, an interactive (terminal) session, a UUID
-// session id and a start time in `ps lstart` form. Any failure reports null.
+// session id and a start time (`ps lstart` form, or Linux clock ticks). Any
+// failure reports null.
 export async function readClaudeSessionFile(fs, path, directory, pid) {
   const limit = 16 * 1024;
   if (typeof directory !== "string" || !directory.startsWith("/") || !Number.isInteger(pid) || pid <= 0) return null;
@@ -235,7 +254,8 @@ export async function readClaudeSessionFile(fs, path, directory, pid) {
     if (!data || typeof data !== "object" || Array.isArray(data)) return null;
     if (data.pid !== pid || data.kind !== "interactive" || typeof data.procStart !== "string") return null;
     const procStart = data.procStart.trim().replace(/\s+/g, " ");
-    if (!/^[A-Za-z]{3} [A-Za-z]{3} \d{1,2} \d{1,2}:\d{2}:\d{2} \d{4}$/.test(procStart)) return null;
+    // `ps lstart` form, or clock ticks since boot (Linux).
+    if (!/^[A-Za-z]{3} [A-Za-z]{3} \d{1,2} \d{1,2}:\d{2}:\d{2} \d{4}$/.test(procStart) && !/^\d{1,20}$/.test(procStart)) return null;
     const state = agentSessionState(data.sessionId, data.status, data.statusUpdatedAt);
     return state ? { ...state, procStart } : null;
   } catch {
@@ -659,6 +679,7 @@ export async function probeSessionSnapshot(tmuxOptions, cache, scope) {
     const sessionDirectory = process.accountDirectory ? process.account : await accountDirectory(path.join(os.homedir(), ".claude"), fs, os, path);
     const session = await readClaudeSessionFile(fs, path, sessionDirectory, process.pid);
     if (session) process.claudeSession = session;
+    if (session && /^\d+$/.test(session.procStart)) process.startTicks = await linuxStartTicks(fs, process.pid);
     if (process.modelDeclared || processMetadata(process)) return;
     const metadata = await configuredModelSelection({}, process.accountDirectory, fs, os, path);
     if (metadata) Object.assign(process, metadata);
@@ -679,4 +700,4 @@ export async function probeSessionActivity(tmuxOptions = tmuxArgs([]), cache) {
   return (await probeSessionSnapshot(tmuxOptions, cache)).rows;
 }
 
-export const ACTIVITY_PROBE_SCRIPT = `const AGENT_PROCESS_RULES = ${JSON.stringify(AGENT_PROCESS_RULES)};\nconst AGENT_IDS = ${JSON.stringify(AGENT_IDS)};\nconst AGENT_MODE_RULES = ${JSON.stringify(AGENT_MODE_RULES)};\nconst AGENT_ACCOUNTS = ${JSON.stringify(AGENT_ACCOUNTS)};\nconst matchAgentMode = ${matchAgentMode.toString()};\nconst validAgentAccount = ${validAgentAccount.toString()};\nconst agentLaunch = ${agentLaunch.toString()};\nconst PROGRAM_AGENTS = ${JSON.stringify(PROGRAM_AGENTS)};\nconst KNOWN_PROGRAMS = ${JSON.stringify(KNOWN_PROGRAMS)};\nconst matchAgentProcess = ${matchAgentProcess.toString()};\nconst scriptInterpreter = ${scriptInterpreter.toString()};\nconst normalizeEffectiveModel = ${normalizeEffectiveModel.toString()};\nconst modelSelection = ${modelSelection.toString()};\nconst foregroundModelSelection = ${foregroundModelSelection.toString()};\nconst environmentValue = ${environmentValue.toString()};\nconst processModelSelectors = ${processModelSelectors.toString()};\nconst settingsModelSelection = ${settingsModelSelection.toString()};\nconst settingsFileSelection = ${settingsFileSelection.toString()};\nconst accountDirectory = ${accountDirectory.toString()};\nconst configuredModelSelection = ${configuredModelSelection.toString()};\nconst processMetadata = ${processMetadata.toString()};\nconst processAgentCommand = ${processAgentCommand.toString()};\nconst agentSessionState = ${agentSessionState.toString()};\nconst withAgentSession = ${withAgentSession.toString()};\nconst verifiedClaudeSession = ${verifiedClaudeSession.toString()};\nconst readClaudeSessionFile = ${readClaudeSessionFile.toString()};\nconst processStartTimes = ${processStartTimes.toString()};\nconst activityMetadata = ${activityMetadata.toString()};\nconst detectSessionActivity = ${detectSessionActivity.toString()};\nconst interpreterEntrypoint = ${interpreterEntrypoint.toString()};\nconst MAC_PROCESS_SELECTORS_SCRIPT = ${JSON.stringify(MAC_PROCESS_SELECTORS_SCRIPT)};\nconst applyProcessSelectors = ${applyProcessSelectors.toString()};\nconst macProcessSelectors = ${macProcessSelectors.toString()};\nconst parseProcessRows = ${parseProcessRows.toString()};\nconst processSnapshotComplete = ${processSnapshotComplete.toString()};\nconst probeSessionSnapshot = ${probeSessionSnapshot.toString()};\n(${probeSessionActivity.toString()})([]).then((rows) => process.stdout.write(JSON.stringify(rows))).catch(() => process.stdout.write("[]"));`;
+export const ACTIVITY_PROBE_SCRIPT = `const AGENT_PROCESS_RULES = ${JSON.stringify(AGENT_PROCESS_RULES)};\nconst AGENT_IDS = ${JSON.stringify(AGENT_IDS)};\nconst AGENT_MODE_RULES = ${JSON.stringify(AGENT_MODE_RULES)};\nconst AGENT_ACCOUNTS = ${JSON.stringify(AGENT_ACCOUNTS)};\nconst matchAgentMode = ${matchAgentMode.toString()};\nconst validAgentAccount = ${validAgentAccount.toString()};\nconst agentLaunch = ${agentLaunch.toString()};\nconst PROGRAM_AGENTS = ${JSON.stringify(PROGRAM_AGENTS)};\nconst KNOWN_PROGRAMS = ${JSON.stringify(KNOWN_PROGRAMS)};\nconst matchAgentProcess = ${matchAgentProcess.toString()};\nconst scriptInterpreter = ${scriptInterpreter.toString()};\nconst normalizeEffectiveModel = ${normalizeEffectiveModel.toString()};\nconst modelSelection = ${modelSelection.toString()};\nconst foregroundModelSelection = ${foregroundModelSelection.toString()};\nconst environmentValue = ${environmentValue.toString()};\nconst processModelSelectors = ${processModelSelectors.toString()};\nconst settingsModelSelection = ${settingsModelSelection.toString()};\nconst settingsFileSelection = ${settingsFileSelection.toString()};\nconst accountDirectory = ${accountDirectory.toString()};\nconst configuredModelSelection = ${configuredModelSelection.toString()};\nconst processMetadata = ${processMetadata.toString()};\nconst processAgentCommand = ${processAgentCommand.toString()};\nconst agentSessionState = ${agentSessionState.toString()};\nconst withAgentSession = ${withAgentSession.toString()};\nconst verifiedClaudeSession = ${verifiedClaudeSession.toString()};\nconst linuxStartTicks = ${linuxStartTicks.toString()};\nconst readClaudeSessionFile = ${readClaudeSessionFile.toString()};\nconst processStartTimes = ${processStartTimes.toString()};\nconst activityMetadata = ${activityMetadata.toString()};\nconst detectSessionActivity = ${detectSessionActivity.toString()};\nconst interpreterEntrypoint = ${interpreterEntrypoint.toString()};\nconst MAC_PROCESS_SELECTORS_SCRIPT = ${JSON.stringify(MAC_PROCESS_SELECTORS_SCRIPT)};\nconst applyProcessSelectors = ${applyProcessSelectors.toString()};\nconst macProcessSelectors = ${macProcessSelectors.toString()};\nconst parseProcessRows = ${parseProcessRows.toString()};\nconst processSnapshotComplete = ${processSnapshotComplete.toString()};\nconst probeSessionSnapshot = ${probeSessionSnapshot.toString()};\n(${probeSessionActivity.toString()})([]).then((rows) => process.stdout.write(JSON.stringify(rows))).catch(() => process.stdout.write("[]"));`;
