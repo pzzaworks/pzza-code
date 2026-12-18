@@ -4048,7 +4048,7 @@ html.is-tile-detaching body::after {
   user-select: none;
   -webkit-user-select: none;
 }
-.modal.is-dragging, .modal.is-dragging * { cursor: grabbing; }
+.modal.is-dragging, .modal.is-dragging *:not(.help-figure *) { cursor: grabbing; }
 .modal-title {
   display: flex;
   align-items: center;

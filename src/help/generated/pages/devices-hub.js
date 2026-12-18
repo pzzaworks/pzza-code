@@ -23,6 +23,8 @@ function _createMdxContent(props) {
       }), " or ", _jsx(_components.strong, {
         children: "Paused"
       }), ", and while the menu is open it shows live CPU, RAM, disk and temperature meters. Its buttons open ", _jsx(_components.strong, {
+        children: "Sessions"
+      }), ", ", _jsx(_components.strong, {
         children: "Monitor"
       }), ", ", _jsx(_components.strong, {
         children: "Processes"
@@ -67,6 +69,10 @@ function _createMdxContent(props) {
         }), " and ", _jsx(_components.strong, {
           children: "Device settings"
         }), "."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Sessions"
+        }), ": every tmux session on the device, even ones PzzaCode did not start. Add one to a workspace, move it to another, or end it after a confirmation."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Monitor"

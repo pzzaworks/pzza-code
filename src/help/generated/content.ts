@@ -51,18 +51,19 @@ import page45 from "./pages/quickchat.js";
 import page46 from "./pages/agent-tools.js";
 import page47 from "./pages/notifications.js";
 import page48 from "./pages/usage.js";
-import page49 from "./pages/multiaccount.js";
-import page50 from "./pages/dictation.js";
-import page51 from "./pages/languages.js";
-import page52 from "./pages/devices.js";
-import page53 from "./pages/devices-hub.js";
-import page54 from "./pages/sync.js";
-import page55 from "./pages/ports.js";
-import page56 from "./pages/rdp.js";
-import page57 from "./pages/mcp.js";
-import page58 from "./pages/shortcuts.js";
-import page59 from "./pages/terminal-keys.js";
-import page60 from "./pages/tips.js";
+import page49 from "./pages/session-usage.js";
+import page50 from "./pages/multiaccount.js";
+import page51 from "./pages/dictation.js";
+import page52 from "./pages/languages.js";
+import page53 from "./pages/devices.js";
+import page54 from "./pages/devices-hub.js";
+import page55 from "./pages/sync.js";
+import page56 from "./pages/ports.js";
+import page57 from "./pages/rdp.js";
+import page58 from "./pages/mcp.js";
+import page59 from "./pages/shortcuts.js";
+import page60 from "./pages/terminal-keys.js";
+import page61 from "./pages/tips.js";
 
 /** Every page's compiled content, by its docs slug. */
 export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
@@ -115,16 +116,17 @@ export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
   "agent-tools": page46,
   "notifications": page47,
   "usage": page48,
-  "multiaccount": page49,
-  "dictation": page50,
-  "languages": page51,
-  "devices": page52,
-  "devices-hub": page53,
-  "sync": page54,
-  "ports": page55,
-  "rdp": page56,
-  "mcp": page57,
-  "shortcuts": page58,
-  "terminal-keys": page59,
-  "tips": page60,
+  "session-usage": page49,
+  "multiaccount": page50,
+  "dictation": page51,
+  "languages": page52,
+  "devices": page53,
+  "devices-hub": page54,
+  "sync": page55,
+  "ports": page56,
+  "rdp": page57,
+  "mcp": page58,
+  "shortcuts": page59,
+  "terminal-keys": page60,
+  "tips": page61,
 };

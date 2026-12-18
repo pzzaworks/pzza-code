@@ -20,8 +20,11 @@ function _createMdxContent(props) {
       children: "The status dot at the start of the header is grey while the session is idle, green while it is waiting on you, and red when its terminal closed or could not attach. Next to it, the type icon shows what runs in the terminal right now, in its own color; hover it to see the agent and its model. Then come the title, the shortcut that activates the tile (in tile order) and the device it runs on."
     }), "\n", _jsx(_components.p, {
       children: "Click the title to rename the tile. The tmux session (or window) is renamed on its device too, so the old name is free again."
-    }), "\n", _jsx(_components.p, {
-      children: "The footer shows the tmux session, the branch with any commits to push or pull, its pull request and checks, the folder and the start time. Click the folder to copy its full path. The branch icon turns amber when there are uncommitted changes, and clicking it opens the changed files in the tile's editor."
+    }), "\n", _jsxs(_components.p, {
+      children: ["The footer shows the tmux session, what its agents cost and how full their context is (", _jsx(_components.a, {
+        href: "/docs/session-usage",
+        children: "Session usage"
+      }), "), the branch with any commits to push or pull, its pull request and checks, the folder and the start time. Click the folder to copy its full path. The branch icon turns amber when there are uncommitted changes, and clicking it opens the changed files in the tile's editor."]
     }), "\n", _jsxs(_components.p, {
       children: ["Drag a header onto another tile to reorder them, or out of the window to give the session a ", _jsx(_components.a, {
         href: "/docs/detach",

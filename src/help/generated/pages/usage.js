@@ -40,7 +40,10 @@ function _createMdxContent(props) {
         children: "Other agents"
       }), ", opens its cost for today, yesterday and the last 30 days, with a daily token trend and a day by day breakdown. The costs are API price estimates from local token counts, not what you are billed, unless the agent records its own cost."]
     }), "\n", _jsxs(_components.p, {
-      children: ["For how Claude Code's 5-hour and weekly limits work and when they reset, see ", _jsx(_components.a, {
+      children: ["For what the agents in one tile cost and how full their context is, see ", _jsx(_components.a, {
+        href: "/docs/session-usage",
+        children: "Session usage"
+      }), ". For how Claude Code's 5-hour and weekly limits work and when they reset, see ", _jsx(_components.a, {
         href: "/docs/track-claude-code-usage-limits",
         children: "Track Claude Code usage limits and reset times"
       }), "."]
