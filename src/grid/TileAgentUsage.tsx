@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Brain, Clock, Download, FoldVertical, Info, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Brain, Clock, Download, FoldVertical, Info, Loader2, RefreshCw, UserRound } from "lucide-react";
 import { compactSessionAgent, fetchSessionAgentsCost, type SessionAgentsCost, type SessionAgentUsage, type SessionContext, type SessionCost } from "../serverApi";
 import { SESSION_AGENTS_PROTOCOL, sessionAgent } from "../../server/lib/session-agents.js";
 import { AgentIcon } from "../icons/AgentIcon";
@@ -162,13 +162,6 @@ function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, p
           {compacting ? "Compacting" : queued ? "Queued" : blocked?.queue ? "When idle" : "Compact"}
         </AsyncButton>
       </div>
-      {/* The account it runs under, as Agent usage names it: its label, then its email. */}
-      {entry.account ? (
-        <div className="tile-usage-account" title={[entry.account.label, entry.account.email].filter(Boolean).join(" · ")}>
-          <span className="usage-plan">{entry.account.label}</span>
-          {entry.account.email ? <span className="tile-usage-email">{entry.account.email}</span> : null}
-        </div>
-      ) : null}
       {!usage || (priced(usage) && !usage.found) ? (
         <div className="usage-empty muted">No usage recorded for this conversation yet.</div>
       ) : !priced(usage) ? (
@@ -232,7 +225,11 @@ function panelStyle(anchor: DOMRect): CSSProperties {
 
 // host: the device the session runs on ("" = this one); its agents are read and
 // compacted there, through that device's own agent.
-export function TileAgentUsage({ tileId, session, window: windowIndex, host, visible }: { tileId: string; session: string; window?: number; host: string; visible: boolean }) {
+// showUsage / showAccount: the status bar items Session usage and Account, which
+// share this one read of the session's agents.
+export function TileAgentUsage({ tileId, session, window: windowIndex, host, visible, showUsage = true, showAccount = false }: {
+  tileId: string; session: string; window?: number; host: string; visible: boolean; showUsage?: boolean; showAccount?: boolean;
+}) {
   const [data, setData] = useState<SessionAgentsCost | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The device's agent predates this route: the item stays, muted, to say so.
@@ -403,9 +400,19 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   const summaryCost = totals && totals.priced ? costLabel(totals.cost, totals.pricedCost) : null;
   const label = outdated && !agents.length ? (error ?? "Update the agent on this device to see session usage.") : `Session usage: ${agents.length} agent${agents.length === 1 ? "" : "s"}${summaryCost ? `, ${summaryCost}` : ""}${totalTokens !== null ? `, ${fmtTokens(totalTokens)} tokens` : ""}${barContext ? `, context ${barContext.percent}%` : ""}`;
   const multiWindow = new Set(agents.map((entry) => entry.window)).size > 1;
+  // The accounts the session's agents run under, each once, for the Account item.
+  const accounts = agents.flatMap((entry) => (entry.account ? [{ agent: entry.agent, ...entry.account }] : []))
+    .filter((account, index, all) => all.findIndex((other) => other.label === account.label && other.email === account.email) === index);
+  const accountTitle = accounts.map((account) => `${sessionAgent(account.agent)?.label ?? account.agent} runs as ${account.label}${account.email ? ` (${account.email})` : ""}`).join("\n");
 
   return <>
-    <button ref={triggerRef} type="button" className={`tile-strip-usage ${open ? "is-open" : ""} ${outdated && !agents.length ? "is-muted" : ""}`} title={label} aria-label={label} aria-expanded={open} aria-haspopup="dialog"
+    {showAccount && accounts.length ? (
+      <span className="tile-strip-account" title={accountTitle}>
+        <UserRound size={11} aria-hidden="true" />
+        <span>{accounts[0].label}{accounts.length > 1 ? ` +${accounts.length - 1}` : ""}</span>
+      </span>
+    ) : null}
+    {showUsage ? <button ref={triggerRef} type="button" className={`tile-strip-usage ${open ? "is-open" : ""} ${outdated && !agents.length ? "is-muted" : ""}`} title={label} aria-label={label} aria-expanded={open} aria-haspopup="dialog"
       onMouseDown={(event) => event.stopPropagation()} onClick={toggle}>
       <Brain size={11} aria-hidden="true" />
       {showCost && summaryCost ? <span>{summaryCost}</span> : null}
@@ -417,7 +424,7 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
           <span className="usage-chip-pct">{barContext?.percent}%</span>
         </span>
       ) : null}
-    </button>
+    </button> : null}
     {open && anchor ? createPortal(
       <div ref={panelRef} className="menu menu-panel tile-usage-menu" role="dialog" aria-label="Session usage" style={panelStyle(anchor)} onMouseDown={(event) => event.stopPropagation()}>
         <div className="menu-body usage-menu">

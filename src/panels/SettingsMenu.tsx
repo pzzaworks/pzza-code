@@ -1,5 +1,5 @@
 import { AsyncButton } from "../ui/AsyncButton";
-import { Bell, Brain, Clock, Command, Copy, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Bell, Brain, Clock, Command, Copy, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, SquareTerminal, UserRound, type LucideIcon } from "lucide-react";
 import { DEFAULT_TRANSPARENCY_OPTIONS, SPACING_RANGE, useStore } from "../state/store";
 import { useUpdates } from "../state/updates";
 import { HAS_TAURI } from "../tauriEnv";
@@ -414,7 +414,7 @@ const BAR_ITEM_ICONS: Record<Exclude<BarItemId, typeof STATUS_BAR_ID>, LucideIco
   "header:device": HardDrive, "header:shortcut": Command, "header:mic": Mic, "header:code": FileCode, "header:worktrees": FolderGit2, "header:checkpoints": History,
   "header:move": FolderInput, "header:duplicate": Copy, "header:detach": PictureInPicture2, "header:fullscreen": Maximize2, "header:hide": EyeOff,
   "status:session": SquareTerminal, "status:git": GitBranch, "status:worktree": GitFork,
-  "status:usage": Brain, "status:path": Folder, "status:started": Clock,
+  "status:usage": Brain, "status:account": UserRound, "status:path": Folder, "status:started": Clock,
 };
 
 // Settings > General > Menu buttons: one card per bar with a switch for each

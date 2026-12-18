@@ -15,7 +15,7 @@ function _createMdxContent(props) {
         children: "Session usage"
       }), " in a tile's status bar covers every coding agent running in that tile's tmux session: what the session cost so far and how full an agent's context is. It works for sessions on this Mac and on your other devices."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Click it to open the panel. Each agent gets a card with its cost, the account it runs under (for Claude Code and Codex, named as in Agent usage, with its email), its input, output and cache tokens, and a ", _jsx(_components.strong, {
+      children: ["Click it to open the panel. Each agent gets a card with its cost, its input, output and cache tokens, and a ", _jsx(_components.strong, {
         children: "Context"
       }), " bar with how much of its context window it has used. Claude Code and Codex show the bar with a percentage, while Gemini, Qwen, Kimi and Pi show their context as a token count. Costs are API price estimates from local token counts, not what you are billed."]
     }), "\n", _jsx(_components.h2, {
@@ -47,6 +47,12 @@ function _createMdxContent(props) {
         children: "Auto"
       }), "); click the dot next to another agent's context bar to keep that one in the status bar instead. Turn the whole item off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"
+      }), "."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Next to it, ", _jsx(_components.strong, {
+        children: "Account"
+      }), " shows the Claude Code or Codex account the session's agents run under, named as in Agent usage; point at it for the email. It has its own switch in ", _jsx(_components.strong, {
+        children: "Menu buttons"
       }), "."]
     }), "\n", _jsx(_components.h2, {
       id: "on-other-devices",
