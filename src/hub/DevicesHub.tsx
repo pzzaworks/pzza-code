@@ -16,10 +16,11 @@ import { formatDuration, formatInterval, formatPercent, memoryPercent, OS_LABEL 
 import { MonitorTab } from "./MonitorTab";
 import { OverviewTab } from "./OverviewTab";
 import { ProcessesTab } from "./ProcessesTab";
+import { SessionsTab } from "./SessionsTab";
 import "./DevicesHub.css";
 
 // The Devices hub: every enabled device in a rail, and one device's live
-// Overview, Monitor, Processes, Docker and Files on the right. Live data is
+// Overview, Sessions, Monitor, Processes, Docker and Files on the right. Live data is
 // fetched only while the hub is open and the window visible, only for devices
 // whose live stats are on: the rail at a relaxed pace, the open Overview or
 // Monitor at the preferred interval (one shared feed per device).
@@ -135,6 +136,7 @@ function Tabs({ tab, onChange }: { tab: DeviceHubTab; onChange: (tab: DeviceHubT
 function TabContent({ tab, device, feed }: { tab: DeviceHubTab; device: Device; feed: LiveDeviceStats }) {
   switch (tab) {
     case "overview": return <OverviewTab device={device} feed={feed} />;
+    case "sessions": return <SessionsTab device={device} />;
     case "monitor": return <MonitorTab device={device} feed={feed} />;
     case "processes": return <ProcessesTab device={device} />;
     case "docker": return <DockerTab device={device} />;

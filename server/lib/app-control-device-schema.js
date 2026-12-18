@@ -1,7 +1,7 @@
 import { SESSION_AGENT_IDS } from "./session-agents.js";
 
 // The Devices hub's tabs, as in src/state/deviceHub.ts (server/test/app-control-device.test.js keeps them equal).
-export const DEVICE_HUB_TABS = ["overview", "monitor", "processes", "docker", "files"];
+export const DEVICE_HUB_TABS = ["overview", "sessions", "monitor", "processes", "docker", "files"];
 
 const text = (maxLength = 128) => ({ type: "string", minLength: 1, maxLength, pattern: "^[^\\u0000-\\u001f\\u007f]+$" });
 const boolean = { type: "boolean" };

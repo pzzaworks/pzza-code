@@ -134,7 +134,7 @@ function deviceHub() {
   return { open, deviceId, tab, prefs: { liveStats, menuMeters, interval, pausedDevices, docker } };
 }
 function openDeviceHub(args: Readonly<Record<string, unknown>>) {
-  if (args.tab !== undefined && !isDeviceHubTab(args.tab)) throw new Error("Choose a Devices hub tab: overview, monitor, processes, docker or files.");
+  if (args.tab !== undefined && !isDeviceHubTab(args.tab)) throw new Error("Choose a Devices hub tab: overview, sessions, monitor, processes, docker or files.");
   if (typeof args.deviceId === "string") device(args.deviceId);
   useDeviceHub.getState().openHub(typeof args.deviceId === "string" ? args.deviceId : undefined, isDeviceHubTab(args.tab) ? args.tab : undefined);
   return deviceHub();

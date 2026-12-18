@@ -4,11 +4,12 @@ import { THIS_MAC } from "../devices";
 // Which device and view the Devices hub window shows. Opened from the top
 // bar's Devices menu, Settings > Devices, the command palette and app control.
 
-export const DEVICE_HUB_TABS = ["overview", "monitor", "processes", "docker", "files"] as const;
+export const DEVICE_HUB_TABS = ["overview", "sessions", "monitor", "processes", "docker", "files"] as const;
 export type DeviceHubTab = typeof DEVICE_HUB_TABS[number];
 
 export const DEVICE_HUB_TAB_LABELS: Record<DeviceHubTab, string> = {
   overview: "Overview",
+  sessions: "Sessions",
   monitor: "Monitor",
   processes: "Processes",
   docker: "Docker",

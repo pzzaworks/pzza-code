@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, Container, FolderOpen, FolderSync, HardDrive, LayoutDashboard, ListTree, Monitor, Plus, Settings as SettingsIcon, SquarePlus,
+  Activity, Container, FolderOpen, FolderSync, HardDrive, LayoutDashboard, ListTree, Monitor, Plus, Settings as SettingsIcon, SquarePlus, SquareTerminal,
 } from "lucide-react";
 import { Dropdown } from "../ui/Dropdown";
 import { IconButton } from "../ui/IconButton";
@@ -226,6 +226,7 @@ function DeviceCard({ device, open, remoteDesktop, onHub, onNewSession, onDeskto
       {meters(stats.latest).map((value) => <Meter key={value.label} value={value.percent} label={value.title} title={value.label} valueText={value.text} warn={value.warn} danger={value.danger} />)}
     </div> : null}
     <div className="devices-card-actions">
+      <IconButton icon={SquareTerminal} size={14} title={`Sessions on ${device.name}`} onClick={() => onHub("sessions")} />
       <IconButton icon={Activity} size={14} title={`Monitor ${device.name}`} onClick={() => onHub("monitor")} />
       <IconButton icon={ListTree} size={14} title={`Processes on ${device.name}`} onClick={() => onHub("processes")} />
       {docker ? <IconButton icon={Container} size={14} title={`Docker on ${device.name}`} onClick={() => onHub("docker")} /> : null}
