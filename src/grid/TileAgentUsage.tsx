@@ -14,7 +14,7 @@ import { useStore } from "../state/store";
 import { notify } from "../state/notifications";
 import { deviceHost } from "../devices";
 import { updateDeviceAgent } from "../deviceAgentUpdate";
-import { Segmented } from "../ui/Segmented";
+import { Slider } from "../ui/Slider";
 import { Switch } from "../ui/Switch";
 import { detectPermissionPrompt } from "../terminal/permissionPrompts";
 import { paneLines } from "../terminal/paneMode";
@@ -42,15 +42,25 @@ const contextPins = new Map<string, string>();
 // Rows read from the bottom of a pane for an approval prompt.
 const SCREEN_ROWS = 60;
 
-// Auto compact: once an agent's context reaches the chosen percent, the app
-// compacts it as a click on Compact would. Claude Code's compact goes through
-// the device's queue, which also waits for an empty input box; other agents
-// are compacted only while idle with no approval prompt on screen. The panel
-// offers these steps (0 is Off).
-const AUTO_COMPACT_OPTIONS = [
-  { value: 0, label: "Off" },
-  ...[50, 60, 70, 80, 90].map((percent) => ({ value: percent, label: `${percent}%` })),
-] as const;
+// Auto compact, set on each agent's card: once its context reaches the
+// agent's percent, the app compacts it as a click on Compact would. Claude
+// Code's compact goes through the device's queue, which also waits for an
+// empty input box; other agents are compacted only while idle with no
+// approval prompt on screen. Turning it on starts at AUTO_DEFAULT.
+const AUTO_MIN = 30;
+const AUTO_MAX = 95;
+const AUTO_DEFAULT = 70;
+
+/** The setting's key for one agent: its device, session, pane and agent. */
+export function autoCompactKey(host: string, session: string, pane: string, agent: string): string {
+  return `${host}\n${session}\n${pane}\n${agent}`;
+}
+
+/** Whether any agent of the session has auto compact on, so its tile keeps reading it. */
+export function useSessionAutoCompact(host: string, session: string): boolean {
+  const prefix = `${host}\n${session}\n`;
+  return useStore((state) => Object.keys(state.tileUsageAutoCompact).some((key) => key.startsWith(prefix)));
+}
 // An agent compacted on its own is not again until a reading shows its
 // context below the percent (a compact leaves the last, full reading in place
 // until the next turn, or reports the compaction's own large request), or a
@@ -157,10 +167,29 @@ function ContextMeter({ context, onCompact, action, disabled, agentName, pin, au
   );
 }
 
-function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, pin, canQueue, autoAt }: {
+// One line under an agent's context: a switch and, while on, the percent its
+// context is compacted at. `blocked` says why it cannot be set (an older device).
+function AutoCompactRow({ agentName, autoAt, blocked, onChange }: {
+  agentName: string; autoAt: number | null; blocked: string | null; onChange: (percent: number | null) => void;
+}) {
+  const on = autoAt !== null;
+  const title = blocked ?? (on ? `Compacts ${agentName} on its own once its context reaches ${autoAt}%, as soon as it is idle.` : `Compact ${agentName} on its own once its context fills up.`);
+  return (
+    <div className={`tile-usage-auto ${blocked ? "is-blocked" : ""}`} title={title}>
+      <span className="tile-usage-auto-label">Auto compact</span>
+      <Switch small on={on} title={on ? `Turn off auto compact for ${agentName}` : `Auto compact ${agentName}`} onToggle={() => { if (!blocked) onChange(on ? null : AUTO_DEFAULT); }} />
+      <Slider label={`${agentName} auto compact at`} min={AUTO_MIN} max={AUTO_MAX} value={autoAt ?? AUTO_DEFAULT} disabled={!on || !!blocked}
+        format={(value) => (on ? `${value}%` : "Off")} valueText={on ? `${autoAt}% of the context` : "Off"} onChange={(value) => onChange(value)} />
+    </div>
+  );
+}
+
+function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, pin, canQueue, autoAt, auto }: {
   entry: SessionAgentUsage; multiWindow: boolean; tileId: string; compacting: boolean; error: string | undefined; onCompact: () => void; pin: ContextPin | null; canQueue: boolean;
   /** The percent this agent is compacted at on its own, or null. */
   autoAt: number | null;
+  /** Its auto compact setting, or null when it cannot have one (no compact command, no context percent). */
+  auto: { blocked: string | null; onChange: (percent: number | null) => void } | null;
 }) {
   const brand = agentBrand(entry.agent, sessionAgent(entry.agent)?.label ?? entry.agent);
   const usage = entry.usage;
@@ -200,6 +229,7 @@ function AgentCard({ entry, multiWindow, tileId, compacting, error, onCompact, p
             <span>cache <b>{fmtTokens(tokens.cacheRead)}</b> / <b>{fmtTokens(tokens.cacheWrite)}</b></span>
           </div> : null}
           {usage.context ? <ContextMeter context={usage.context} onCompact={onCompact} action={action} disabled={disabled} agentName={brand.name} pin={pin} autoAt={autoAt} /> : null}
+          {auto ? <AutoCompactRow agentName={brand.name} autoAt={autoAt} blocked={auto.blocked} onChange={auto.onChange} /> : null}
           {entry.shared ? <p className="usage-estimate-note" role="note"><Info size={12} aria-hidden="true" /><span>Same conversation as another pane, counted once in the totals.</span></p> : null}
         </div>
       )}
@@ -288,7 +318,12 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   }, [loading, spinning]);
   const showCost = useStore((state) => state.tileUsageShowCost);
   const showContext = useStore((state) => state.tileUsageShowContext);
-  const autoAt = useStore((state) => state.tileUsageAutoCompactAt);
+  // Each agent's auto compact percent, by autoCompactKey; any on keeps this tile reading.
+  const autoSettings = useStore((state) => state.tileUsageAutoCompact);
+  const autoOn = useSessionAutoCompact(host, session);
+  // Read by the trigger at each new read, so dragging a slider never compacts mid-drag.
+  const autoSettingsRef = useRef(autoSettings);
+  useEffect(() => { autoSettingsRef.current = autoSettings; }, [autoSettings]);
   const [pinnedPane, setPinnedPane] = useState<string | null>(() => contextPins.get(tileId) ?? null);
   const pinPane = (pane: string | null) => {
     if (pane) contextPins.set(tileId, pane);
@@ -323,9 +358,9 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   const canQueue = protocol >= 2;
   const canAuto = protocol >= 3;
   const anyCompacting = Object.keys(compacting).length > 0;
-  // With auto compact on, a tile off screen keeps reading so its agents are
-  // compacted too.
-  const interval = anyCompacting ? COMPACTING_MS : open ? OPEN_MS : visible || autoAt !== null ? SUMMARY_MS : null;
+  // With auto compact on for one of its agents, a tile off screen keeps
+  // reading so they are compacted too.
+  const interval = anyCompacting ? COMPACTING_MS : open ? OPEN_MS : visible || autoOn ? SUMMARY_MS : null;
   useEffect(() => {
     if (interval === null) return;
     load();
@@ -416,14 +451,16 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
     }
   }, [canQueue, compacting, host, load, session, tileId, windowIndex]);
 
-  // Auto compact: each read, an agent whose context reached the percent is
-  // compacted, once per filling (see AUTO_REARM_MS). A failed try (an approval
-  // prompt, typed text) is tried again on the next read.
+  // Auto compact: each read, an agent whose context reached its own percent
+  // is compacted, once per filling (see AUTO_REARM_MS). A failed try (an
+  // approval prompt, typed text) is tried again on the next read.
   useEffect(() => {
-    if (autoAt === null || !data || !canAuto) return;
+    if (!data || !canAuto) return;
     const now = Date.now();
     for (const entry of data.agents) {
       const key = `${host}\n${entry.pane}`;
+      const autoAt = autoSettingsRef.current[autoCompactKey(host, session, entry.pane, entry.agent)];
+      if (autoAt === undefined) { autoCompacts.delete(key); continue; }
       const context = priced(entry.usage) && entry.usage.found ? entry.usage.context : null;
       const percent = contextPercent(context);
       const started = autoCompacts.get(key);
@@ -444,7 +481,7 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
     }
     // A rerun on the same read (compacting changed) starts nothing twice:
     // autoPending, autoCompacts and compacting already name the agent.
-  }, [data, autoAt, canAuto, compact, compacting, host, tileId]);
+  }, [data, canAuto, compact, compacting, host, session, tileId]);
 
   const agents = data?.agents ?? [];
   // No agent in the session: nothing to show in the bar.
@@ -469,9 +506,22 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   const summaryCost = totals && totals.priced ? costLabel(totals.cost, totals.pricedCost) : null;
   const label = outdated && !agents.length ? (error ?? "Update the agent on this device to see session usage.") : `Session usage: ${agents.length} agent${agents.length === 1 ? "" : "s"}${summaryCost ? `, ${summaryCost}` : ""}${totalTokens !== null ? `, ${fmtTokens(totalTokens)} tokens` : ""}${barContext ? `, context ${barContext.percent}%` : ""}`;
   const multiWindow = new Set(agents.map((entry) => entry.window)).size > 1;
-  // What an older device agent lacks; auto compact is named only when it is on.
+  // What an older device agent lacks.
   const missingFeatures = !data ? null : !canQueue ? "Compact when idle, its input check and auto compact need"
-    : !canAuto && autoAt !== null ? "Auto compact needs" : null;
+    : !canAuto ? "Auto compact needs" : null;
+  // Each agent's own auto compact percent, and its switch and slider: only an
+  // agent with a compact command whose context shows a percent (or that has a
+  // percent set, so the row stays while a compaction empties the context).
+  const autoAtFor = (entry: SessionAgentUsage) => autoSettings[autoCompactKey(host, session, entry.pane, entry.agent)] ?? null;
+  const autoFor = (entry: SessionAgentUsage) => {
+    const context = priced(entry.usage) && entry.usage.found ? entry.usage.context : null;
+    if (!sessionAgent(entry.agent)?.compact || (contextPercent(context) === null && autoAtFor(entry) === null)) return null;
+    const key = autoCompactKey(host, session, entry.pane, entry.agent);
+    return {
+      blocked: canAuto ? null : "Update this device's PzzaCode agent to auto compact its agents.",
+      onChange: (percent: number | null) => useStore.getState().setTileUsageAutoCompact(key, percent),
+    };
+  };
   // The accounts the session's agents run under, each once, for the Account item.
   const accounts = agents.flatMap((entry) => (entry.account ? [{ agent: entry.agent, ...entry.account }] : []))
     .filter((account, index, all) => all.findIndex((other) => other.label === account.label && other.email === account.email) === index);
@@ -521,7 +571,7 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
               {agents.map((entry) => (
                 <AgentCard key={entry.pane} entry={entry} multiWindow={multiWindow} tileId={tileId} compacting={compacting[entry.pane] !== undefined}
                   error={compactErrors[entry.pane]} onCompact={() => void compact(entry)} pin={pinFor(entry.pane)} canQueue={canQueue}
-                  autoAt={canAuto && sessionAgent(entry.agent)?.compact ? autoAt : null} />
+                  autoAt={canAuto ? autoAtFor(entry) : null} auto={autoFor(entry)} />
               ))}
             </div>
             {error ? <div className="usage-err" role="alert">{error}</div> : null}
@@ -530,11 +580,6 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
             <span>Status bar</span>
             <span className="tile-usage-toggle">Cost <Switch small on={showCost} onToggle={() => useStore.getState().setTileUsageShowCost(!showCost)} title="Show cost in the status bar" /></span>
             <span className="tile-usage-toggle">Context <Switch small on={showContext} onToggle={() => useStore.getState().setTileUsageShowContext(!showContext)} title="Show context in the status bar" /></span>
-          </div>
-          <div className="usage-footer tile-usage-footer tile-usage-auto">
-            <span title="Compact an agent on its own once its context reaches this much, as soon as it is idle. Applies to every tile.">Auto compact</span>
-            <Segmented size="sm" ariaLabel="Auto compact at" value={autoAt ?? 0} options={AUTO_COMPACT_OPTIONS}
-              onChange={(value) => useStore.getState().setTileUsageAutoCompactAt(value === 0 ? null : value)} />
           </div>
         </div>
       </div>,

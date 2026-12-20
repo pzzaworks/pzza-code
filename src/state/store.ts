@@ -178,7 +178,9 @@ const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
 const TILE_USAGE_COST_KEY = "pzza.tileUsage.showCost";
 const TILE_USAGE_CONTEXT_KEY = "pzza.tileUsage.showContext";
-const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompactAt";
+const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompact";
+// Agents with an auto compact percent kept at most; the oldest settings go first.
+const AUTO_COMPACT_LIMIT = 64;
 const AUTO_TRUST_KEY = "pzza.autoTrustFolders";
 const WORKSPACES_KEY = "pzza.workspaces";
 
@@ -213,8 +215,8 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 const optionalText = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const bool = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
-// A whole percent an auto compact can start at; null is kept as off.
-const autoCompactPercent = (value: unknown): number | null | undefined => (value === null ? null : typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 99 ? value : undefined);
+// A whole percent an auto compact can start at.
+const autoCompactPercent = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 99 ? value : undefined);
 
 function listOf<T>(parse: (value: unknown) => T | undefined): (value: unknown) => T[] | undefined {
   return (value) => (Array.isArray(value) ? value.flatMap((item) => { const parsed = parse(item); return parsed === undefined ? [] : [parsed]; }) : undefined);
@@ -560,9 +562,10 @@ interface ConsoleState {
   setTileUsageShowCost: (v: boolean) => void;
   tileUsageShowContext: boolean;
   setTileUsageShowContext: (v: boolean) => void;
-  // Compact an agent on its own once its context reaches this percent (null: off).
-  tileUsageAutoCompactAt: number | null;
-  setTileUsageAutoCompactAt: (v: number | null) => void;
+  // The percent of its context each agent is compacted at on its own, by
+  // autoCompactKey (device, session, pane and agent); an agent not listed is off.
+  tileUsageAutoCompact: Record<string, number>;
+  setTileUsageAutoCompact: (key: string, percent: number | null) => void;
   // Answer the folder trust prompt coding agents show when they start in a
   // folder they do not trust yet (see state/folderTrust). Off by default:
   // trusting lets a repository's own agent hooks, MCP servers and settings run.
@@ -1131,11 +1134,17 @@ export const useStore = create<ConsoleState>((set, get) => ({
     persist(TILE_USAGE_CONTEXT_KEY, v);
     set({ tileUsageShowContext: v });
   },
-  tileUsageAutoCompactAt: loadValid(TILE_USAGE_AUTO_COMPACT_KEY, autoCompactPercent, null),
-  setTileUsageAutoCompactAt: (v) => {
-    const next = v === null ? null : autoCompactPercent(v) ?? null;
+  tileUsageAutoCompact: loadValid(TILE_USAGE_AUTO_COMPACT_KEY, recordOf(autoCompactPercent), {}),
+  setTileUsageAutoCompact: (key, percent) => {
+    const next = { ...get().tileUsageAutoCompact };
+    delete next[key];
+    const valid = percent === null ? undefined : autoCompactPercent(percent);
+    // Set last, so the oldest settings (of panes long gone) are the ones dropped.
+    if (valid !== undefined) next[key] = valid;
+    const keys = Object.keys(next);
+    for (const old of keys.slice(0, Math.max(0, keys.length - AUTO_COMPACT_LIMIT))) delete next[old];
     persist(TILE_USAGE_AUTO_COMPACT_KEY, next);
-    set({ tileUsageAutoCompactAt: next });
+    set({ tileUsageAutoCompact: next });
   },
   copyOnSelect: loadValid(COPY_ON_SELECT_KEY, bool, false),
   setCopyOnSelect: (v) => {

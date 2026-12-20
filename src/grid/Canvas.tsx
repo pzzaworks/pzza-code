@@ -73,7 +73,7 @@ import { useExclusiveMenu } from "../ui/menuBus";
 import { unreadTileIds, useNotifications } from "../state/notifications";
 import { useSessionRefresh } from "../state/sessionRefresh";
 import { STATUS_BAR_ID, type BarItemId } from "../barItems";
-import { TileAgentUsage } from "./TileAgentUsage";
+import { TileAgentUsage, useSessionAutoCompact } from "./TileAgentUsage";
 import { TileOverflowMenu, type TileMenuEntry } from "./TileOverflowMenu";
 import { MAX_TILE_ROWS, TileResizeHandles, type TileResizer } from "./TileResizeHandles";
 import { useGitStatus } from "./gitStatus";
@@ -433,8 +433,8 @@ function TileStatusStrip({ tileId, session, window: windowIndex, host, gitHost, 
   // Status bar items can be turned off in Settings > Appearance.
   const hiddenBarItems = useStore((s) => s.hiddenBarItems);
   const shown = (id: BarItemId) => !hiddenBarItems.includes(id);
-  // Auto compact reads the session's agents even with both items hidden.
-  const autoCompact = useStore((s) => s.tileUsageAutoCompactAt !== null);
+  // Auto compact on one of its agents reads the session even with both items hidden.
+  const autoCompact = useSessionAutoCompact(gitHost, session);
   return <div className="tile-strip">
     {shown("status:session") ? <span className="tile-strip-target" title="tmux session">{windowIndex === undefined ? session : `${session}:${windowIndex}`}</span> : null}
     {git && shown("status:git") ? <FooterGit git={git} remote={remote} shared={shared} onReview={() => { if (path) useStore.getState().openTileChanges(tileId, path); }} onIsolate={isolate} isolating={isolating}

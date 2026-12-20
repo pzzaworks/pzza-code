@@ -1894,7 +1894,9 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 /* Header and totals stay put; the agent list scrolls within the panel's
    height. A panel too short for even those falls back to scrolling whole. */
 .tile-usage-menu { display: flex; flex-direction: column; overflow: hidden; }
-.tile-usage-menu > .usage-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* The scroll area keeps room around its edges for the switches' glow
+   (.switch-on, 10px), which a scroll container would otherwise cut. */
+.tile-usage-menu > .usage-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -10px -10px; padding: 0 10px 10px; }
 .tile-usage-outdated { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 2px 2px; font-size: var(--fs-sm); color: var(--text); }
 .tile-usage-outdated p { display: flex; gap: 6px; margin: 0; line-height: 1.5; }
 .tile-usage-outdated p > svg { flex: 0 0 auto; margin-top: 2px; }
@@ -1922,7 +1924,13 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 .tile-usage-footer { flex: 0 0 auto; justify-content: flex-start; gap: 14px; }
 .tile-usage-footer > span:first-child { margin-right: auto; }
 .tile-usage-toggle { display: inline-flex; align-items: center; gap: 6px; }
-.tile-usage-footer + .tile-usage-auto { margin-top: 2px; padding-top: 4px; border-top: 0; }
+/* One agent's auto compact on one line: its label, switch and slider with
+   its percent. The label never wraps; the slider gives way first. */
+.tile-usage-auto { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 2px; font-size: var(--fs-sm); color: var(--muted); }
+.tile-usage-auto-label { flex: 0 0 auto; white-space: nowrap; }
+.tile-usage-auto .set-slider { flex: 1 1 auto; gap: 8px; }
+.tile-usage-auto .set-slider-track { flex: 1 1 auto; min-width: 60px; }
+.tile-usage-auto.is-blocked { opacity: 0.6; }
 /* A narrowing tile keeps the branch and the folder readable. The start time
    and the tmux session go first; the push and
    pull counts and the pull request number leave the screen but stay in the
