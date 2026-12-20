@@ -52,7 +52,7 @@ function _createMdxContent(props) {
         children: "Scrollbar"
       }), " in Settings → General → Terminal to give every session one: its thumb shows how much of the history is on screen and where you are in it."]
     }), "\n", _jsx(_components.p, {
-      children: "Drag the thumb, or click the track to jump there. Scrolling up puts the session in tmux's copy mode, so the view stays put while output keeps coming. Drag back to the bottom, or just start typing, and the session leaves copy mode and your keys reach the program again. A full-screen program such as an editor has no history to scroll, so the bar hides while it runs."
+      children: "Drag the thumb, or click the track to jump there. Scrolling up puts the session in tmux's copy mode, so the view stays put while output keeps coming. Drag back to the bottom, or just start typing, and the session leaves copy mode and your keys reach the program again. A full-screen program such as an agent's view or an editor scrolls itself and keeps its place to itself, so its thumb rests in the middle of the bar instead. Drag it to scroll the program, or hold it against the top or bottom to keep scrolling, faster the longer you hold; let go and it slides back. Holding the track above or below the thumb scrolls that way too."
     })]
   });
 }
