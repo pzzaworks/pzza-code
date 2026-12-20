@@ -97,8 +97,9 @@ export function AppIntro() {
   if (reduced || gone) return null;
   return (
     // The cover's own ground stands until the field's first frame, which covers the window whole.
+    // The pass draws on every refresh of a display up to 120 Hz, so it sweeps smoothly on ProMotion.
     <div className={`app-intro${sweeping ? " is-sweeping" : ""}`} aria-hidden="true">
-      {cover === null ? null : <AsciiField theme="violet" seed={3} introSeconds={PASS_S} fps={60} cover={cover} onStart={() => setSweeping(true)} onEnd={() => setGone(true)} />}
+      {cover === null ? null : <AsciiField theme="violet" seed={3} introSeconds={PASS_S} fps={120} cover={cover} onStart={() => setSweeping(true)} onEnd={() => setGone(true)} />}
     </div>
   );
 }

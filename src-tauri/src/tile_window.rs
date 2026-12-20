@@ -861,6 +861,9 @@ fn open_window(app: &AppHandle, args: &TileArgs) -> tauri::Result<()> {
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(TRAFFIC_LIGHTS.0, TRAFFIC_LIGHTS.1));
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            builder = builder.with_webview_configuration(crate::frame_rate::full_rate_configuration(mtm));
+        }
     }
     builder = match usable_frame(app, args.frame) {
         Some(frame) => builder.inner_size(frame.width, frame.height).position(frame.x, frame.y),

@@ -179,6 +179,9 @@ export type ProgramScroll = (direction: -1 | 1) => void;
 
 // Thumb travel per step while dragging it.
 const DRAG_STEP_PX = 6;
+// Drag steps waiting to go out, at most; past CATCH_UP_STEPS two go a frame.
+const MAX_QUEUED_STEPS = 48;
+const CATCH_UP_STEPS = 8;
 // Held against an end, the thumb scrolls on its own: from the first speed,
 // growing to the second over EDGE_RAMP_MS, in steps a second.
 const EDGE_START_STEPS_PER_S = 15;
@@ -199,6 +202,9 @@ function ProgramScrollbar({ program }: { program: RefObject<ProgramScroll | null
   const trackRef = useRef<HTMLDivElement>(null);
   // The thumb's offset from its resting place while dragged.
   const [offset, setOffset] = useState<number | null>(null);
+  // Ends a gesture still running (a drag's steps, a held track) if the bar goes away.
+  const abort = useRef<(() => void) | null>(null);
+  useEffect(() => () => abort.current?.(), []);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const track = trackRef.current;
@@ -214,9 +220,16 @@ function ProgramScrollbar({ program }: { program: RefObject<ProgramScroll | null
     if (onThumb) {
       // Dragging scrolls as far as the thumb travels. Pushed against an end,
       // the thumb keeps scrolling that way on its own, faster the longer it is
-      // held there, until it leaves the end or is let go.
+      // held there, until it leaves the end or is let go. Steps owed queue
+      // here and go out one a frame (two while far behind): evenly spaced
+      // steps move the program by the same amount each frame, where a burst
+      // would jump it and then stall.
       let pull = 0;
       let anchor = 0;
+      let queued = 0;
+      const queue = (steps: number) => {
+        queued = Math.max(-MAX_QUEUED_STEPS, Math.min(MAX_QUEUED_STEPS, queued + steps));
+      };
       setOffset(0);
       const onMove = (move: PointerEvent) => {
         pull = Math.min(rest, Math.max(-rest, move.clientY - event.clientY));
@@ -224,30 +237,46 @@ function ProgramScrollbar({ program }: { program: RefObject<ProgramScroll | null
         while (Math.abs(pull - anchor) >= DRAG_STEP_PX) {
           const direction = pull < anchor ? -1 : 1;
           anchor += direction * DRAG_STEP_PX;
-          step(direction);
+          queue(direction);
         }
       };
       let owed = 0;
       let pinnedAt: number | null = null;
       let last = performance.now();
+      let released = false;
       let frame = requestAnimationFrame(function tick(now) {
         if (rest > 0 && Math.abs(pull) >= rest) {
           pinnedAt ??= now;
           const ramp = Math.min(1, (now - pinnedAt) / EDGE_RAMP_MS);
           const speed = EDGE_START_STEPS_PER_S + (EDGE_MAX_STEPS_PER_S - EDGE_START_STEPS_PER_S) * ramp;
           owed += speed * Math.max(0, now - last) / 1000;
-          for (; owed >= 1; owed -= 1) step(pull < 0 ? -1 : 1);
+          const whole = Math.floor(owed);
+          owed -= whole;
+          queue(whole * (pull < 0 ? -1 : 1));
         } else {
           pinnedAt = null;
           owed = 0;
         }
+        const burst = Math.min(Math.abs(queued), Math.abs(queued) > CATCH_UP_STEPS ? 2 : 1);
+        for (let sent = 0; sent < burst; sent++) {
+          const direction = queued < 0 ? -1 : 1;
+          queued -= direction;
+          step(direction);
+        }
         last = now;
+        // Let go, the steps still owed go out before the loop ends.
+        if (released && queued === 0) return;
         frame = requestAnimationFrame(tick);
       });
       track.addEventListener("pointermove", onMove);
       stop = () => {
-        cancelAnimationFrame(frame);
+        released = true;
+        pull = 0;
         track.removeEventListener("pointermove", onMove);
+      };
+      abort.current = () => {
+        stop();
+        cancelAnimationFrame(frame);
       };
     } else {
       const direction = y < rest ? -1 : 1;
@@ -257,6 +286,7 @@ function ProgramScrollbar({ program }: { program: RefObject<ProgramScroll | null
         timer = setTimeout(repeat, REPEAT_MS);
       }, REPEAT_DELAY_MS);
       stop = () => clearTimeout(timer);
+      abort.current = stop;
     }
     track.setPointerCapture(event.pointerId);
     const onEnd = () => {

@@ -3174,6 +3174,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "objc2-service-management",
+ "objc2-web-kit",
  "ort",
  "portable-pty",
  "reqwest 0.12.28",

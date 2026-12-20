@@ -14,6 +14,8 @@ mod permissions;
 mod power;
 #[cfg(target_os = "macos")]
 mod power_ipc;
+#[cfg(target_os = "macos")]
+mod frame_rate;
 mod pty;
 mod rdp;
 mod rdp_setup;
@@ -542,6 +544,18 @@ pub fn run() {
         .manage(tile_window::TileHub::default())
         .on_page_load(open_files::page_load)
         .setup(|app| {
+            // The main window is built here, not from the config, so its web
+            // view renders at the display's full rate (see frame_rate).
+            let main = app.config().app.windows.iter().find(|window| window.label == open_files::MAIN_WINDOW).cloned();
+            if let Some(config) = main {
+                let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+                #[cfg(target_os = "macos")]
+                let builder = match objc2::MainThreadMarker::new() {
+                    Some(mtm) => builder.with_webview_configuration(frame_rate::full_rate_configuration(mtm)),
+                    None => builder,
+                };
+                builder.build()?;
+            }
             #[cfg(target_os = "macos")]
             {
                 menu::install(app.handle())?;

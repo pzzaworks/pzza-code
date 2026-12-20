@@ -43,6 +43,8 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 # registering the lid-close helper as a LaunchDaemon.
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSProcessInfo"] }
 objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
+# Each window's web view configuration, to render at the display's full rate (frame_rate.rs).
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebViewConfiguration", "WKPreferences"] }
 whisper-rs = { version = "=0.16.0", features = ["metal"] }
 # ONNX Runtime for dictation's voice activity detection (voice_vad.rs). The
 # official onnxruntime dylib ships inside the app bundle (signed with it) and
