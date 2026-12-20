@@ -207,6 +207,33 @@ export async function fetchPaneLines(session: string, window: number | undefined
   return text;
 }
 
+// A tile's tmux pane scroll: its history and visible rows, and how many rows
+// copy-mode is scrolled up from the bottom (0 when it is not in copy-mode).
+export interface PaneScroll {
+  history: number;
+  height: number;
+  position: number;
+}
+
+const scrollCount = (value: unknown): number => {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("Invalid pane scroll response.");
+  return value;
+};
+
+// Reads a tile's pane scroll, or with `to` scrolls it there first.
+export async function fetchPaneScroll(session: string, window: number | undefined, host: string | undefined, to: number | undefined, signal?: AbortSignal): Promise<PaneScroll> {
+  const response = await agentFetch(`${SERVER_HTTP}/session/pane-scroll`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: session, window, host, to }),
+    signal,
+  });
+  if (!response.ok) throw new Error("The terminal pane scroll is unavailable.");
+  const data: unknown = await response.json();
+  if (!data || typeof data !== "object" || !("history" in data) || !("height" in data) || !("position" in data)) throw new Error("Invalid pane scroll response.");
+  return { history: scrollCount(data.history), height: scrollCount(data.height), position: scrollCount(data.position) };
+}
+
 // Branch and dirty state for up to 64 folders on one device (null: not a repo).
 export interface GitFolderStatus {
   branch: string;

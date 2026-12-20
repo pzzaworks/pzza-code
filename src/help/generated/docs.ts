@@ -68,7 +68,7 @@ export const DOCS_PAGES: Record<DocSlug, DocMeta> = {
   "paths": { title: "Open file paths", description: "⌘+click a file path an agent printed to jump straight to it in Finder." },
   "paste": { title: "Paste images", description: "Paste a screenshot straight into a terminal and the agent can see it, on this machine or a remote one." },
   "drop": { title: "Drop files", description: "Drag files or folders from Finder onto a terminal to paste their paths, or anywhere else to open them." },
-  "find": { title: "Find & copy", description: "Search a terminal's output and copy exactly what you need, without leaving the keyboard." },
+  "find": { title: "Find & copy", description: "Search a terminal's output, copy exactly what you need, and scroll a session's history." },
   "search": { title: "Search terminals", description: "Find that one error in any terminal at once, then jump right to the line." },
   "prompts": { title: "Saved prompts", description: "Keep the instructions you send every day one click away, for one tile or many." },
   "editor": { title: "Code editor", description: "Read and edit files beside the terminal or in their own tile, local or remote, with a file tree, search and go-to-definition." },

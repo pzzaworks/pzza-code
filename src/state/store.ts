@@ -176,6 +176,7 @@ const FONT_KEY = "pzza.fontSize";
 const CURSOR_KEY = "pzza.cursorBlink";
 const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
+const SCROLLBAR_KEY = "pzza.terminalScrollbar";
 const TILE_USAGE_COST_KEY = "pzza.tileUsage.showCost";
 const TILE_USAGE_CONTEXT_KEY = "pzza.tileUsage.showContext";
 const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompact";
@@ -557,6 +558,9 @@ interface ConsoleState {
   // Copy terminal text as soon as it is selected with the mouse (or Select all).
   copyOnSelect: boolean;
   setCopyOnSelect: (v: boolean) => void;
+  // A scrollbar on each session for its tmux history. Off by default.
+  terminalScrollbar: boolean;
+  setTerminalScrollbar: (v: boolean) => void;
   // What a tile's status bar usage button shows: the session cost and a context meter.
   tileUsageShowCost: boolean;
   setTileUsageShowCost: (v: boolean) => void;
@@ -1150,6 +1154,11 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setCopyOnSelect: (v) => {
     persist(COPY_ON_SELECT_KEY, v);
     set({ copyOnSelect: v });
+  },
+  terminalScrollbar: loadValid(SCROLLBAR_KEY, bool, false),
+  setTerminalScrollbar: (v) => {
+    persist(SCROLLBAR_KEY, v);
+    set({ terminalScrollbar: v });
   },
   osc52Clipboard: loadValid(OSC52_KEY, bool, false),
   setOsc52Clipboard: (v) => {

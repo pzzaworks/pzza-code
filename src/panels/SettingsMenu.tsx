@@ -338,6 +338,8 @@ function TerminalSection() {
   const setCursorBlink = useStore((s) => s.setCursorBlink);
   const copyOnSelect = useStore((s) => s.copyOnSelect);
   const setCopyOnSelect = useStore((s) => s.setCopyOnSelect);
+  const scrollbar = useStore((s) => s.terminalScrollbar);
+  const setScrollbar = useStore((s) => s.setTerminalScrollbar);
   const osc52 = useStore((s) => s.osc52Clipboard);
   const setOsc52 = useStore((s) => s.setOsc52Clipboard);
   const autoTrust = useStore((s) => s.autoTrustFolders);
@@ -373,6 +375,17 @@ function TerminalSection() {
           role="switch"
           aria-label="Copy on select"
           aria-checked={copyOnSelect}
+        >
+          <span className="switch-knob" />
+        </button>
+      </Row>
+      <Row label="Scrollbar" hint="Show a scrollbar on each session for its history. Drag it or click its track to scroll; back at the bottom, typing goes to the program again.">
+        <button
+          className={`switch ${scrollbar ? "switch-on" : ""}`}
+          onClick={() => setScrollbar(!scrollbar)}
+          role="switch"
+          aria-label="Scrollbar"
+          aria-checked={scrollbar}
         >
           <span className="switch-knob" />
         </button>

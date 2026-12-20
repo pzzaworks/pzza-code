@@ -65,7 +65,7 @@ import { filesRouter } from "./lib/files.js";
 import { desktopMessage } from "./lib/paths.js";
 import { codeSearchRouter } from "./lib/code-search.js";
 import { startPtyBridge, sweepOrphanViews } from "./lib/pty.js";
-import { PaneModeRequestError, paneLines, paneLinesRequest, paneMode, paneModeRequest } from "./lib/pane-mode.js";
+import { PaneModeRequestError, paneLines, paneLinesRequest, paneMode, paneModeRequest, paneScroll, paneScrollRequest } from "./lib/pane-mode.js";
 import { scanProjects, syncProjects, cancelProjectSync, createProjectsRoot } from "./lib/projects.js";
 
 // A query-param host, validated for safe ssh use ("" when absent/invalid).
@@ -213,6 +213,15 @@ async function handleRequest(req, res) {
     try { request = paneLinesRequest(await readBody(req)); }
     catch (error) { return json(res, 400, { error: error instanceof PaneModeRequestError ? error.message : "Invalid request" }); }
     try { return json(res, 200, await paneLines(request)); }
+    catch (error) { return json(res, 503, { error: error.message }); }
+  }
+  // A tile's pane scroll for the session scrollbar: read it, or with `to`
+  // scroll copy-mode to that many rows above the bottom first.
+  if (url.pathname === "/session/pane-scroll" && req.method === "POST") {
+    let request;
+    try { request = paneScrollRequest(await readBody(req)); }
+    catch (error) { return json(res, 400, { error: error instanceof PaneModeRequestError ? error.message : "Invalid request" }); }
+    try { return json(res, 200, await paneScroll(request)); }
     catch (error) { return json(res, 503, { error: error.message }); }
   }
   if (url.pathname === "/scan") {

@@ -45,6 +45,8 @@ export interface PaneModeGate {
   send(data: string, origin: InputOrigin): Promise<void>;
   /** The pane may be in a mode (a new attachment): the next typed input leaves it first. */
   mark(): void;
+  /** The user scrolled the pane into copy-mode another way (the scrollbar). */
+  scrolledIn(): void;
   /** Marks so far; pass to settle() with a probe started now. */
   generation(): number;
   /** A probe started at `generation` found the pane in a mode or not. */
@@ -138,6 +140,7 @@ export function createPaneModeGate({ write, leave }: {
     // A new attachment may find the pane in a mode, but not one the user
     // scrolled into from this tile.
     mark() { mark(); scrolled = false; },
+    scrolledIn() { mark(); scrolled = true; },
     generation: () => marks,
     settle(generation, found) {
       if (generation !== marks) return;

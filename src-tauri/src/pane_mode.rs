@@ -215,6 +215,124 @@ pub async fn tmux_pane_lines(
     .map_err(|error| error.to_string())?
 }
 
+// A pane's scroll state for the session scrollbar: its history and visible
+// rows, and how many rows copy-mode is scrolled up from the bottom (0 when
+// the pane is not in copy-mode). Tabs keep an empty #{pane_mode} a field.
+const SCROLL_FORMAT: &str = "#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}";
+// The furthest row a scroll may ask for; tmux clamps it to the history.
+pub const MAX_SCROLL_ROWS: u32 = 10_000_000;
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct PaneScroll {
+    history: u32,
+    height: u32,
+    position: u32,
+}
+
+fn parse_scroll(output: Output) -> Result<PaneScroll, String> {
+    if !output.status.success() {
+        return Err("Could not reach the terminal pane.".into());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let fields: Vec<&str> = text.trim_end_matches('\n').split('\t').collect();
+    let number = |value: &str| value.parse::<u32>().map_err(|_| "Could not read the terminal pane scroll.".to_string());
+    let [history, height, mode, position] = fields.as_slice() else {
+        return Err("Could not read the terminal pane scroll.".into());
+    };
+    Ok(PaneScroll {
+        history: number(history)?,
+        height: number(height)?,
+        position: if *mode == "copy-mode" { number(position)?.min(number(history)?) } else { 0 },
+    })
+}
+
+fn args(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_owned()).collect()
+}
+
+// The tmux commands that scroll the pane before its state is read, chained
+// in one client. A row above the bottom enters copy-mode (keeping its place
+// when it is already on) and jumps there: goto-line N leaves the view N rows
+// up, as #{scroll_position} counts them.
+fn scroll_to_args(target: &str, row: u32) -> Vec<Vec<String>> {
+    vec![
+        args(&["copy-mode", "-t", target]),
+        args(&["send-keys", "-X", "-t", target, "goto-line", &row.min(MAX_SCROLL_ROWS).to_string()]),
+    ]
+}
+
+// Back at the bottom: cancel copy-mode. Run on its own, since it fails when
+// the pane is in no mode, which must not stop the read after it.
+fn bottom_args(target: &str) -> Vec<String> {
+    args(&["send-keys", "-X", "-t", target, "cancel"])
+}
+
+fn read_args(target: &str) -> Vec<String> {
+    args(&["display-message", "-p", "-t", target, SCROLL_FORMAT])
+}
+
+fn shell_line(args: &[String]) -> String {
+    args.iter().map(|arg| sh_quote(arg)).collect::<Vec<_>>().join(" ")
+}
+
+// The same steps as one remote shell command, mirroring the device agent's.
+// -u: without a UTF-8 locale over ssh, tmux prints the tabs as "_".
+pub fn remote_scroll_command(target: &str, to: Option<u32>) -> String {
+    let read = shell_line(&read_args(target));
+    match to {
+        None => format!("tmux -u {read}"),
+        Some(0) => format!("tmux -u {} 2>/dev/null; tmux -u {read}", shell_line(&bottom_args(target))),
+        Some(row) => {
+            let steps: Vec<String> = scroll_to_args(target, row).iter().map(|step| shell_line(step)).collect();
+            format!("tmux -u {} \\; {read}", steps.join(" \\; "))
+        }
+    }
+}
+
+pub fn local_pane_scroll(tmux: &dyn Fn() -> Command, target: &str, to: Option<u32>) -> Result<PaneScroll, String> {
+    // -u: an app opened from Finder has no UTF-8 locale either.
+    let mut command = tmux();
+    command.arg("-u");
+    match to {
+        None => {}
+        Some(0) => {
+            bounded(tmux().args(bottom_args(target))).map_err(|error| error.to_string())?;
+        }
+        Some(row) => {
+            for step in scroll_to_args(target, row) {
+                command.args(step).arg(";");
+            }
+        }
+    }
+    command.args(read_args(target));
+    bounded(&mut command).map_err(|error| error.to_string()).and_then(parse_scroll)
+}
+
+// Reads, or with `to` first sets, the scroll of a tile's pane on this device
+// (no host) or a remote one.
+#[tauri::command]
+pub async fn tmux_pane_scroll(
+    host: Option<String>,
+    session: String,
+    window: Option<u32>,
+    to: Option<u32>,
+) -> Result<PaneScroll, String> {
+    let target = pane_target(&session, window)?;
+    let host = host.filter(|value| !value.is_empty());
+    if host.as_deref().is_some_and(|value| !valid_host(value)) {
+        return Err("Invalid device host.".into());
+    }
+    if to.is_some_and(|row| row > MAX_SCROLL_ROWS) {
+        return Err("Invalid scroll position.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || match host {
+        Some(host) => remote(&host, remote_scroll_command(&target, to)).and_then(parse_scroll),
+        None => local_pane_scroll(&local_client, &target, to),
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,5 +584,56 @@ mod tests {
         assert!(parse_mode(shell(false)).unwrap());
         assert!(shell(true).status.success());
         assert!(!parse_mode(shell(false)).unwrap());
+    }
+
+    #[test]
+    fn pane_scroll_reads_and_moves_through_the_history() {
+        let server = Server::start();
+        let tmux = || server.client();
+        server.run(&["send-keys", "-t", "=work:", "-l", "i=0; while [ $i -lt 200 ]; do echo \"row$i\"; i=$((i+1)); done"]);
+        server.run(&["send-keys", "-t", "=work:", "Enter"]);
+        server.wait_for_line("row199");
+        let start = local_pane_scroll(&tmux, "=work:", None).unwrap();
+        assert!(start.history > 150, "{start:?}");
+        assert_eq!((start.height, start.position), (24, 0));
+
+        let up = local_pane_scroll(&tmux, "=work:", Some(40)).unwrap();
+        assert_eq!(up.position, 40);
+        assert_eq!(server.run(&["display-message", "-p", "-t", "=work:", "#{pane_mode}"]).trim(), "copy-mode");
+        // Further while already scrolled, and past the top clamps to it.
+        assert_eq!(local_pane_scroll(&tmux, "=work:", Some(90)).unwrap().position, 90);
+        assert_eq!(local_pane_scroll(&tmux, "=work:", Some(MAX_SCROLL_ROWS)).unwrap().position, start.history);
+        // The bottom leaves copy-mode, and asking again with no mode is fine.
+        assert_eq!(local_pane_scroll(&tmux, "=work:", Some(0)).unwrap().position, 0);
+        assert_eq!(server.run(&["display-message", "-p", "-t", "=work:", "#{pane_in_mode}"]).trim(), "0");
+        assert_eq!(local_pane_scroll(&tmux, "=work:", Some(0)).unwrap(), start);
+        assert!(local_pane_scroll(&tmux, "=missing:", None).is_err());
+
+        // The remote command does the same through a stand-in for the device's tmux.
+        let real = String::from_utf8_lossy(&Command::new("sh").args(["-c", "command -v tmux"]).output().unwrap().stdout)
+            .trim()
+            .to_string();
+        let bin = server.directory.join("bin");
+        fs::create_dir(&bin).unwrap();
+        fs::write(bin.join("tmux"), format!("#!/bin/sh\nexec '{real}' -N -S '{}' \"$@\"\n", server.socket.display())).unwrap();
+        fs::set_permissions(bin.join("tmux"), fs::Permissions::from_mode(0o700)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let remote = |to: Option<u32>| {
+            parse_scroll(bounded(Command::new("sh").args(["-c", &remote_scroll_command("=work:", to)]).env("PATH", &path).env_remove("TMUX")).unwrap())
+        };
+        assert_eq!(remote(Some(25)).unwrap().position, 25);
+        assert_eq!(remote(None).unwrap().position, 25);
+        assert_eq!(remote(Some(0)).unwrap(), start);
+        assert_eq!(remote(Some(0)).unwrap(), start);
+    }
+
+    #[test]
+    fn remote_scroll_commands_quote_the_target_literally() {
+        assert_eq!(
+            remote_scroll_command("=it's:1", None),
+            "tmux -u 'display-message' '-p' '-t' '=it'\\''s:1' '#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}'"
+        );
+        assert!(remote_scroll_command("=w:", Some(0)).starts_with("tmux -u 'send-keys' '-X' '-t' '=w:' 'cancel' 2>/dev/null; tmux -u 'display-message'"));
+        assert!(remote_scroll_command("=w:", Some(7)).starts_with("tmux -u 'copy-mode' '-t' '=w:' \\; 'send-keys' '-X' '-t' '=w:' 'goto-line' '7' \\; 'display-message'"));
     }
 }

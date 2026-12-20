@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    h2: "h2",
     p: "p",
     strong: "strong",
     ...props.components
@@ -43,6 +44,15 @@ function _createMdxContent(props) {
           children: "Programs may set clipboard"
         }), " in Settings → General → Terminal. Only do that for programs you trust."]
       })
+    }), "\n", _jsx(_components.h2, {
+      id: "scrollbar",
+      children: "Scrollbar"
+    }), "\n", _jsxs(_components.p, {
+      children: ["A session's history lives in tmux on its device, so a terminal has no scrollbar of its own. Turn on ", _jsx(_components.strong, {
+        children: "Scrollbar"
+      }), " in Settings → General → Terminal to give every session one: its thumb shows how much of the history is on screen and where you are in it."]
+    }), "\n", _jsx(_components.p, {
+      children: "Drag the thumb, or click the track to jump there. Scrolling up puts the session in tmux's copy mode, so the view stays put while output keeps coming. Drag back to the bottom, or just start typing, and the session leaves copy mode and your keys reach the program again. A full-screen program such as an editor has no history to scroll, so the bar hides while it runs."
     })]
   });
 }

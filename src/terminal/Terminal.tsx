@@ -36,7 +36,8 @@ import { createPermissionWatcher, hasPendingPermission } from "../state/permissi
 import { createFolderTrustResponder } from "../state/folderTrust";
 import { detectPermissionPrompt, type Screen } from "./permissionPrompts";
 import { paneForeground } from "./permissionForeground";
-import { createPaneModeGate } from "./paneModeGate";
+import { createPaneModeGate, type PaneModeGate } from "./paneModeGate";
+import { PaneScrollbar, type PaneActivityListeners } from "./PaneScrollbar";
 import { leavePaneMode, paneInMode, paneLines, type PaneTarget } from "./paneMode";
 import { createTerminalAppController, registerTerminalAppControl, validateTerminalPaste } from "../appControlTerminal";
 import { IS_MAC } from "../shortcuts";
@@ -239,6 +240,11 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
   const fontSize = useStore((s) => s.fontSize);
   const cursorBlink = useStore((s) => s.cursorBlink);
   const refreshNonce = useStore((s) => s.refreshNonce);
+  const scrollbar = useStore((s) => s.terminalScrollbar);
+  // The session scrollbar hears about wheels and output here, and marks the
+  // input gate when it scrolls the pane into copy-mode.
+  const [scrollActivity] = useState<PaneActivityListeners>(() => new Set());
+  const modeGateRef = useRef<PaneModeGate | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -1044,6 +1050,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         },
         leave: () => leavePaneMode(paneTarget),
       });
+      modeGateRef.current = modeGate;
+      const scrollOutputListener = term.onWriteParsed(() => { for (const listener of scrollActivity) listener("output"); });
       // The pane is checked once per attachment, on its first output: a pane
       // left in copy-mode (an app restart, another client) is found here.
       let probedEpoch = -1;
@@ -1459,7 +1467,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // active, swallow the wheel before xterm sees it (capture phase) but don't
       // preventDefault, so the grid can still scroll normally underneath.
       const onWheel = (e: WheelEvent) => {
-        if (!activeRef.current) e.stopPropagation();
+        if (!activeRef.current) { e.stopPropagation(); return; }
+        for (const listener of scrollActivity) listener("wheel");
       };
       container.addEventListener("wheel", onWheel, { capture: true });
 
@@ -1476,6 +1485,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         window.removeEventListener("pzza:quick-chat-cancel", cancelRecovery);
         inputListener.dispose();
         modeGate.reset(new Error("The terminal closed before this input was sent."));
+        modeGateRef.current = null;
+        scrollOutputListener.dispose();
         transportResize.dispose();
         unregisterDrop();
         unregisterControl();
@@ -1683,6 +1694,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         </button>
       </div>
     ) : null}
+    {scrollbar ? <PaneScrollbar target={{ host, session: name, window: win }} activity={scrollActivity} gate={modeGateRef} /> : null}
     {veilMode !== "off" ? (
       <div
         className={veilMode === "hold" ? "term-veil-hold" : "term-veil"}

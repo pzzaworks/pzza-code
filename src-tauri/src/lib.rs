@@ -462,6 +462,7 @@ fn app_builder() -> tauri::Builder<tauri::Wry> {
             tmux::tmux_list_sessions,
             pane_mode::tmux_pane_mode,
             pane_mode::tmux_pane_lines,
+            pane_mode::tmux_pane_scroll,
             session_refresh::local_tmux_refresh_sessions,
             session_refresh::local_tmux_refresh_selected,
             session_refresh::local_tmux_pane_programs,

@@ -103,3 +103,56 @@ export function paneMode({ name, window, host, leave }) {
     });
   });
 }
+
+// A pane's scroll state for the session scrollbar: its history and visible
+// rows, and how many rows copy-mode is scrolled up from the bottom (0 when
+// the pane is not in copy-mode). Tabs keep an empty #{pane_mode} a field.
+const SCROLL_FORMAT = "#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}";
+// The furthest row a scroll may ask for; tmux clamps it to the history.
+export const MAX_SCROLL_ROWS = 10_000_000;
+
+// Validates an HTTP body into { name, window, host, to }; `to` is optional.
+export function paneScrollRequest(body) {
+  const request = paneLinesRequest(body);
+  const to = body.to === null ? undefined : body.to;
+  if (to !== undefined && (!Number.isSafeInteger(to) || to < 0 || to > MAX_SCROLL_ROWS)) throw new PaneModeRequestError("Invalid scroll position");
+  return { ...request, to };
+}
+
+// One shell command, mirroring the app's: read the scroll state, after
+// scrolling first when `to` is set. A row above the bottom enters copy-mode
+// (keeping its place when it is already on) and jumps there: goto-line N
+// leaves the view N rows up, as #{scroll_position} counts them. 0 cancels
+// copy-mode on its own, since that fails when the pane is in no mode.
+export function paneScrollCommand(name, window, host, to) {
+  const target = shQuote(paneTarget(name, window));
+  // -u for this device too: without a UTF-8 locale tmux prints the tabs as "_".
+  const tmux = host ? tmuxCommand(host) : `${tmuxCommand(host)} -u`;
+  const read = `display-message -p -t ${target} ${shQuote(SCROLL_FORMAT)}`;
+  if (to === undefined) return `${tmux} ${read}`;
+  if (to === 0) return `${tmux} send-keys -X -t ${target} cancel 2>/dev/null; ${tmux} ${read}`;
+  return `${tmux} copy-mode -t ${target} \\; send-keys -X -t ${target} goto-line ${Math.min(to, MAX_SCROLL_ROWS)} \\; ${read}`;
+}
+
+// scroll_position is empty outside copy-mode, so it is read only there.
+export function parseScroll(stdout) {
+  const fields = String(stdout).replace(/\n$/, "").split("\t");
+  const count = value => /^\d+$/.test(value ?? "") ? Number(value) : NaN;
+  const copying = fields[2] === "copy-mode";
+  const [history, height, position] = [count(fields[0]), count(fields[1]), copying ? count(fields[3]) : 0];
+  if (fields.length !== 4 || [history, height, position].some(Number.isNaN)) throw new Error("Could not read the terminal pane scroll");
+  return { history, height, position: Math.min(position, history) };
+}
+
+// Resolves { history, height, position } for a tile's pane, after scrolling
+// it to `to` rows above the bottom when given.
+export function paneScroll({ name, window, host, to }) {
+  const targetHost = paneHost(host);
+  const command = paneScrollCommand(name, window, targetHost, to);
+  return new Promise((resolve, reject) => {
+    runOnPaneHost(targetHost, command, (error, stdout) => {
+      if (error) return reject(new Error("Could not reach the terminal pane on this device"));
+      try { resolve(parseScroll(stdout)); } catch (parseError) { reject(parseError); }
+    });
+  });
+}
