@@ -17,7 +17,7 @@ function _createMdxContent(props) {
         children: "Microphone input"
       }), " starts on ", _jsx(_components.strong, {
         children: "System default"
-      }), ", which follows the macOS input setting, or you can pick a specific microphone. With Bluetooth headphones connected, dictation records from the built-in microphone instead, so the headphones keep their clear playback sound."]
+      }), ", which follows the macOS input setting, or you can pick a specific microphone. When the macOS input is a Bluetooth headset, dictation records from the built-in microphone instead, so the headset keeps its clear playback sound. Any other input, such as a USB microphone or an audio interface, is used as it is, also while Bluetooth headphones play the sound. On a microphone with several channels, dictation follows the channel your voice is on. If a microphone sends no sound at all (disconnected, muted, or a built-in one with the lid closed), dictation says which one, so you can pick another."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Recognition language"

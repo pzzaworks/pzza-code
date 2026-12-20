@@ -17,8 +17,8 @@ mod native {
         Element, SampleFormat, Scope, StreamFormat,
     };
     use objc2_core_audio::{
-        kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyStreams,
-        kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice, kAudioDevicePropertyTransportType,
+        kAudioDevicePropertyBufferFrameSizeRange, kAudioDevicePropertyDeviceIsAlive, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyStreams,
+        kAudioHardwarePropertyDefaultInputDevice, kAudioDevicePropertyTransportType,
         kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE, kAudioDeviceTransportTypeBuiltIn,
         kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, AudioObjectGetPropertyData,
@@ -393,6 +393,11 @@ mod native {
         error: Mutex<Option<String>>,
         received: AtomicBool,
         captured_samples: AtomicUsize,
+        // Whether any sample was not exactly zero: a microphone that sends
+        // only digital silence is muted, disconnected or switched off.
+        signal: AtomicBool,
+        // The channel of a multichannel microphone recorded last (ChannelPicker).
+        channel: AtomicUsize,
         // The voice activity model's speech probability for each 20 ms block
         // of captured audio, counted from the recording's start (None where
         // the model was not available). Recognition reads it to decode and
@@ -417,7 +422,7 @@ mod native {
                 stop: AtomicBool::new(false), cancel: Arc::new(AtomicBool::new(false)),
                 closed: AtomicBool::new(false), samples: Mutex::new(Vec::new()),
                 rate: Mutex::new(16_000), error: Mutex::new(None), received: AtomicBool::new(false),
-                captured_samples: AtomicUsize::new(0), voice: Mutex::new(Vec::new()), finished: AtomicBool::new(false),
+                captured_samples: AtomicUsize::new(0), signal: AtomicBool::new(false), channel: AtomicUsize::new(0), voice: Mutex::new(Vec::new()), finished: AtomicBool::new(false),
                 #[cfg(test)]
                 decoding: AtomicBool::new(false),
                 #[cfg(test)]
@@ -493,35 +498,54 @@ mod native {
         transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
-    // Whether the system output (speakers or headphones) is a Bluetooth device.
-    fn output_is_bluetooth() -> bool {
-        property::<u32>(kAudioObjectSystemObject as u32, kAudioHardwarePropertyDefaultOutputDevice)
-            .and_then(|device| property::<u32>(device, kAudioDevicePropertyTransportType))
-            .is_ok_and(is_bluetooth)
-    }
-
     // Opening a Bluetooth headset's microphone switches it to its call profile,
     // which makes everything it plays sound muffled and records at telephone
     // quality (8 to 16 kHz), which recognition handles poorly. Dictation
-    // therefore uses the built-in microphone when the default input or the
-    // output is Bluetooth, unless the user picked one explicitly.
-    fn select_voice_input(devices: &[(u32, InputDevice)], id: Option<&str>, output_bluetooth: bool) -> Result<u32, String> {
+    // therefore uses the built-in microphone when the default input is
+    // Bluetooth, unless the user picked one explicitly. Any other default
+    // input (a USB microphone, an audio interface) is used as it is, also
+    // while Bluetooth headphones play the output: opening it leaves them
+    // alone. Resolves to the device and whether it stands in for a Bluetooth
+    // default.
+    fn select_voice_input(devices: &[(u32, InputDevice)], id: Option<&str>) -> Result<(u32, bool), String> {
         if id.is_some() {
-            return select_input_device(devices, id);
+            return select_input_device(devices, id).map(|object| (object, false));
         }
-        let default_bluetooth = devices.iter().any(|(_, device)| device.is_default && device.bluetooth);
-        if default_bluetooth || output_bluetooth {
+        if devices.iter().any(|(_, device)| device.is_default && device.bluetooth) {
             if let Some((object, _)) = devices.iter().find(|(_, device)| device.built_in && !device.bluetooth) {
-                return Ok(*object);
+                return Ok((*object, true));
             }
         }
-        select_input_device(devices, None)
+        select_input_device(devices, None).map(|object| (object, false))
+    }
+
+    /// The microphone a recording uses.
+    struct VoiceInput {
+        object: u32,
+        device: InputDevice,
+        /// The built-in microphone, used in place of a Bluetooth default input.
+        instead_of_bluetooth: bool,
     }
 
     /// The microphone dictation uses: the explicit choice, or the
     /// Bluetooth-safe default.
-    fn voice_input_device(id: Option<&str>) -> Result<u32, String> {
-        select_voice_input(&input_devices()?, id, output_is_bluetooth())
+    fn voice_input_device(id: Option<&str>) -> Result<VoiceInput, String> {
+        let devices = input_devices()?;
+        let (object, instead_of_bluetooth) = select_voice_input(&devices, id)?;
+        let device = devices.into_iter().find(|(candidate, _)| *candidate == object).map(|(_, device)| device)
+            .ok_or("No microphone found. Select an input in macOS Sound settings.")?;
+        Ok(VoiceInput { object, device, instead_of_bluetooth })
+    }
+
+    /// What a recording that heard only digital silence says: the microphone
+    /// is there but sends nothing (disconnected behind a virtual driver,
+    /// muted, or a built-in one switched off with the lid closed).
+    fn silent_microphone(input: &VoiceInput) -> String {
+        if input.instead_of_bluetooth {
+            format!("{} sent no sound. Dictation records with it instead of your Bluetooth microphone, and it may be off, for example with the lid closed. Choose your microphone in Settings.", input.device.name)
+        } else {
+            format!("{} sent no sound. Check that it is connected and not muted (a virtual microphone also needs its app running), or choose another microphone in Settings.", input.device.name)
+        }
     }
 
     fn valid_input_device_id(id: &str) -> bool {
@@ -631,16 +655,66 @@ mod native {
             .map_err(|_| "Speech preparation failed".to_string())?
     }
 
-    fn input(device: u32, capture: Arc<Capture>) -> Result<(crate::voice_io::TappedUnit, u32), String> {
+    // The most frames the tap makes room for, whatever a device announces.
+    const MAX_TAP_FRAMES: usize = 1 << 17;
+
+    /// The largest I/O buffer the device can run with, in frames (0 when it
+    /// does not say), so the tap has room for every slice it delivers.
+    fn largest_buffer_frames(device: u32) -> usize {
+        // AudioValueRange { mMinimum, mMaximum }: two f64 in this order (repr(C)).
+        property::<[f64; 2]>(device, kAudioDevicePropertyBufferFrameSizeRange).ok()
+            .map(|[_, maximum]| maximum)
+            .filter(|maximum| maximum.is_finite() && *maximum > 0.0)
+            .map_or(0, |maximum| (maximum as usize).min(MAX_TAP_FRAMES))
+    }
+
+    /// Which channel of a multichannel microphone a recording follows. A
+    /// microphone often sits on one channel of several (an audio interface's
+    /// first input, a USB microphone's left channel), so averaging them would
+    /// divide its voice by the channel count. The channel with the most sound
+    /// is followed instead, and another one only takes over once it is
+    /// clearly louder, so a stereo microphone stays on one channel.
+    struct ChannelPicker {
+        energy: Vec<f32>,
+        current: usize,
+    }
+
+    impl ChannelPicker {
+        // Each callback keeps this much of the energy before (about 0.2 s of
+        // memory at 10 ms callbacks), and a channel takes over at this ratio.
+        const DECAY: f32 = 0.95;
+        const TAKE_OVER: f32 = 2.0;
+
+        fn new(channels: usize) -> Self {
+            Self { energy: vec![0.0; channels.max(1)], current: 0 }
+        }
+
+        /// Takes one interleaved buffer into account and returns the channel to record.
+        fn pick(&mut self, buffer: &[f32]) -> usize {
+            let channels = self.energy.len();
+            if channels == 1 { return 0; }
+            for energy in &mut self.energy { *energy *= Self::DECAY; }
+            for frame in buffer.chunks_exact(channels) {
+                for (energy, sample) in self.energy.iter_mut().zip(frame) { *energy += sample * sample; }
+            }
+            let loudest = (0..channels).fold(self.current, |best, channel| if self.energy[channel] > self.energy[best] { channel } else { best });
+            if self.energy[loudest] > self.energy[self.current] * Self::TAKE_OVER { self.current = loudest; }
+            self.current
+        }
+    }
+
+    fn input(device: u32, capture: Arc<Capture>) -> Result<(crate::voice_io::TappedUnit, u32, usize), String> {
         let mut stream = audio_unit_from_device_id(device, true)
             .map_err(|_| "Microphone unavailable. Check microphone access in macOS Privacy & Security settings.")?;
         let hardware = stream.stream_format(Scope::Input, Element::Input)
             .map_err(|_| "Could not access microphone settings")?;
-        if hardware.channels == 0 || hardware.channels > 128 || !hardware.sample_rate.is_finite()
-            || !(1.0..=192_000.0).contains(&hardware.sample_rate) || hardware.sample_rate.fract() != 0.0 {
+        // Some devices report a rate a hair off a whole number (44100.0001):
+        // the recording counts the nearest one.
+        let nominal = hardware.sample_rate.round();
+        if hardware.channels == 0 || hardware.channels > 128 || !nominal.is_finite() || !(1.0..=192_000.0).contains(&nominal) {
             return Err("Unsupported microphone format".into());
         }
-        let rate = hardware.sample_rate as u32;
+        let rate = nominal as u32;
         let channels = hardware.channels as usize;
         let maximum = rate as usize * 90;
         *capture.rate.lock().map_err(|_| "Microphone lock failed")? = rate;
@@ -650,9 +724,15 @@ mod native {
             sample_format: SampleFormat::F32,
             flags: LinearPcmFlags::IS_FLOAT | LinearPcmFlags::IS_PACKED,
         }, Scope::Output, Element::Input).map_err(|_| "Unsupported microphone format")?;
-        let stream = crate::voice_io::TappedUnit::new(stream, channels as u32, move |buffer: &[f32]| {
+        let mut picker = ChannelPicker::new(channels);
+        let stream = crate::voice_io::TappedUnit::new(stream, channels as u32, largest_buffer_frames(device), move |buffer: &[f32]| {
             if capture.stop.load(Ordering::Acquire) { return; }
             if !buffer.is_empty() { capture.received.store(true, Ordering::Release); }
+            // A real microphone never sends exact zeros for long; only a
+            // muted, disconnected or switched-off one does.
+            if buffer.iter().any(|sample| *sample != 0.0) { capture.signal.store(true, Ordering::Release); }
+            let channel = picker.pick(buffer);
+            capture.channel.store(channel, Ordering::Release);
             if let Ok(mut samples) = capture.samples.lock() {
                 let before = samples.len();
                 for frame in buffer.chunks_exact(channels) {
@@ -661,18 +741,28 @@ mod native {
                         capture.stop.store(true, Ordering::Release);
                         break;
                     }
-                    samples.push(frame.iter().sum::<f32>() / channels as f32);
+                    samples.push(frame[channel]);
                 }
                 capture.captured_samples.fetch_add(samples.len() - before, Ordering::Release);
             }
         })?;
-        Ok((stream, rate))
+        Ok((stream, rate, channels))
     }
 
     fn capture_audio(app: AppHandle, capture: Arc<Capture>, input_device_id: Option<String>) {
         let result = (|| {
-            let device = voice_input_device(input_device_id.as_deref())?;
-            let (mut stream, rate) = input(device, capture.clone())?;
+            let microphone = voice_input_device(input_device_id.as_deref())?;
+            let device = microphone.object;
+            let (mut stream, rate, channels) = input(device, capture.clone())?;
+            // Which kind of microphone opened, never its name: enough to trace
+            // a silent recording without naming anyone's devices.
+            let kind = if microphone.device.built_in { "built-in" } else if microphone.device.bluetooth { "Bluetooth" } else { "external" };
+            crate::voice_log::log(&app, format!(
+                "dictation {} microphone: {kind}{}, {channels} channel(s) at {rate} Hz{}",
+                capture.id,
+                if input_device_id.is_some() { " (chosen in Settings)" } else { "" },
+                if microphone.instead_of_bluetooth { ", in place of the Bluetooth default input" } else { "" },
+            ));
             if capture.stop.load(Ordering::Acquire) {
                 return Ok(());
             }
@@ -718,6 +808,16 @@ mod native {
                 std::thread::sleep(Duration::from_millis(50));
             }
             drop(stream);
+            let signal = capture.signal.load(Ordering::Acquire);
+            crate::voice_log::log(&app, format!(
+                "dictation {} microphone closed: recorded channel {} of {channels}{}",
+                capture.id, capture.channel.load(Ordering::Acquire) + 1, if signal { "" } else { ", which sent only silence" },
+            ));
+            // A second or more of exact zeros holds nothing to recognize: say
+            // which microphone sent it rather than that no speech was heard.
+            if !signal && !capture.cancel.load(Ordering::Acquire) && capture.captured_samples.load(Ordering::Acquire) >= rate as usize {
+                return Err(silent_microphone(&microphone));
+            }
             // The final pass decodes everything up to the last sample, so the
             // voice model hears that too: its verdict decides what is typed.
             activity.update(&app, &capture);
@@ -2096,17 +2196,38 @@ mod native {
         fn dictation_avoids_bluetooth_microphones() {
             let airpods_default = vec![device(1, "airpods", true, false, true), device(2, "builtin", false, true, false), device(3, "usb", false, false, false)];
             // A Bluetooth default input falls back to the built-in microphone.
-            assert_eq!(select_voice_input(&airpods_default, None, false).unwrap(), 2);
-            // So does a wired default input while Bluetooth headphones play the output.
+            assert_eq!(select_voice_input(&airpods_default, None).unwrap(), (2, true));
+            // A wired default input is used as it is, also while Bluetooth
+            // headphones play the output: opening it leaves them alone.
             let usb_default = vec![device(1, "airpods", false, false, true), device(2, "builtin", false, true, false), device(3, "usb", true, false, false)];
-            assert_eq!(select_voice_input(&usb_default, None, true).unwrap(), 2);
-            assert_eq!(select_voice_input(&usb_default, None, false).unwrap(), 3);
+            assert_eq!(select_voice_input(&usb_default, None).unwrap(), (3, false));
             // An explicit choice always wins, even a Bluetooth one.
-            assert_eq!(select_voice_input(&airpods_default, Some("airpods"), true).unwrap(), 1);
-            assert!(select_voice_input(&airpods_default, Some("missing"), false).is_err());
+            assert_eq!(select_voice_input(&airpods_default, Some("airpods")).unwrap(), (1, false));
+            assert!(select_voice_input(&airpods_default, Some("missing")).is_err());
             // Without a built-in microphone the default is used rather than failing.
             let headset_only = vec![device(1, "airpods", true, false, true)];
-            assert_eq!(select_voice_input(&headset_only, None, true).unwrap(), 1);
+            assert_eq!(select_voice_input(&headset_only, None).unwrap(), (1, false));
+        }
+
+        // Interleaved frames of `channels` channels with `voice` on one of them.
+        fn frames(channels: usize, voiced: usize, frames: usize, voice: f32, noise: f32) -> Vec<f32> {
+            (0..frames * channels).map(|index| if index % channels == voiced { voice } else { noise }).collect()
+        }
+
+        #[test]
+        fn a_multichannel_microphone_is_recorded_from_its_loudest_channel() {
+            // A microphone on the second input of a four-channel interface.
+            let mut picker = super::ChannelPicker::new(4);
+            let mut channel = 0;
+            for _ in 0..5 { channel = picker.pick(&frames(4, 1, 480, 0.2, 0.0)); }
+            assert_eq!(channel, 1);
+            // A channel only a little louder for a moment does not take over.
+            assert_eq!(picker.pick(&frames(4, 2, 480, 0.25, 0.2)), 1);
+            // A stereo microphone with the same sound on both stays on the first.
+            let mut stereo = super::ChannelPicker::new(2);
+            for _ in 0..5 { assert_eq!(stereo.pick(&[0.1, 0.1, -0.1, -0.1]), 0); }
+            // A mono microphone has only its one channel.
+            assert_eq!(super::ChannelPicker::new(1).pick(&[0.3, 0.1]), 0);
         }
 
         // Prints this Mac's input devices, their transport and the dictation choice.
@@ -2117,10 +2238,8 @@ mod native {
             for (object, device) in &devices {
                 println!("input {object}: {:?} default={} built_in={} bluetooth={}", device.name, device.is_default, device.built_in, device.bluetooth);
             }
-            let output_bluetooth = super::output_is_bluetooth();
-            println!("default output is Bluetooth: {output_bluetooth}");
-            let chosen = select_voice_input(&devices, None, output_bluetooth).unwrap();
-            println!("dictation uses input {chosen}");
+            let (chosen, instead_of_bluetooth) = select_voice_input(&devices, None).unwrap();
+            println!("dictation uses input {chosen} (in place of a Bluetooth default: {instead_of_bluetooth})");
         }
 
         // Dictation reads the microphone through a deadlock-free tap;
@@ -2128,10 +2247,10 @@ mod native {
         #[test]
         #[ignore = "opens this Mac's microphone"]
         fn dictation_microphone_restarts_and_records() {
-            let device = super::voice_input_device(None).unwrap();
+            let device = super::voice_input_device(None).unwrap().object;
             for round in 0..10 {
                 let capture = std::sync::Arc::new(super::Capture::new(format!("test-{round}")));
-                let (mut stream, rate) = super::input(device, capture.clone()).unwrap();
+                let (mut stream, rate, _) = super::input(device, capture.clone()).unwrap();
                 stream.start().unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 drop(stream);

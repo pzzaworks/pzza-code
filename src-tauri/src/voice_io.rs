@@ -29,12 +29,15 @@ mod native {
 
     impl TappedUnit {
         /// Installs the input callback on `unit` (not started yet). Samples
-        /// arrive interleaved, `channels` per frame, in the unit's client format.
-        pub fn new(mut unit: AudioUnit, channels: u32, on_input: impl FnMut(&[f32]) + 'static) -> Result<Self, String> {
+        /// arrive interleaved, `channels` per frame, in the unit's client
+        /// format. `device_frames` is the largest buffer the device can run
+        /// with (0 when unknown): a slice past the room made here would be
+        /// skipped, so a device set to a large buffer would record nothing.
+        pub fn new(mut unit: AudioUnit, channels: u32, device_frames: usize, on_input: impl FnMut(&[f32]) + 'static) -> Result<Self, String> {
             let largest: u32 = unit
                 .get_property(objc2_audio_toolbox::kAudioUnitProperty_MaximumFramesPerSlice, Scope::Global, Element::Output)
                 .unwrap_or(0);
-            let frames = (largest as usize).max(MIN_TAP_FRAMES);
+            let frames = (largest as usize).max(device_frames).max(MIN_TAP_FRAMES);
             let tap = Box::into_raw(Box::new(Tap {
                 unit: *unit.as_ref(),
                 channels,
