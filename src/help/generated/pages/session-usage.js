@@ -41,7 +41,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Each agent's card has its own ", _jsx(_components.strong, {
         children: "Auto compact"
-      }), " line under its context bar. Turn its switch on and the agent is compacted on its own once its context reaches the percent on the slider, from 30 to 95% (70% to start with). Every agent keeps its own setting, also after the app restarts, and a line on its context bar marks where it starts. It goes in only as a click on ", _jsx(_components.strong, {
+      }), " line under its context bar. Turn its switch on and the agent is compacted on its own once its context reaches the percent on the slider, from 30 to 90% in steps of 10 (70% to start with). Every agent keeps its own setting, also after the app restarts, and a line on its context bar marks where it starts. It goes in only as a click on ", _jsx(_components.strong, {
         children: "Compact"
       }), " would: Claude Code's compact is queued and sent once the turn ends with an empty input box, and the other agents are compacted while they are idle with no approval prompt on screen. A compact can only go in between turns, so a single long turn can still run past the percent. If you typed something or a question is waiting, it waits, or tries again on the next read."]
     }), "\n", _jsx(_components.p, {

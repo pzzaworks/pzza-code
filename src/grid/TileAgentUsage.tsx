@@ -46,9 +46,14 @@ const SCREEN_ROWS = 60;
 // agent's percent, the app compacts it as a click on Compact would. Claude
 // Code's compact goes through the device's queue, which also waits for an
 // empty input box; other agents are compacted only while idle with no
-// approval prompt on screen. Turning it on starts at AUTO_DEFAULT.
+// approval prompt on screen. The slider moves in steps of AUTO_STEP, and
+// turning it on starts at AUTO_DEFAULT.
 const AUTO_MIN = 30;
-const AUTO_MAX = 95;
+const AUTO_MAX = 90;
+const AUTO_STEP = 10;
+// A percent saved off the steps (an older version's slider moved by 1) is
+// read as its nearest step, so the slider and the trigger agree.
+const onAutoStep = (percent: number) => Math.min(AUTO_MAX, Math.max(AUTO_MIN, Math.round(percent / AUTO_STEP) * AUTO_STEP));
 const AUTO_DEFAULT = 70;
 
 /** The setting's key for one agent: its device, session, pane and agent. */
@@ -178,7 +183,7 @@ function AutoCompactRow({ agentName, autoAt, blocked, onChange }: {
     <div className={`tile-usage-auto ${blocked ? "is-blocked" : ""}`} title={title}>
       <span className="tile-usage-auto-label">Auto compact</span>
       <Switch small on={on} title={on ? `Turn off auto compact for ${agentName}` : `Auto compact ${agentName}`} onToggle={() => { if (!blocked) onChange(on ? null : AUTO_DEFAULT); }} />
-      <Slider label={`${agentName} auto compact at`} min={AUTO_MIN} max={AUTO_MAX} value={autoAt ?? AUTO_DEFAULT} disabled={!on || !!blocked}
+      <Slider label={`${agentName} auto compact at`} min={AUTO_MIN} max={AUTO_MAX} step={AUTO_STEP} value={autoAt ?? AUTO_DEFAULT} disabled={!on || !!blocked}
         format={(value) => (on ? `${value}%` : "Off")} valueText={on ? `${autoAt}% of the context` : "Off"} onChange={(value) => onChange(value)} />
     </div>
   );
@@ -459,7 +464,8 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
     const now = Date.now();
     for (const entry of data.agents) {
       const key = `${host}\n${entry.pane}`;
-      const autoAt = autoSettingsRef.current[autoCompactKey(host, session, entry.pane, entry.agent)];
+      const saved = autoSettingsRef.current[autoCompactKey(host, session, entry.pane, entry.agent)];
+      const autoAt = saved === undefined ? undefined : onAutoStep(saved);
       if (autoAt === undefined) { autoCompacts.delete(key); continue; }
       const context = priced(entry.usage) && entry.usage.found ? entry.usage.context : null;
       const percent = contextPercent(context);
@@ -512,7 +518,7 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   // Each agent's own auto compact percent, and its switch and slider: only an
   // agent with a compact command whose context shows a percent (or that has a
   // percent set, so the row stays while a compaction empties the context).
-  const autoAtFor = (entry: SessionAgentUsage) => autoSettings[autoCompactKey(host, session, entry.pane, entry.agent)] ?? null;
+  const autoAtFor = (entry: SessionAgentUsage) => { const saved = autoSettings[autoCompactKey(host, session, entry.pane, entry.agent)]; return saved === undefined ? null : onAutoStep(saved); };
   const autoFor = (entry: SessionAgentUsage) => {
     const context = priced(entry.usage) && entry.usage.found ? entry.usage.context : null;
     if (!sessionAgent(entry.agent)?.compact || (contextPercent(context) === null && autoAtFor(entry) === null)) return null;
