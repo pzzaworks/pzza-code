@@ -213,6 +213,8 @@ export interface PaneScroll {
   history: number;
   height: number;
   position: number;
+  // A full-screen program is on (it scrolls itself, not through tmux).
+  alternate: boolean;
 }
 
 const scrollCount = (value: unknown): number => {
@@ -231,7 +233,8 @@ export async function fetchPaneScroll(session: string, window: number | undefine
   if (!response.ok) throw new Error("The terminal pane scroll is unavailable.");
   const data: unknown = await response.json();
   if (!data || typeof data !== "object" || !("history" in data) || !("height" in data) || !("position" in data)) throw new Error("Invalid pane scroll response.");
-  return { history: scrollCount(data.history), height: scrollCount(data.height), position: scrollCount(data.position) };
+  if (!("alternate" in data) || typeof data.alternate !== "boolean") throw new Error("Invalid pane scroll response.");
+  return { history: scrollCount(data.history), height: scrollCount(data.height), position: scrollCount(data.position), alternate: data.alternate };
 }
 
 // Branch and dirty state for up to 64 folders on one device (null: not a repo).

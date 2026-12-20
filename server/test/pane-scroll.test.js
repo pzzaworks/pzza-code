@@ -18,15 +18,15 @@ test("pane scroll requests are validated strictly and commands keep the target l
   }
   assert.equal(
     paneScrollCommand("it's $(touch x)", 3, "devbox", undefined),
-    "tmux -u display-message -p -t '=it'\\''s $(touch x):3' '#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}'",
+    "tmux -u display-message -p -t '=it'\\''s $(touch x):3' '#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}\t#{alternate_on}'",
   );
   assert.match(paneScrollCommand("work", undefined, "devbox", 0), /^tmux -u send-keys -X -t '=work:' cancel 2>\/dev\/null; tmux -u display-message /);
   assert.match(paneScrollCommand("work", undefined, "devbox", 12), /^tmux -u copy-mode -t '=work:' \\; send-keys -X -t '=work:' goto-line 12 \\; display-message /);
-  assert.deepEqual(parseScroll("281\t20\tcopy-mode\t50\n"), { history: 281, height: 20, position: 50 });
-  assert.deepEqual(parseScroll("281\t20\t\t\n"), { history: 281, height: 20, position: 0 });
-  assert.deepEqual(parseScroll("10\t20\tcopy-mode\t50\n"), { history: 10, height: 20, position: 10 });
-  assert.deepEqual(parseScroll("281\t20\ttree-mode\t\n"), { history: 281, height: 20, position: 0 });
-  for (const bad of ["", "281_20__", "281\t20\tcopy-mode", "a\t20\t\t"]) assert.throws(() => parseScroll(bad), Error, bad);
+  assert.deepEqual(parseScroll("281\t20\tcopy-mode\t50\t0\n"), { history: 281, height: 20, position: 50, alternate: false });
+  assert.deepEqual(parseScroll("281\t20\t\t\t1\n"), { history: 281, height: 20, position: 0, alternate: true });
+  assert.deepEqual(parseScroll("10\t20\tcopy-mode\t50\t0\n"), { history: 10, height: 20, position: 10, alternate: false });
+  assert.deepEqual(parseScroll("281\t20\ttree-mode\t\t0\n"), { history: 281, height: 20, position: 0, alternate: false });
+  for (const bad of ["", "281_20___", "281\t20\tcopy-mode\t1", "a\t20\t\t\t0"]) assert.throws(() => parseScroll(bad), Error, bad);
 });
 
 test("the agent scrolls a pane through its history and back to the bottom", { timeout: 20000 }, async (t) => {

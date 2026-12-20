@@ -37,7 +37,8 @@ import { createFolderTrustResponder } from "../state/folderTrust";
 import { detectPermissionPrompt, type Screen } from "./permissionPrompts";
 import { paneForeground } from "./permissionForeground";
 import { createPaneModeGate, type PaneModeGate } from "./paneModeGate";
-import { PaneScrollbar, type PaneActivityListeners } from "./PaneScrollbar";
+import { PaneScrollbar, type PaneActivityListeners, type ProgramScroll } from "./PaneScrollbar";
+import { createWheelBatcher } from "./wheelBatcher";
 import { leavePaneMode, paneInMode, paneLines, type PaneTarget } from "./paneMode";
 import { createTerminalAppController, registerTerminalAppControl, validateTerminalPaste } from "../appControlTerminal";
 import { IS_MAC } from "../shortcuts";
@@ -245,6 +246,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
   // input gate when it scrolls the pane into copy-mode.
   const [scrollActivity] = useState<PaneActivityListeners>(() => new Set());
   const modeGateRef = useRef<PaneModeGate | null>(null);
+  // Scrolls a full-screen program one wheel step, as the wheel over it would.
+  const programScrollRef = useRef<ProgramScroll | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -1144,7 +1147,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
           markPainted();
         }
       };
-      const inputListener = term.onData(text => {
+      const sendInput = (text: string) => {
         if (disposed || exited || !attachmentReady || (HAS_TAURI && tauriId === null)) return;
         signalInput(text);
         const epoch = connectionEpoch;
@@ -1152,7 +1155,64 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         void lastWrite.catch((error: unknown) => {
           if (!disposed && epoch === connectionEpoch) transportFailed(error instanceof Error ? error.message : "Terminal input failed.");
         });
+      };
+      const inputListener = term.onData(sendInput);
+
+      // Wheel steps for a program that reads the mouse go out batched, one
+      // write per frame and paced by its redraws (see wheelBatcher). Only
+      // while the reports are SGR, the encoding the batch is written in;
+      // tmux asks for it whenever it reads the mouse.
+      let sgrMouse = false;
+      const sgrMode = (on: boolean) => (params: (number | number[])[]) => {
+        if (params.includes(1006)) sgrMouse = on;
+        return false;
+      };
+      const sgrOn = term.parser.registerCsiHandler({ prefix: "?", final: "h" }, sgrMode(true));
+      const sgrOff = term.parser.registerCsiHandler({ prefix: "?", final: "l" }, sgrMode(false));
+      const wheelBatcher = createWheelBatcher({
+        send: sendInput,
+        frame: callback => requestAnimationFrame(callback),
+        cancelFrame: handle => cancelAnimationFrame(handle),
+        setTimer: (callback, ms) => setTimeout(callback, ms),
+        clearTimer: timer => clearTimeout(timer),
       });
+      const wheelDrawListener = term.onWriteParsed(() => wheelBatcher.drew());
+      // Fractions of a row a trackpad scrolled, carried to the next event as
+      // the terminal itself does.
+      let wheelRows = 0;
+      term.attachCustomWheelEventHandler(event => {
+        if (term.modes.mouseTrackingMode === "none" || !sgrMouse || event.deltaY === 0 || event.shiftKey) return true;
+        const screen = container.querySelector<HTMLElement>(".xterm-screen");
+        const box = screen?.getBoundingClientRect();
+        if (!box || !box.width || !box.height) return true;
+        const rowHeight = box.height / term.rows;
+        let rows = event.deltaY;
+        if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+          wheelRows += event.deltaY / rowHeight;
+          rows = Math.trunc(wheelRows);
+          wheelRows -= rows;
+        } else if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+          rows *= term.rows;
+        }
+        // Consumed either way: below a whole row nothing is reported yet.
+        if (rows === 0) return false;
+        // One step per event that crossed a row, as the terminal reported it.
+        const column = Math.min(term.cols, Math.max(1, Math.floor((event.clientX - box.left) / (box.width / term.cols)) + 1));
+        const row = Math.min(term.rows, Math.max(1, Math.floor((event.clientY - box.top) / rowHeight) + 1));
+        const modifiers = (event.altKey ? 8 : 0) | (event.ctrlKey ? 16 : 0);
+        wheelBatcher.step(rows < 0 ? -1 : 1, column, row, modifiers);
+        return false;
+      });
+      // The scrollbar over a full-screen program: a step as the wheel sends it,
+      // over the screen's middle, or the arrow key the terminal sends for a
+      // program that does not read the mouse.
+      programScrollRef.current = direction => {
+        if (term.modes.mouseTrackingMode !== "none" && sgrMouse) {
+          wheelBatcher.step(direction, Math.ceil(term.cols / 2), Math.ceil(term.rows / 2), 0);
+        } else {
+          sendInput(`\x1b${term.modes.applicationCursorKeysMode ? "O" : "["}${direction < 0 ? "A" : "B"}`);
+        }
+      };
       const transportResize = term.onResize(() => {
         if (exited || disposed) return;
         clearTimeout(ptyResizeTimer);
@@ -1474,6 +1534,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
 
       const resizeObserver = new ResizeObserver(scheduleFit);
       resizeObserver.observe(container);
+      // The scrollbar setting pads the terminal element: refit when it does.
+      if (term.element) resizeObserver.observe(term.element);
       const unsubscribePreviewEnd = onLayoutPreviewEnd(scheduleFit);
 
       return () => {
@@ -1484,6 +1546,11 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         searchRef.current = null;
         window.removeEventListener("pzza:quick-chat-cancel", cancelRecovery);
         inputListener.dispose();
+        wheelBatcher.dispose();
+        programScrollRef.current = null;
+        wheelDrawListener.dispose();
+        sgrOn.dispose();
+        sgrOff.dispose();
         modeGate.reset(new Error("The terminal closed before this input was sent."));
         modeGateRef.current = null;
         scrollOutputListener.dispose();
@@ -1648,7 +1715,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
     veilTint = /^[0-9a-fA-F]{6}$/.test(base) ? `#${base}8c` : undefined;
   } catch { veilTint = undefined; }
 
-  return <div ref={containerRef} className="term-surface">
+  return <div ref={containerRef} className={`term-surface${scrollbar ? " has-scrollbar" : ""}`}>
     {findOpen ? (
       <div className="term-find-bar" role="search">
         <input
@@ -1694,7 +1761,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         </button>
       </div>
     ) : null}
-    {scrollbar ? <PaneScrollbar target={{ host, session: name, window: win }} activity={scrollActivity} gate={modeGateRef} /> : null}
+    {scrollbar ? <PaneScrollbar target={{ host, session: name, window: win }} activity={scrollActivity} gate={modeGateRef} program={programScrollRef} /> : null}
     {veilMode !== "off" ? (
       <div
         className={veilMode === "hold" ? "term-veil-hold" : "term-veil"}

@@ -17,13 +17,20 @@ export type PaneActivityListeners = Set<(activity: PaneActivity) => void>;
 // grows the history, so it is read at most this often while it streams.
 const WHEEL_SETTLE_MS = 150;
 const OUTPUT_READ_MS = 1000;
+// Under a full-screen program (an agent's view) the bar scrolls the program
+// instead; output there is only checked now and then for the program to end.
+const FULLSCREEN_READ_MS = 4000;
 const MIN_THUMB_PX = 24;
 
 interface Props {
   target: PaneTarget;
   activity: PaneActivityListeners;
   gate: RefObject<PaneModeGate | null>;
+  program: RefObject<ProgramScroll | null>;
 }
+
+const sameScroll = (a: PaneScroll | null, b: PaneScroll) =>
+  a !== null && a.history === b.history && a.height === b.height && a.position === b.position && a.alternate === b.alternate;
 
 // Thumb size and travel for a track `track` pixels tall.
 function geometry(scroll: PaneScroll, track: number) {
@@ -32,7 +39,7 @@ function geometry(scroll: PaneScroll, track: number) {
   return { thumb, travel: Math.max(0, track - thumb) };
 }
 
-export function PaneScrollbar({ target, activity, gate }: Props) {
+export function PaneScrollbar({ target, activity, gate, program }: Props) {
   const [scroll, setScroll] = useState<PaneScroll | null>(null);
   // While dragging, the thumb follows the pointer at once; tmux catches up.
   const [dragPosition, setDragPosition] = useState<number | null>(null);
@@ -59,7 +66,8 @@ export function PaneScrollbar({ target, activity, gate }: Props) {
     paneScroll({ host, session, window }, to).then(result => {
       if (to === 0 && paneGate && generation !== undefined) paneGate.settle(generation, false);
       // A newer scroll is about to land: don't flash this one's place first.
-      if (mounted.current && next.current?.to === undefined) setScroll(result);
+      // An unchanged state keeps the bar as it is, without a render.
+      if (mounted.current && next.current?.to === undefined) setScroll(previous => sameScroll(previous, result) ? previous : result);
     }, () => { /* An unreachable pane keeps the last state; the next read retries. */ }).finally(() => {
       busy.current = false;
       const queued = next.current;
@@ -75,7 +83,8 @@ export function PaneScrollbar({ target, activity, gate }: Props) {
     const listener = (kind: PaneActivity) => {
       if (kind === "wheel") clearTimeout(timer);
       else if (timer !== undefined) return;
-      timer = setTimeout(() => { timer = undefined; run(); }, kind === "wheel" ? WHEEL_SETTLE_MS : OUTPUT_READ_MS);
+      const wait = kind === "wheel" ? WHEEL_SETTLE_MS : scrollRef.current?.alternate ? FULLSCREEN_READ_MS : OUTPUT_READ_MS;
+      timer = setTimeout(() => { timer = undefined; run(); }, wait);
     };
     activity.add(listener);
     return () => {
@@ -97,7 +106,7 @@ export function PaneScrollbar({ target, activity, gate }: Props) {
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const current = scrollRef.current;
     const track = trackRef.current;
-    if (event.button !== 0 || !current || !track) return;
+    if (event.button !== 0 || !current || !track || current.history === 0) return;
     event.preventDefault();
     event.stopPropagation();
     const box = track.getBoundingClientRect();
@@ -107,15 +116,28 @@ export function PaneScrollbar({ target, activity, gate }: Props) {
     // Grabbing the thumb keeps the pointer where it took hold; the bare track
     // jumps the thumb's middle to the pointer first.
     const grab = y >= thumbTop && y <= thumbTop + thumb ? y - thumbTop : thumb / 2;
-    const moveTo = (clientY: number) => {
-      const position = positionAt(clientY - box.top - grab, current);
+    // Pointer moves land once per frame, and only a new row is sent: tmux
+    // redraws the pane for each one, so a burst of moves would queue redraws.
+    let frame: number | null = null;
+    let latestY = event.clientY;
+    let sent: number | null = null;
+    const apply = () => {
+      frame = null;
+      const position = positionAt(latestY - box.top - grab, current);
+      if (position === sent) return;
+      sent = position;
       setDragPosition(position);
       run(position);
     };
     track.setPointerCapture(event.pointerId);
-    moveTo(event.clientY);
-    const onMove = (move: PointerEvent) => moveTo(move.clientY);
+    apply();
+    const onMove = (move: PointerEvent) => {
+      latestY = move.clientY;
+      if (frame === null) frame = requestAnimationFrame(apply);
+    };
     const onEnd = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      apply();
       track.removeEventListener("pointermove", onMove);
       track.removeEventListener("pointerup", onEnd);
       track.removeEventListener("pointercancel", onEnd);
@@ -126,11 +148,12 @@ export function PaneScrollbar({ target, activity, gate }: Props) {
     track.addEventListener("pointercancel", onEnd);
   };
 
-  // Nothing to scroll (no history yet, or a full-screen program): no bar.
-  if (!scroll || scroll.history === 0) return null;
+  if (!scroll) return null;
+  if (scroll.alternate) return <ProgramScrollbar program={program} />;
+  // With no history yet the thumb fills the track, as any scrollbar's does.
   const position = dragPosition ?? scroll.position;
   const thumbHeight = `max(${MIN_THUMB_PX}px, ${(100 * scroll.height / (scroll.history + scroll.height)).toFixed(3)}%)`;
-  const fromTop = 1 - position / scroll.history;
+  const fromTop = scroll.history > 0 ? 1 - position / scroll.history : 0;
   return (
     <div
       ref={trackRef}
@@ -146,6 +169,116 @@ export function PaneScrollbar({ target, activity, gate }: Props) {
       <div
         className="term-scrollbar-thumb"
         style={{ height: thumbHeight, top: `calc((100% - ${thumbHeight}) * ${fromTop.toFixed(5)})` }}
+      />
+    </div>
+  );
+}
+
+/** One scroll step (-1 up, 1 down) sent to the full-screen program in the pane. */
+export type ProgramScroll = (direction: -1 | 1) => void;
+
+// Thumb travel per step while dragging it.
+const DRAG_STEP_PX = 6;
+// Held against an end, the thumb scrolls on its own: from the first speed,
+// growing to the second over EDGE_RAMP_MS, in steps a second.
+const EDGE_START_STEPS_PER_S = 15;
+const EDGE_MAX_STEPS_PER_S = 90;
+const EDGE_RAMP_MS = 1500;
+// Holding the track repeats steps after a pause, like a scrollbar's arrows.
+const REPEAT_DELAY_MS = 300;
+const REPEAT_MS = 45;
+const PROGRAM_THUMB_PX = 72;
+
+// A full-screen program (an agent's view) keeps its own scroll and never says
+// where it is, so its bar cannot show a place. Its thumb rests in the middle:
+// dragging it scrolls the program as far as it travels, and held against an
+// end it keeps scrolling, faster the longer it is held. Holding the track
+// above or below it scrolls that way too. Steps go out as the wheel's do, so
+// they are paced by the program's redraws.
+function ProgramScrollbar({ program }: { program: RefObject<ProgramScroll | null> }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  // The thumb's offset from its resting place while dragged.
+  const [offset, setOffset] = useState<number | null>(null);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const track = trackRef.current;
+    if (event.button !== 0 || !track) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = track.getBoundingClientRect();
+    const rest = (box.height - PROGRAM_THUMB_PX) / 2;
+    const y = event.clientY - box.top;
+    const onThumb = y >= rest && y <= rest + PROGRAM_THUMB_PX;
+    const step = (direction: -1 | 1) => program.current?.(direction);
+    let stop: () => void;
+    if (onThumb) {
+      // Dragging scrolls as far as the thumb travels. Pushed against an end,
+      // the thumb keeps scrolling that way on its own, faster the longer it is
+      // held there, until it leaves the end or is let go.
+      let pull = 0;
+      let anchor = 0;
+      setOffset(0);
+      const onMove = (move: PointerEvent) => {
+        pull = Math.min(rest, Math.max(-rest, move.clientY - event.clientY));
+        setOffset(pull);
+        while (Math.abs(pull - anchor) >= DRAG_STEP_PX) {
+          const direction = pull < anchor ? -1 : 1;
+          anchor += direction * DRAG_STEP_PX;
+          step(direction);
+        }
+      };
+      let owed = 0;
+      let pinnedAt: number | null = null;
+      let last = performance.now();
+      let frame = requestAnimationFrame(function tick(now) {
+        if (rest > 0 && Math.abs(pull) >= rest) {
+          pinnedAt ??= now;
+          const ramp = Math.min(1, (now - pinnedAt) / EDGE_RAMP_MS);
+          const speed = EDGE_START_STEPS_PER_S + (EDGE_MAX_STEPS_PER_S - EDGE_START_STEPS_PER_S) * ramp;
+          owed += speed * Math.max(0, now - last) / 1000;
+          for (; owed >= 1; owed -= 1) step(pull < 0 ? -1 : 1);
+        } else {
+          pinnedAt = null;
+          owed = 0;
+        }
+        last = now;
+        frame = requestAnimationFrame(tick);
+      });
+      track.addEventListener("pointermove", onMove);
+      stop = () => {
+        cancelAnimationFrame(frame);
+        track.removeEventListener("pointermove", onMove);
+      };
+    } else {
+      const direction = y < rest ? -1 : 1;
+      step(direction);
+      let timer = setTimeout(function repeat() {
+        step(direction);
+        timer = setTimeout(repeat, REPEAT_MS);
+      }, REPEAT_DELAY_MS);
+      stop = () => clearTimeout(timer);
+    }
+    track.setPointerCapture(event.pointerId);
+    const onEnd = () => {
+      stop();
+      track.removeEventListener("pointerup", onEnd);
+      track.removeEventListener("pointercancel", onEnd);
+      setOffset(null);
+    };
+    track.addEventListener("pointerup", onEnd);
+    track.addEventListener("pointercancel", onEnd);
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      className={`term-scrollbar is-program${offset !== null ? " is-dragging" : ""}`}
+      aria-hidden="true"
+      onPointerDown={onPointerDown}
+    >
+      <div
+        className="term-scrollbar-thumb"
+        style={{ height: PROGRAM_THUMB_PX, top: `calc(50% - ${PROGRAM_THUMB_PX / 2}px + ${offset ?? 0}px)` }}
       />
     </div>
   );

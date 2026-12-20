@@ -218,7 +218,9 @@ pub async fn tmux_pane_lines(
 // A pane's scroll state for the session scrollbar: its history and visible
 // rows, and how many rows copy-mode is scrolled up from the bottom (0 when
 // the pane is not in copy-mode). Tabs keep an empty #{pane_mode} a field.
-const SCROLL_FORMAT: &str = "#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}";
+// A full-screen program (alternate screen) scrolls itself: tmux history is
+// not what it shows, so the bar scrolls the program instead.
+const SCROLL_FORMAT: &str = "#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}\t#{alternate_on}";
 // The furthest row a scroll may ask for; tmux clamps it to the history.
 pub const MAX_SCROLL_ROWS: u32 = 10_000_000;
 
@@ -227,6 +229,7 @@ pub struct PaneScroll {
     history: u32,
     height: u32,
     position: u32,
+    alternate: bool,
 }
 
 fn parse_scroll(output: Output) -> Result<PaneScroll, String> {
@@ -236,13 +239,14 @@ fn parse_scroll(output: Output) -> Result<PaneScroll, String> {
     let text = String::from_utf8_lossy(&output.stdout);
     let fields: Vec<&str> = text.trim_end_matches('\n').split('\t').collect();
     let number = |value: &str| value.parse::<u32>().map_err(|_| "Could not read the terminal pane scroll.".to_string());
-    let [history, height, mode, position] = fields.as_slice() else {
+    let [history, height, mode, position, alternate] = fields.as_slice() else {
         return Err("Could not read the terminal pane scroll.".into());
     };
     Ok(PaneScroll {
         history: number(history)?,
         height: number(height)?,
         position: if *mode == "copy-mode" { number(position)?.min(number(history)?) } else { 0 },
+        alternate: *alternate == "1",
     })
 }
 
@@ -625,13 +629,20 @@ mod tests {
         assert_eq!(remote(None).unwrap().position, 25);
         assert_eq!(remote(Some(0)).unwrap(), start);
         assert_eq!(remote(Some(0)).unwrap(), start);
+        assert!(!start.alternate);
+
+        // A full-screen program scrolls itself: the state says so, for the bar to scroll it instead.
+        server.run(&["send-keys", "-t", "=work:", "-l", "printf '\\033[?1049h'; echo fullscreen; sleep 5"]);
+        server.run(&["send-keys", "-t", "=work:", "Enter"]);
+        server.wait_for_line("fullscreen");
+        assert!(local_pane_scroll(&tmux, "=work:", None).unwrap().alternate);
     }
 
     #[test]
     fn remote_scroll_commands_quote_the_target_literally() {
         assert_eq!(
             remote_scroll_command("=it's:1", None),
-            "tmux -u 'display-message' '-p' '-t' '=it'\\''s:1' '#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}'"
+            "tmux -u 'display-message' '-p' '-t' '=it'\\''s:1' '#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}\t#{alternate_on}'"
         );
         assert!(remote_scroll_command("=w:", Some(0)).starts_with("tmux -u 'send-keys' '-X' '-t' '=w:' 'cancel' 2>/dev/null; tmux -u 'display-message'"));
         assert!(remote_scroll_command("=w:", Some(7)).starts_with("tmux -u 'copy-mode' '-t' '=w:' \\; 'send-keys' '-X' '-t' '=w:' 'goto-line' '7' \\; 'display-message'"));

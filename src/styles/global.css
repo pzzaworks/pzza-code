@@ -3936,10 +3936,14 @@ html.is-tile-detaching body::after {
 /* The session scrollbar (PaneScrollbar): tmux's history, in the gutter the
    terminal keeps for its own bar, with the same thin rounded thumb. Under
    the refresh veil, which comes after it. */
+/* The bar keeps clear of the tile's 7px resize grip on the right edge, and
+   the terminal gives up its columns so it covers no text. The room is the
+   terminal element's padding: that is what the fit subtracts. */
+.term-surface.has-scrollbar > .xterm { padding-right: 16px; }
 .term-scrollbar {
   position: absolute;
   top: 6px;
-  right: 4px;
+  right: 9px;
   bottom: 10px;
   width: 10px;
   z-index: 4;
@@ -3957,6 +3961,10 @@ html.is-tile-detaching body::after {
 .term-scrollbar:hover .term-scrollbar-thumb,
 .term-scrollbar.is-dragging .term-scrollbar-thumb {
   background-color: color-mix(in srgb, var(--text) 38%, transparent);
+}
+/* A full-screen program's thumb glides back to the middle when let go. */
+.term-scrollbar.is-program:not(.is-dragging) .term-scrollbar-thumb {
+  transition: background-color 120ms ease, top 160ms ease;
 }
 
 /* ---------- Ports panel ---------- */

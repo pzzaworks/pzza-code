@@ -107,7 +107,8 @@ export function paneMode({ name, window, host, leave }) {
 // A pane's scroll state for the session scrollbar: its history and visible
 // rows, and how many rows copy-mode is scrolled up from the bottom (0 when
 // the pane is not in copy-mode). Tabs keep an empty #{pane_mode} a field.
-const SCROLL_FORMAT = "#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}";
+// A full-screen program (alternate screen) scrolls itself, so the bar scrolls it instead.
+const SCROLL_FORMAT = "#{history_size}\t#{pane_height}\t#{pane_mode}\t#{scroll_position}\t#{alternate_on}";
 // The furthest row a scroll may ask for; tmux clamps it to the history.
 export const MAX_SCROLL_ROWS = 10_000_000;
 
@@ -140,11 +141,11 @@ export function parseScroll(stdout) {
   const count = value => /^\d+$/.test(value ?? "") ? Number(value) : NaN;
   const copying = fields[2] === "copy-mode";
   const [history, height, position] = [count(fields[0]), count(fields[1]), copying ? count(fields[3]) : 0];
-  if (fields.length !== 4 || [history, height, position].some(Number.isNaN)) throw new Error("Could not read the terminal pane scroll");
-  return { history, height, position: Math.min(position, history) };
+  if (fields.length !== 5 || [history, height, position].some(Number.isNaN)) throw new Error("Could not read the terminal pane scroll");
+  return { history, height, position: Math.min(position, history), alternate: fields[4] === "1" };
 }
 
-// Resolves { history, height, position } for a tile's pane, after scrolling
+// Resolves { history, height, position, alternate } for a tile's pane, after scrolling
 // it to `to` rows above the bottom when given.
 export function paneScroll({ name, window, host, to }) {
   const targetHost = paneHost(host);
