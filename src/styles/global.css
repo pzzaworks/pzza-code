@@ -1914,12 +1914,15 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 /* The context bar is a button: a click compacts the conversation. */
 .tile-usage-meter { display: block; width: 100%; padding: 2px 0; background: transparent; border: 0; cursor: pointer; }
 .tile-usage-meter:disabled { cursor: default; }
-.tile-usage-meter .usage-bar { display: block; background: var(--surface-alt); }
+.tile-usage-meter .usage-bar { display: block; background: var(--surface-alt); position: relative; }
+/* Where auto compact starts, on an agent's context bar. */
+.tile-usage-auto-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); opacity: 0.5; pointer-events: none; }
 .tile-usage-meter .usage-bar-fill { display: block; }
 .tile-usage-meter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 .tile-usage-footer { flex: 0 0 auto; justify-content: flex-start; gap: 14px; }
 .tile-usage-footer > span:first-child { margin-right: auto; }
 .tile-usage-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.tile-usage-footer + .tile-usage-auto { margin-top: 2px; padding-top: 4px; border-top: 0; }
 /* A narrowing tile keeps the branch and the folder readable. The start time
    and the tmux session go first; the push and
    pull counts and the pull request number leave the screen but stay in the

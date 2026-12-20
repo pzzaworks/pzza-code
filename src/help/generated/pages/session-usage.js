@@ -36,6 +36,19 @@ function _createMdxContent(props) {
         children: "Queued"
       }), " shows it is waiting; click it again to cancel. A queued compact survives closing the panel and gives up after ten minutes."]
     }), "\n", _jsx(_components.h2, {
+      id: "auto-compact",
+      children: "Auto compact"
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.strong, {
+        children: "Auto compact"
+      }), " at the bottom of the panel compacts agents on their own once their context reaches the percent you pick: 50, 60, 70, 80 or 90%, or ", _jsx(_components.strong, {
+        children: "Off"
+      }), ". It applies to every tile, and a line on each context bar marks where it starts. It goes in only as a click on ", _jsx(_components.strong, {
+        children: "Compact"
+      }), " would: Claude Code's compact is queued and sent once the turn ends with an empty input box, and the other agents are compacted while they are idle with no approval prompt on screen. A compact can only go in between turns, so a single long turn can still run past the percent. If you typed something or a question is waiting, it waits, or tries again on the next read."]
+    }), "\n", _jsx(_components.p, {
+      children: "An agent is compacted once for each time its context fills up: it is compacted again only after its context dropped below the percent, so the full reading a compaction leaves until the next reply never starts another one. Two tiles of the same session, or the app on two Macs, compact an agent once. The app checks the context about every 30 seconds while it is open, including tiles you cannot see, and only agents whose context bar shows a percentage can be compacted on their own."
+    }), "\n", _jsx(_components.h2, {
       id: "the-status-bar",
       children: "The status bar"
     }), "\n", _jsxs(_components.p, {

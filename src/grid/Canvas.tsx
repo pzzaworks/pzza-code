@@ -433,13 +433,15 @@ function TileStatusStrip({ tileId, session, window: windowIndex, host, gitHost, 
   // Status bar items can be turned off in Settings > Appearance.
   const hiddenBarItems = useStore((s) => s.hiddenBarItems);
   const shown = (id: BarItemId) => !hiddenBarItems.includes(id);
+  // Auto compact reads the session's agents even with both items hidden.
+  const autoCompact = useStore((s) => s.tileUsageAutoCompactAt !== null);
   return <div className="tile-strip">
     {shown("status:session") ? <span className="tile-strip-target" title="tmux session">{windowIndex === undefined ? session : `${session}:${windowIndex}`}</span> : null}
     {git && shown("status:git") ? <FooterGit git={git} remote={remote} shared={shared} onReview={() => { if (path) useStore.getState().openTileChanges(tileId, path); }} onIsolate={isolate} isolating={isolating}
       onSendChecks={sendChecks} sendingChecks={sendingChecks} /> : null}
     {git && path && shown("status:worktree") ? <FooterWorktree host={gitHost} path={path} git={git} hasPullRequest={!!remote?.pr && remote.pr.state !== "CLOSED"} /> : null}
     {/* Usage is read on the device the session runs on: this one, or gitHost's through its agent. */}
-    {shown("status:usage") || shown("status:account") ? <TileAgentUsage tileId={tileId} session={session} window={windowIndex} host={gitHost} visible={visible}
+    {shown("status:usage") || shown("status:account") || autoCompact ? <TileAgentUsage tileId={tileId} session={session} window={windowIndex} host={gitHost} visible={visible}
       showUsage={shown("status:usage")} showAccount={shown("status:account")} /> : null}
     {path && shown("status:path") ? <FooterPath path={path} /> : null}
     {createdAt && shown("status:started") ? <time className="tile-strip-time" dateTime={new Date(createdAt).toISOString()} title={`Session started ${new Date(createdAt).toLocaleString()}`}>

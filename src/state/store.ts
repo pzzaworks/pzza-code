@@ -178,6 +178,7 @@ const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
 const TILE_USAGE_COST_KEY = "pzza.tileUsage.showCost";
 const TILE_USAGE_CONTEXT_KEY = "pzza.tileUsage.showContext";
+const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompactAt";
 const AUTO_TRUST_KEY = "pzza.autoTrustFolders";
 const WORKSPACES_KEY = "pzza.workspaces";
 
@@ -212,6 +213,8 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 const optionalText = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const bool = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
+// A whole percent an auto compact can start at; null is kept as off.
+const autoCompactPercent = (value: unknown): number | null | undefined => (value === null ? null : typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 99 ? value : undefined);
 
 function listOf<T>(parse: (value: unknown) => T | undefined): (value: unknown) => T[] | undefined {
   return (value) => (Array.isArray(value) ? value.flatMap((item) => { const parsed = parse(item); return parsed === undefined ? [] : [parsed]; }) : undefined);
@@ -557,6 +560,9 @@ interface ConsoleState {
   setTileUsageShowCost: (v: boolean) => void;
   tileUsageShowContext: boolean;
   setTileUsageShowContext: (v: boolean) => void;
+  // Compact an agent on its own once its context reaches this percent (null: off).
+  tileUsageAutoCompactAt: number | null;
+  setTileUsageAutoCompactAt: (v: number | null) => void;
   // Answer the folder trust prompt coding agents show when they start in a
   // folder they do not trust yet (see state/folderTrust). Off by default:
   // trusting lets a repository's own agent hooks, MCP servers and settings run.
@@ -1124,6 +1130,12 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setTileUsageShowContext: (v) => {
     persist(TILE_USAGE_CONTEXT_KEY, v);
     set({ tileUsageShowContext: v });
+  },
+  tileUsageAutoCompactAt: loadValid(TILE_USAGE_AUTO_COMPACT_KEY, autoCompactPercent, null),
+  setTileUsageAutoCompactAt: (v) => {
+    const next = v === null ? null : autoCompactPercent(v) ?? null;
+    persist(TILE_USAGE_AUTO_COMPACT_KEY, next);
+    set({ tileUsageAutoCompactAt: next });
   },
   copyOnSelect: loadValid(COPY_ON_SELECT_KEY, bool, false),
   setCopyOnSelect: (v) => {

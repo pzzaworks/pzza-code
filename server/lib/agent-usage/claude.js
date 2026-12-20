@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { discoverAccounts } from "../accounts.js";
-import { addUsage, epochMs, isJsonl, localDay, noteContext, noteSession, parseJson, promptTokens, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
+import { addUsage, epochMs, isJsonl, localDay, noteCompacted, noteContext, noteSession, parseJson, promptTokens, readLines, recentFiles, sessionState, walkFiles } from "./records.js";
 
 // Cap on the dedup keys persisted per file for incremental resumes. A retry is
 // logged right next to its original, so the last few hundred keys are all a
@@ -26,6 +26,15 @@ async function parse(file, start, days, state) {
   const seen = new Set(state && Array.isArray(state.seen) ? state.seen : []);
   const session = sessionState(state);
   const parsedBytes = await readLines(file, start, (line) => {
+    // A compaction ({"type":"system","subtype":"compact_boundary"}) carries no
+    // usage; only the record itself counts, not a message that quotes it.
+    if (line.includes('"compact_boundary"')) {
+      const rec = parseJson(line);
+      if (rec?.type === "system" && rec.subtype === "compact_boundary") {
+        noteCompacted(session, epochMs(rec.timestamp));
+        return;
+      }
+    }
     if (!line.includes('"usage"')) return;
     const rec = parseJson(line);
     const msg = rec?.message;

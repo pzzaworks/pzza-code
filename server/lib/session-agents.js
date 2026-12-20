@@ -936,8 +936,10 @@ export const SESSION_AGENT_IDS = SESSION_AGENTS.map(agent => agent.id);
 export const SESSION_PROMPT_MAX_LENGTH = 4000;
 // What a device's session agents routes (session-agent-costs.js) can do, in
 // their cost answer: 2 queues a compact while the agent works and checks Claude
-// Code's input box first. An older device is offered an agent update.
-export const SESSION_AGENTS_PROTOCOL = 2;
+// Code's input box first; 3 takes a compact's `after` (auto compact) and skips
+// one when the pane was already compacted since that reading. An older device
+// is offered an agent update.
+export const SESSION_AGENTS_PROTOCOL = 3;
 
 export function sessionAgent(id) {
   return typeof id === "string" ? SESSION_AGENTS.find(agent => agent.id === id) : undefined;

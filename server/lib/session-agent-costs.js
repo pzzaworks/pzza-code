@@ -279,10 +279,31 @@ async function inputRefusal(entry, run) {
   return null;
 }
 
-// One attempt: { sent: true, … } or { sent: false, error, wait } where `wait`
-// marks a reason that passes on its own (the agent is working, its input box
-// is busy), so a queued compact keeps waiting.
+// When keys last went into each pane (real clock, epoch ms), newest last. A
+// compact asked for from a context reading older than that (an auto compact
+// from a second tile or another app, or one queued before a manual compact)
+// is skipped: the reading is from before the conversation was compacted.
+const SENT_LIMIT = 256;
+const lastSent = new Map();
+
+function noteSent(pane) {
+  lastSent.delete(pane);
+  lastSent.set(pane, Date.now());
+  while (lastSent.size > SENT_LIMIT) lastSent.delete(lastSent.keys().next().value);
+}
+
+/** Whether a compact went into the pane at or after `after` (epoch ms). */
+export function compactedSince(pane, after) {
+  const at = lastSent.get(pane);
+  return at !== undefined && at >= after;
+}
+
+// One attempt: { sent: true, … }, { sent: false, alreadyCompacted: true } (its
+// `after` reading predates the pane's last compact) or { sent: false, error,
+// wait } where `wait` marks a reason that passes on its own (the agent is
+// working, its input box is busy), so a queued compact keeps waiting.
 async function compactOnce(request, now, probe, run) {
+  if (request.after !== undefined && compactedSince(request.pane, request.after)) return { sent: false, alreadyCompacted: true, wait: false };
   const agents = await probeAgents({ session: request.session, ...(request.window === undefined ? {} : { window: request.window }) }, now, probe, run);
   const entry = agents.find((candidate) => candidate.pane === request.pane);
   if (!entry) return { sent: false, error: "That agent is no longer running in this session.", wait: false };
@@ -298,6 +319,7 @@ async function compactOnce(request, now, probe, run) {
   // as arguments, so nothing passes through a shell.
   const output = await run("tmux", tmuxArgs(["send-keys", "-t", entry.pane, "-l", command, ";", "send-keys", "-t", entry.pane, "Enter"]));
   if (output === null) return { sent: false, error: "The terminal service did not take the keys.", wait: false };
+  noteSent(entry.pane);
   cache.clear();
   return { sent: true, agent: entry.agent, command };
 }
@@ -340,7 +362,9 @@ async function drainQueue({ now = Date.now, probe = probeSessionSnapshot, run = 
  * Code, with nothing typed in its input box. Resolves with { sent: true },
  * { sent: false, error } (nothing was typed), or with `queue`, when the agent
  * is working, { sent: false, queued: true }: it is sent once the agent is
- * idle. `cancel` drops the pane's queued compact.
+ * idle. `cancel` drops the pane's queued compact. With `after`, a pane already
+ * compacted since then answers { sent: false, alreadyCompacted: true } and
+ * nothing is typed, now or from the queue.
  */
 export async function compactSessionAgent(request, { now = Date.now(), probe = probeSessionSnapshot, run = exec, tick = COMPACT_QUEUE_TICK_MS } = {}) {
   if (request.cancel) {
@@ -354,10 +378,11 @@ export async function compactSessionAgent(request, { now = Date.now(), probe = p
     queued.delete(request.pane);
     return result;
   }
+  if (result.alreadyCompacted) return { sent: false, alreadyCompacted: true };
   if (!request.queue || !result.wait) return { sent: false, error: result.error };
   if (!queued.has(request.pane) && queued.size >= COMPACT_QUEUE_LIMIT) return { sent: false, error: "Too many compacts are waiting on this device." };
   // Its age runs on the real clock, whatever `now` the read was made at.
-  queued.set(request.pane, { session: request.session, ...(request.window === undefined ? {} : { window: request.window }), pane: request.pane, agent: result.agent, at: Date.now() });
+  queued.set(request.pane, { session: request.session, ...(request.window === undefined ? {} : { window: request.window }), pane: request.pane, agent: result.agent, ...(request.after === undefined ? {} : { after: request.after }), at: Date.now() });
   if (!queueTimer) {
     queueTimer = setInterval(() => void drainQueue({ probe, run }), tick);
     queueTimer.unref?.();
@@ -433,8 +458,9 @@ export function createRemoteSessionAgents({ request = deviceAgentRequest, now = 
       if (!body) throw new SessionAgentsRequestError("Invalid request");
       try {
         const value = await request(host, SESSION_AGENTS_COMPACT_PATH, { method: "POST", body });
-        if (!value || !(value.sent === true || value.queued === true || value.cancelled === true)) throw new Error("The device returned an invalid answer.");
+        if (!value || !(value.sent === true || value.queued === true || value.cancelled === true || value.alreadyCompacted === true)) throw new Error("The device returned an invalid answer.");
         if (value.queued === true) return { sent: false, queued: true };
+        if (value.alreadyCompacted === true) return { sent: false, alreadyCompacted: true };
         if (value.cancelled === true) return { sent: false, cancelled: true };
         return { sent: true, ...(typeof value.agent === "string" ? { agent: value.agent } : {}), ...(typeof value.command === "string" ? { command: value.command } : {}) };
       } finally {
@@ -510,7 +536,7 @@ export function createSessionAgentCostsRouter({ costs = sessionAgentCosts, compa
     }
     try {
       const result = await compact(request);
-      json(res, result.sent || result.cancelled ? 200 : result.queued ? 202 : 409, result);
+      json(res, result.sent || result.cancelled || result.alreadyCompacted ? 200 : result.queued ? 202 : 409, result);
     } catch {
       json(res, 503, { error: "Could not reach the terminal service on this device" });
     }

@@ -128,6 +128,16 @@ export function noteContext(session, at, tokens, window = null) {
   session.context = next;
 }
 
+// A compaction (Claude Code's compact_boundary record): the context the last
+// request filled is gone, and the conversation's next request reports the new
+// one. Until then the context is empty (tokens 0, which contextUsage drops),
+// so a meter never shows the pre-compact fill as current.
+export function noteCompacted(session, at) {
+  if (!Number.isFinite(at)) return;
+  if (session.context && session.context.at > at) return;
+  session.context = { at, tokens: 0, window: null };
+}
+
 export function noteSession(session, at, cwd, model) {
   if (typeof cwd === "string" && cwd && !session.cwd) session.cwd = cwd;
   if (!Number.isFinite(at)) return;

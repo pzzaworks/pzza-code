@@ -38,7 +38,11 @@ export function compactRequest(body) {
     if (body[flag] !== undefined && typeof body[flag] !== "boolean") throw new SessionAgentsRequestError(`Invalid ${flag}`);
   }
   if (body.queue && body.cancel) throw new SessionAgentsRequestError("Queue or cancel, not both");
-  return { ...scope, pane: body.pane, ...(body.queue ? { queue: true } : {}), ...(body.cancel ? { cancel: true } : {}) };
+  // after: the time (epoch ms) of the context reading that asked for this
+  // compact (auto compact); it is skipped when the pane was compacted since.
+  if (body.after !== undefined && !(Number.isSafeInteger(body.after) && body.after > 0)) throw new SessionAgentsRequestError("Invalid after");
+  if (body.after !== undefined && body.cancel) throw new SessionAgentsRequestError("Cancel takes no after");
+  return { ...scope, pane: body.pane, ...(body.queue ? { queue: true } : {}), ...(body.cancel ? { cancel: true } : {}), ...(body.after !== undefined ? { after: body.after } : {}) };
 }
 
 /** The one form of GET /session/agents/cost sent to another device: session, window, fresh, in that order. */
@@ -67,7 +71,7 @@ export function validSessionAgentsCostEndpoint(endpoint) {
 export function compactBody(request) {
   try {
     const valid = compactRequest(request);
-    return { session: valid.session, ...(valid.window === undefined ? {} : { window: valid.window }), pane: valid.pane, ...(valid.queue ? { queue: true } : {}), ...(valid.cancel ? { cancel: true } : {}) };
+    return { session: valid.session, ...(valid.window === undefined ? {} : { window: valid.window }), pane: valid.pane, ...(valid.queue ? { queue: true } : {}), ...(valid.cancel ? { cancel: true } : {}), ...(valid.after !== undefined ? { after: valid.after } : {}) };
   } catch {
     return null;
   }

@@ -281,3 +281,26 @@ test("the batch route matches single lookups and refuses wrong methods and overs
   await route("POST", "not json");
   assert.deepEqual(calls.slice(1).map(([code]) => code), [405, 413, 413, 400]);
 });
+
+test("a compaction empties the context until the conversation's next request", async (t) => {
+  const root = await fixture(t);
+  const cwd = "/Users/dev/app";
+  const dir = path.join(root, ".claude");
+  const project = path.join(dir, "projects", claudeProjectSlug(cwd));
+  await mkdir(project, { recursive: true });
+  const conversation = "5d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6";
+  const file = path.join(project, `${conversation}.jsonl`);
+  const boundary = (iso) => JSON.stringify({ type: "system", subtype: "compact_boundary", content: "Conversation compacted", timestamp: iso, compactMetadata: { trigger: "manual", preTokens: 300_000 } });
+  // A reply that only quotes the record's name still counts as a request.
+  const quoting = JSON.stringify({ type: "assistant", timestamp: "2026-09-10T09:01:00Z", cwd, requestId: "req-q", message: { id: "msg-q", model: "claude-opus-4-7", content: [{ type: "text", text: "a \"compact_boundary\" record" }], usage: { input_tokens: 1000, output_tokens: 10, cache_read_input_tokens: 299_000 } } });
+  await writeFile(file, [quoting, boundary("2026-09-10T09:02:00Z")].join("\n") + "\n");
+  const query = { provider: "claude", cwd, conversation, since: at("2026-09-10T08:55:00Z"), now: at("2026-09-10T10:00:00Z"), accounts: [{ provider: "claude", dir }] };
+  const compacted = await findSessionCost(query);
+  assert.equal(compacted.found, true);
+  assert.equal(compacted.tokens.cacheRead, 299_000);
+  assert.equal(compacted.context, null);
+  // The next request reports the compacted conversation's context.
+  await appendFile(file, claudeLine(2, "2026-09-10T09:03:00Z", cwd, { input_tokens: 2000, output_tokens: 50, cache_creation_input_tokens: 18_000 }) + "\n");
+  const next = await findSessionCost(query);
+  assert.deepEqual(next.context, { tokens: 20_000, window: 400_000, windowBasis: "auto-compact", at: at("2026-09-10T09:03:00Z") });
+});

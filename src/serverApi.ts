@@ -2029,15 +2029,21 @@ export async function fetchSessionAgentsCost(session: string, window: number | u
 // Types an agent's own compact command into its pane; the device refuses
 // unless that agent is still there, in the active pane, and idle. "queue":
 // while it works, the device sends it once it is idle ({ queued: true });
-// "cancel" drops a queued one.
-export async function compactSessionAgent(session: string, window: number | undefined, pane: string, signal?: AbortSignal, host = "", mode?: "queue" | "cancel"): Promise<{ queued: boolean }> {
+// "cancel" drops a queued one. `after` (auto compact, protocol 3): the time of
+// the context reading that asked for it; a pane compacted since answers
+// { alreadyCompacted: true } and nothing is typed.
+export async function compactSessionAgent(session: string, window: number | undefined, pane: string, signal?: AbortSignal, host = "", mode?: "queue" | "cancel", after?: number): Promise<{ queued: boolean; alreadyCompacted: boolean }> {
   const res = await agentFetch(`${SERVER_HTTP}/session/agents/compact`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...(host ? { host } : {}), session, window, pane, ...(mode ? { [mode]: true } : {}) }),
+    body: JSON.stringify({ ...(host ? { host } : {}), session, window, pane, ...(mode ? { [mode]: true } : {}), ...(after === undefined ? {} : { after }) }),
     signal,
   });
   if (!res.ok) throw await sessionAgentsError(res, "Could not compact this agent.");
   const value: unknown = await res.json().catch(() => null);
-  return { queued: !!value && typeof value === "object" && "queued" in value && value.queued === true };
+  const answer = value && typeof value === "object" ? value : {};
+  return {
+    queued: "queued" in answer && answer.queued === true,
+    alreadyCompacted: "alreadyCompacted" in answer && answer.alreadyCompacted === true,
+  };
 }

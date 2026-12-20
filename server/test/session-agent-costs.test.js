@@ -282,7 +282,7 @@ test("a compact asked for while the agent works waits on the device, shows as qu
   const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true, accounts: () => [] });
   assert.equal(read.agents.find((entry) => entry.pane === "%1").compactQueued, true);
   // The answer says what this device can do, so the app can offer an older one an update.
-  assert.equal(read.protocol, 2);
+  assert.equal(read.protocol, 3);
   assert.equal(read.agents.find((entry) => entry.pane === "%2").compactQueued, undefined);
   // Only "it is working" waits: a pane that is not the active one is refused at once.
   const inactive = fixture({ claudeStatus: "busy" });
@@ -338,4 +338,51 @@ test("each agent names the account its config folder belongs to, and none when i
   assert.deepEqual(read.agents.find((entry) => entry.pane === "%1").account, { label: "Claude", email: "dev@example.com" });
   assert.equal(read.agents.find((entry) => entry.pane === "%2").account, undefined);
   assert.ok(read.agents.every((entry) => !("accountFolder" in entry)));
+});
+
+// The fixture with its Claude Code pane under another id, so a test's
+// compacts start from a pane no other test has compacted.
+function claudePaneAs(pane, options) {
+  const fx = fixture(options);
+  const run = async (file, args) => {
+    const output = await fx.run(file, args.map((arg) => (arg === pane ? "%1" : arg)));
+    return args.includes("list-panes") ? output.replace("\t%1\t", `\t${pane}\t`) : output;
+  };
+  return { ...fx, run };
+}
+
+test("an auto compact names its reading and is skipped once the pane was compacted since", async () => {
+  assert.deepEqual(compactRequest({ session: "work", pane: "%1", queue: true, after: 1_700_000_000_000 }), { session: "work", pane: "%1", queue: true, after: 1_700_000_000_000 });
+  for (const after of ["1", -1, 0, 1.5, Number.MAX_VALUE]) {
+    assert.throws(() => compactRequest({ session: "work", pane: "%1", after }), SessionAgentsRequestError);
+  }
+  assert.throws(() => compactRequest({ session: "work", pane: "%1", cancel: true, after: 5 }), SessionAgentsRequestError);
+
+  const reading = Date.now() - 5000;
+  const first = claudePaneAs("%41");
+  assert.deepEqual(await compactSessionAgent({ session: "work", pane: "%41", after: reading }, { now: NOW, probe: first.probe, run: first.run }), { sent: true, agent: "claude", command: "/compact" });
+  // A second tile, or the app on another Mac, asks again for the same reading:
+  // nothing is read or typed, and nothing is queued.
+  const again = claudePaneAs("%41", { claudeStatus: "busy" });
+  assert.deepEqual(await compactSessionAgent({ session: "work", pane: "%41", queue: true, after: reading }, { now: NOW, probe: again.probe, run: again.run, tick: 60_000 }), { sent: false, alreadyCompacted: true });
+  assert.equal(again.calls.length, 0);
+  const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: again.probe, run: again.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true, accounts: () => [] });
+  assert.equal(read.agents.find((entry) => entry.pane === "%41").compactQueued, undefined);
+  // A reading made after that compact compacts again.
+  const later = claudePaneAs("%41");
+  assert.equal((await compactSessionAgent({ session: "work", pane: "%41", after: Date.now() + 1000 }, { now: NOW, probe: later.probe, run: later.run })).sent, true);
+  // A manual compact (no reading) is never skipped.
+  const manual = claudePaneAs("%41");
+  assert.equal((await compactSessionAgent({ session: "work", pane: "%41" }, { now: NOW, probe: manual.probe, run: manual.run })).sent, true);
+});
+
+test("an already compacted answer passes through the route and another device's agent", async () => {
+  const router = createSessionAgentCostsRouter({ client: false, compact: async () => ({ sent: false, alreadyCompacted: true }) });
+  const local = await route(router, { method: "POST", path: "/session/agents/compact", body: { session: "work", pane: "%3", after: 5 } });
+  assert.deepEqual([local.status, local.value], [200, { sent: false, alreadyCompacted: true }]);
+  const requests = [];
+  const remote = createRemoteSessionAgents({ request: async (host, endpoint, options) => { requests.push(options); return { sent: false, alreadyCompacted: true }; } });
+  assert.deepEqual(await remote.compact("devbox", { session: "work", pane: "%3", queue: true, after: 5 }), { sent: false, alreadyCompacted: true });
+  // The reading's time is part of the one body sent on.
+  assert.deepEqual(requests[0].body, { session: "work", pane: "%3", queue: true, after: 5 });
 });
