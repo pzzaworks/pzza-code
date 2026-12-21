@@ -25,7 +25,8 @@ import { agentAbsence, chainPreset, chainSteps, ROLE_LABEL, type StepSpec } from
 // bring a tile forward, land a candidate behind its gates, commit, run the
 // check, discard with a confirmed preview, retry with another agent.
 
-export interface AgentPick { id: SessionAgentId; mode: string }
+/** An agent picked for a task: its mode and, for an agent with accounts, a non-default account folder. */
+export interface AgentPick { id: SessionAgentId; mode: string; account?: string }
 export interface NewTaskInput {
   title: string; prompt: string; deviceId: string; repo: string; base: string;
   /** The agents to start: one, or every agent of a race. A chain's come from its steps. */
@@ -97,7 +98,7 @@ function workspaceForNewTiles(): string {
 function newCandidate(host: string, name: string, agent: AgentPick): TaskCandidate {
   const definition = sessionAgent(agent.id);
   return {
-    id: crypto.randomUUID(), agent: { id: agent.id, mode: definition ? sessionAgentMode(definition, agent.mode).id : agent.mode }, launch: "starting",
+    id: crypto.randomUUID(), agent: { id: agent.id, mode: definition ? sessionAgentMode(definition, agent.mode).id : agent.mode, ...(agent.account ? { account: agent.account } : {}) }, launch: "starting",
     session: name, tileId: tileIdOf(host, name), worktree: "", branch: worktreeBranch(name),
     promptDelivery: agentTakesPrompt(definition) ? "command" : "pending", startedAt: Date.now(), copied: [],
   };
@@ -124,7 +125,7 @@ async function launchCandidate(task: Task, candidateId: string): Promise<void> {
       let created: { cwd?: string; copied: string[] } = { copied: [] };
       const tileId = await createSessionInApp({
         name, deviceId: task.deviceId, workspaceId: task.workspaceId, cwd: task.repo, worktree: true, base: task.base,
-        agent: { id: candidate.agent.id, mode: candidate.agent.mode, ...(prompt ? { prompt } : {}) },
+        agent: { id: candidate.agent.id, mode: candidate.agent.mode, ...(candidate.agent.account ? { account: candidate.agent.account } : {}), ...(prompt ? { prompt } : {}) },
       }, (details) => { created = { cwd: details.cwd, copied: details.setup?.copied ?? [] }; });
       const worktree = created.cwd ?? sessionTileById(useStore.getState().tiles, tileId)?.cwd ?? "";
       updateCandidate(task.id, candidateId, { launch: "started", tileId, worktree, copied: created.copied, startedAt: Date.now(), error: undefined });

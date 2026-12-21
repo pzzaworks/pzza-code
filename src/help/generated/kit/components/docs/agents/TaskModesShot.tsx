@@ -9,7 +9,7 @@
  * four modes; any click or keystroke in it hands the form over.
  */
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, CornerDownLeft, Eye, FolderOpen, GitBranch, Link2, ListTodo, Plus, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, CornerDownLeft, Eye, FolderOpen, GitBranch, Link2, ListTodo, Plus, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react";
 import { AgentMark, Brand, TopBar, Window } from "../../home/AppUI";
 import { PANEL, Shot } from "../../home/Chrome";
 import { windowPanels } from "../../home/Dropdowns";
@@ -54,6 +54,8 @@ const AGENT: Record<FormAgent, { label: string; mode: string; description: strin
 const PROMPT = "Add search to the notes page";
 const LINES = [PROMPT, "Show a word count under each note", "Let notes be sorted by title"];
 const RACE: FormAgent[] = ["claude", "codex", "gemini"];
+// The accounts the raced agents start as (Gemini CLI has no account folder to pick).
+const ACCOUNT: Partial<Record<FormAgent, string>> = { claude: "work@example.com", codex: "personal@example.com" };
 // The Write, then review, then fix preset: the first agent writes and fixes, a second one reviews.
 const CHAIN: { role: Role; agent: FormAgent }[] = [
   { role: "write", agent: "claude" },
@@ -80,6 +82,7 @@ function AgentRow({
   after,
   remove,
   withMode = true,
+  account,
 }: {
   agent: FormAgent;
   label: string;
@@ -88,6 +91,8 @@ function AgentRow({
   after?: ReactNode;
   remove?: string;
   withMode?: boolean;
+  /** The account the row's agent starts as, when its device has more than one. */
+  account?: string;
 }) {
   const info = AGENT[agent];
   const ModeIcon = info.icon;
@@ -103,6 +108,15 @@ function AgentRow({
           title={`${info.label} mode: ${info.description}`}
           icon={<ModeIcon size={13} />}
           label={info.mode}
+        />
+      ) : null}
+      {account ? (
+        <SelectButton
+          ariaLabel={`${label} account`}
+          className="ns-pill ns-pill-fluid"
+          title={`${info.label} account: ${account}`}
+          icon={<UserRound size={13} />}
+          label={account}
         />
       ) : null}
       {after}
@@ -295,6 +309,7 @@ function TaskComposer({ panelRef }: { panelRef: RefObject<HTMLDivElement> }) {
               key={agent}
               agent={agent}
               label={`Agent ${index + 1}`}
+              account={ACCOUNT[agent]}
               remove={mode === "race" ? `Remove ${AGENT[agent].label}` : undefined}
             />
           ))}

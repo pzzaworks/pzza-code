@@ -5,12 +5,12 @@ import { ChevronRight, CornerDownLeft, Eye, FilePen, GitBranch, History, LayoutG
 import { fileTileFolder, isFileTile, isSessionTile, useStore } from "../state/store";
 import { tileTitle, sessionDisplayName } from "../sessionMeta";
 import { Select } from "../ui/Select";
-import { HAS_TAURI } from "../tauriEnv";
 import { useAutoGrow } from "../ui/useAutoGrow";
 import { createSessionInApp, useSessionCreation } from "../sessionActions";
-import { fetchAccounts, type Account } from "../serverApi";
+import { accountAgent, accountDetail, accountName, hasAccountChoice, launchAccount, useDeviceAccounts } from "../agentAccounts";
+import { AccountSelect } from "../ui/AccountSelect";
 import { SESSION_NAME_MAX_LENGTH } from "../../server/lib/session-name.js";
-import { SESSION_PROMPT_MAX_LENGTH, agentCanContinue, agentTakesPrompt, sessionAgent, sessionAgentMode, sessionPromptError, type SessionAgentChoice, type SessionAgentMode } from "../../server/lib/session-agents.js";
+import { SESSION_PROMPT_MAX_LENGTH, agentCanContinue, agentTakesPrompt, sessionAgent, sessionAgentMode, sessionPromptError, validAgentAccount, type SessionAgentChoice, type SessionAgentMode } from "../../server/lib/session-agents.js";
 import { agentSelectOptions, continueHint } from "../agentChoices";
 import { consumeNewSessionRequest, useNewSessionRequest } from "../state/newSession";
 import { deviceHost } from "../devices";
@@ -36,7 +36,7 @@ const RECENT_SHORTCUTS = 3;
 const FOLDER_AGENTS_KEY = "pzza.session.folderAgents.v1";
 const FOLDER_AGENTS_MAX = 100;
 
-// Agent and mode last used per device folder; null records "plain terminal".
+// Agent, mode and account last used per device folder; null records "plain terminal".
 function readFolderAgents(): Record<string, SessionAgentChoice | null> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(FOLDER_AGENTS_KEY) ?? "{}");
@@ -47,7 +47,8 @@ function readFolderAgents(): Record<string, SessionAgentChoice | null> {
       if (!choice || typeof choice !== "object" || !("id" in choice) || !("mode" in choice)) continue;
       // A mode the catalog no longer has falls back to the agent's default mode.
       const agent = sessionAgent(choice.id);
-      if (agent) out[key] = { id: agent.id, mode: sessionAgentMode(agent, choice.mode).id };
+      const account = "account" in choice && validAgentAccount(agent, choice.account) ? { account: choice.account } : {};
+      if (agent) out[key] = { id: agent.id, mode: sessionAgentMode(agent, choice.mode).id, ...account };
     }
     return out;
   } catch {
@@ -63,7 +64,7 @@ function rememberFolderAgent(deviceId: string, folder: string, agent: SessionAge
   const all = readFolderAgents();
   const key = `${deviceId}\n${folder}`;
   delete all[key];
-  all[key] = agent ? { id: agent.id, mode: agent.mode } : null;
+  all[key] = agent ? { id: agent.id, mode: agent.mode, ...(agent.account ? { account: agent.account } : {}) } : null;
   const entries = Object.entries(all);
   try {
     localStorage.setItem(FOLDER_AGENTS_KEY, JSON.stringify(Object.fromEntries(entries.slice(Math.max(0, entries.length - FOLDER_AGENTS_MAX)))));
@@ -105,7 +106,8 @@ export function SessionMenu({ close }: { close: () => void }) {
   // A saved device that was disabled or removed falls back to this device.
   const deviceId = devices.some((d) => d.id === savedDeviceId) ? savedDeviceId : (devices[0]?.id ?? "");
 
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  // A plain terminal can still bind a Claude Code or Codex account for the
+  // session (its CLAUDE_CONFIG_DIR / CODEX_HOME); an agent takes its own.
   const [accDir, setAccDir] = useState("");
   // The folder belongs to the selected device; empty means the device's home.
   const [folder, setFolder] = useState("");
@@ -152,12 +154,9 @@ export function SessionMenu({ close }: { close: () => void }) {
     ...recentFolders(deviceId).filter((path) => path !== activeFolder).map((path) => ({ path, label: folderLabel(path), current: false })),
   ].slice(0, RECENT_SHORTCUTS);
 
-  useEffect(() => {
-    if (HAS_TAURI) return;
-    fetchAccounts()
-      .then(setAccounts)
-      .catch(() => setAccounts([]));
-  }, []);
+  // The selected device's accounts, read again when another device is picked.
+  const accounts = useDeviceAccounts(host);
+  useEffect(() => setAccDir(""), [host]);
 
   const pickDevice = (id: string) => {
     setDeviceId(id);
@@ -218,15 +217,18 @@ export function SessionMenu({ close }: { close: () => void }) {
   const createNew = async () => {
     if (!name.trim() || creating) return;
     setCreationError(null);
-    const account = accounts.find(item => item.dir === accDir);
+    // The agent's own account, when this device still has it; a plain
+    // terminal binds the session account it was given.
+    const agentAccount = agent && (accounts ?? []).some((item) => item.provider === agent.id && item.dir === agent.account) ? launchAccount(agent.id, agent.account) : undefined;
+    const account = agent ? undefined : (accounts ?? []).find(item => item.dir === accDir);
     const withPrompt = takesPrompt && prompt.trim().length > 0;
     // Same rule the server applies, shown before anything is created.
     const promptError = withPrompt ? sessionPromptError(prompt.trim()) : null;
     if (promptError) { setCreationError(promptError); return; }
     try {
-      const launch = agent ? { ...agent, ...(resume && canContinue && !continueBlocked ? { resume: true } : {}), ...(withPrompt ? { prompt: prompt.trim() } : {}) } : undefined;
+      const launch = agent ? { id: agent.id, mode: agent.mode, ...(agentAccount ? { account: agentAccount } : {}), ...(resume && canContinue && !continueBlocked ? { resume: true } : {}), ...(withPrompt ? { prompt: prompt.trim() } : {}) } : undefined;
       await createSessionInApp({ name, deviceId, workspaceId: wsId, cwd: folder || undefined, worktree: worktree && !!folder, agent: launch, account: account ? { provider: account.provider, dir: account.dir } : undefined });
-      if (folder) { rememberFolder(deviceId, folder); rememberFolderAgent(deviceId, folder, agent); }
+      if (folder) { rememberFolder(deviceId, folder); rememberFolderAgent(deviceId, folder, agent && { id: agent.id, mode: agent.mode, ...(agentAccount ? { account: agentAccount } : {}) }); }
       setName(""); setAccDir(""); setFolder(""); setPrompt(""); setResume(false); setWorktree(false); close();
     } catch (error) { setCreationError(error instanceof Error ? error.message : "Could not create the session."); }
   };
@@ -283,7 +285,7 @@ export function SessionMenu({ close }: { close: () => void }) {
           value={deviceId}
           disabled={creating}
           ariaLabel="Session device"
-          className="ns-pill"
+          className="ns-pill ns-pill-fluid"
           onChange={pickDevice}
           options={devices.map((d) => ({ value: d.id, label: d.name, sub: d.host, icon: <DeviceIcon device={d} /> }))}
         />
@@ -316,7 +318,7 @@ export function SessionMenu({ close }: { close: () => void }) {
           className="ns-pill"
           onChange={(id) => {
             const next = sessionAgent(id);
-            chooseAgent(next ? { id: next.id, mode: agent?.id === next.id ? agent.mode : next.defaultMode } : null);
+            chooseAgent(next ? agent?.id === next.id ? agent : { id: next.id, mode: next.defaultMode } : null);
           }}
           options={[
             { value: "", label: "Terminal", icon: <SquareTerminal size={13} /> },
@@ -330,7 +332,7 @@ export function SessionMenu({ close }: { close: () => void }) {
               disabled={creating}
               ariaLabel="Session workspace"
               placeholder="Select workspace"
-              className="ns-pill"
+              className="ns-pill ns-pill-fluid"
               onChange={setWsId}
               options={workspaces.map((w) => ({ value: w.id, label: w.name, icon: <LayoutGrid size={13} /> }))}
             />
@@ -339,7 +341,7 @@ export function SessionMenu({ close }: { close: () => void }) {
 
       {/* Options that apply only sometimes: the agent's mode, continuing its last
           conversation, a worktree, and the account when there is a choice. */}
-      {agent || folder || accounts.length > 0 ? (
+      {agent || folder || (accounts?.length ?? 0) > 0 ? (
         <div className="ns-seg ns-seg-extra" role="group" aria-label="Session options">
           {agent && agentDefinition && selectedMode && agentDefinition.modes.length > 1 ? (
             <Select
@@ -367,19 +369,25 @@ export function SessionMenu({ close }: { close: () => void }) {
               <GitBranch size={12} /> Worktree
             </button>
           ) : null}
-          {accounts.length > 0 ? (
+          {agent && accountAgent(agent.id) ? (
+            hasAccountChoice(agent.id, accounts) ? (
+              <AccountSelect agent={agent.id} accounts={accounts} value={agent.account ?? ""} disabled={creating}
+                onChange={(dir) => chooseAgent({ id: agent.id, mode: agent.mode, ...(dir ? { account: dir } : {}) })} />
+            ) : null
+          ) : !agent && accounts?.length ? (
             <Select
               value={accDir}
               disabled={creating}
               ariaLabel="Session account"
-              className="ns-pill"
+              title="The Claude Code or Codex account an agent started by hand in this terminal uses"
+              className="ns-pill ns-pill-fluid"
               onChange={setAccDir}
               options={[
                 { value: "", label: "Default account", icon: <UserRound size={13} /> },
                 ...accounts.map((a) => ({
                   value: a.dir,
-                  label: `${a.provider === "codex" ? "Codex" : "Claude"} · ${a.label}`,
-                  sub: a.email,
+                  label: `${sessionAgent(a.provider)?.label ?? a.provider} · ${accountName(a)}`,
+                  sub: accountDetail(a),
                   icon: <UserRound size={13} />,
                 })),
               ]}

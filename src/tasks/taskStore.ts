@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { sessionAgent, validSessionPrompt, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { sessionAgent, validAgentAccount, validSessionPrompt, type SessionAgentDefinition, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 // Tasks: one prompt handed to one or more agents (best of N), each candidate
 // in its own git worktree and tile. What the user asked for and what happened
@@ -36,9 +36,12 @@ export interface CandidateCheck {
   state?: string;
 }
 
+/** The agent a candidate or step runs: its mode and, for an agent with accounts, a non-default account folder. */
+export interface TaskAgent { id: SessionAgentId; mode: string; account?: string }
+
 export interface TaskCandidate {
   id: string;
-  agent: { id: SessionAgentId; mode: string };
+  agent: TaskAgent;
   launch: "starting" | "failed" | "started";
   error?: string;
   /**
@@ -73,7 +76,7 @@ export type StepStatus = "waiting" | "running" | "done" | "paused" | "failed" | 
 export interface ChainStep {
   id: string;
   role: ChainRole;
-  agent: { id: SessionAgentId; mode: string };
+  agent: TaskAgent;
   status: StepStatus;
   /** A Custom step's own instruction, as the user typed it. */
   custom?: string;
@@ -149,6 +152,11 @@ function readCheck(value: unknown): CandidateCheck | undefined {
   };
 }
 
+// A saved account folder the agent can still be started with; anything else is the default account.
+function taskAccount(agent: SessionAgentDefinition, raw: Record<string, unknown> | undefined): { account?: string } {
+  return raw && validAgentAccount(agent, raw.account) ? { account: raw.account } : {};
+}
+
 function readCandidate(value: unknown): TaskCandidate | null {
   if (!isRecord(value)) return null;
   const rawAgent = isRecord(value.agent) ? value.agent : undefined;
@@ -162,7 +170,7 @@ function readCandidate(value: unknown): TaskCandidate | null {
   const delivery: PromptDelivery = value.promptDelivery === "pending" || value.promptDelivery === "sent" ? value.promptDelivery : "command";
   const outcome = value.outcome === "merged" || value.outcome === "pr" || value.outcome === "discarded" ? value.outcome : undefined;
   return {
-    id: value.id, agent: { id: agent.id, mode }, launch,
+    id: value.id, agent: { id: agent.id, mode, ...taskAccount(agent, rawAgent) }, launch,
     error: value.launch === "starting" ? "The app closed while this attempt was starting." : optional(value.error, (item): item is string => text(item, 600)),
     cleanupPending: value.launch === "starting" || (launch === "failed" && value.cleanupPending === true) ? true : undefined,
     session: value.session, tileId: value.tileId, worktree: value.worktree as string, branch: value.branch, promptDelivery: delivery,
@@ -187,7 +195,7 @@ function readStep(value: unknown): ChainStep | null {
   const custom = value.role === "custom" ? value.custom : undefined;
   if (value.role === "custom" && !(typeof custom === "string" && validSessionPrompt(custom))) return null;
   return {
-    id: value.id, role: value.role as ChainRole, agent: { id: agent.id, mode }, status: value.status as StepStatus,
+    id: value.id, role: value.role as ChainRole, agent: { id: agent.id, mode, ...taskAccount(agent, rawAgent) }, status: value.status as StepStatus,
     ...(typeof custom === "string" ? { custom } : {}),
     session: optional(value.session, (item): item is string => text(item, 128)), tileId: optional(value.tileId, (item): item is string => text(item, 300)),
     startedAt: optional(value.startedAt, time), endedAt: optional(value.endedAt, time), sawWork: value.sawWork === true ? true : undefined,

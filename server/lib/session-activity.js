@@ -5,6 +5,9 @@ import { SESSION_AGENTS, SESSION_AGENT_IDS, agentForProgram, agentModeRules, age
 const AGENT_PROCESS_RULES = agentProcessRules();
 const AGENT_MODE_RULES = agentModeRules();
 const AGENT_ACCOUNTS = Object.fromEntries(SESSION_AGENTS.filter((agent) => agent.account).map((agent) => [agent.id, { ...agent.account }]));
+// The environment variables that pick an agent's account folder
+// (CLAUDE_CONFIG_DIR, CODEX_HOME), the only ones read from a process.
+const ACCOUNT_VARIABLES = [...new Set(Object.values(AGENT_ACCOUNTS).map((rule) => rule.env))];
 const AGENT_IDS = [...SESSION_AGENT_IDS];
 // Pane command names (tmux pane_current_command) that identify an agent.
 const PROGRAM_AGENTS = Object.fromEntries(SESSION_AGENTS.flatMap((agent) =>
@@ -75,14 +78,19 @@ function environmentValue(environmentText, name) {
   return "";
 }
 
-// Return only the two allowlisted process selectors. A raw argv/environment is
-// never attached to a process or returned by the activity API.
+// Return only the allowlisted process selectors: the model and the account
+// folder variables the catalog names, the ones that are set. A raw
+// argv/environment is never attached to a process or returned by the activity API.
 export function processModelSelectors(argv, environmentText) {
   const argument = foregroundModelSelection(argv);
-  const accountDirectory = environmentValue(environmentText, "CLAUDE_CONFIG_DIR");
-  if (argument.declared) return { modelDeclared: true, metadata: argument.metadata, accountDirectory };
+  const accountVariables = {};
+  for (const rule of Object.values(AGENT_ACCOUNTS)) {
+    const value = environmentValue(environmentText, rule.env);
+    if (value) accountVariables[rule.env] = value;
+  }
+  if (argument.declared) return { modelDeclared: true, metadata: argument.metadata, accountVariables };
   const environment = modelSelection(environmentValue(environmentText, "ANTHROPIC_MODEL"));
-  return { modelDeclared: environment.declared, metadata: environment.metadata, accountDirectory };
+  return { modelDeclared: environment.declared, metadata: environment.metadata, accountVariables };
 }
 
 function settingsModelSelection(content) {
@@ -110,13 +118,15 @@ async function settingsFileSelection(fs, path, directory, filename) {
   }
 }
 
-async function accountDirectory(value, fs, os, path) {
+// An agent's account folder (`folder`, such as .claude or .codex, or one named
+// `<folder>-<name>`) directly in the home folder, resolved; "" for anything else.
+async function accountDirectory(value, folder, fs, os, path) {
   if (typeof value !== "string" || !value.startsWith("/")) return "";
   try {
     const directory = await fs.realpath(value);
     const home = await fs.realpath(os.homedir());
     const name = path.basename(directory);
-    if (path.dirname(directory) !== home || !/^\.claude(?:-[^/]+)?$/.test(name)) return "";
+    if (path.dirname(directory) !== home || !(name === folder || (name.startsWith(`${folder}-`) && name.length > folder.length + 1))) return "";
     return directory;
   } catch {
     return "";
@@ -130,7 +140,7 @@ export async function configuredModelSelection(sessionEnvironment, selectedAccou
   const fromEnvironment = modelSelection(sessionEnvironment.ANTHROPIC_MODEL);
   if (fromEnvironment.declared) return fromEnvironment.metadata;
   const requestedAccount = selectedAccount || path.join(os.homedir(), ".claude");
-  const directory = await accountDirectory(requestedAccount, fs, os, path);
+  const directory = await accountDirectory(requestedAccount, ".claude", fs, os, path);
   if (!directory) return null;
   for (const filename of ["settings.local.json", "settings.json"]) {
     const selection = await settingsFileSelection(fs, path, directory, filename);
@@ -165,7 +175,8 @@ export function scriptInterpreter(value) {
 // (a refresh resuming it, Quick Chat opening it): the catalog mode its
 // arguments name and the account folder it runs with. Only values the catalog
 // accepts are kept; null when neither is known. Never the raw command line.
-// `accountSet`: the process chose a config folder (CLAUDE_CONFIG_DIR was set).
+// `accountSet`: the process chose a config folder (its agent's account
+// variable, CLAUDE_CONFIG_DIR or CODEX_HOME, was set).
 // The default folder itself counts as no choice; any other folder the catalog
 // does not accept (outside the home folder, a symlink out of it, a name with
 // spaces) is reported as `accountUnusable`, so nothing restarts the agent
@@ -369,6 +380,8 @@ export function interpreterEntrypoint(argv) {
 
 const MAC_PROCESS_SELECTORS_SCRIPT = String.raw`import ctypes, json, re, sys
 
+ACCOUNT_VARIABLES = {name.encode("ascii") for name in ${JSON.stringify(ACCOUNT_VARIABLES)}}
+
 CLAUDE = re.compile(r"^claude-(?:opus|sonnet|haiku|fable|mythos)(?:[-.][a-z0-9]+)*$")
 GPT = re.compile(r"^gpt-(?:\d+(?:\.\d+)?|4o)(?:-(?:mini|nano|pro|turbo|latest|chat-latest|codex(?:-(?:mini|max))?))*$")
 
@@ -432,19 +445,21 @@ def process_data(pid):
         argv.append(data[offset:end].decode("utf-8", "ignore"))
         offset = end + 1
     environment_model = ""
-    account_directory = ""
+    account_variables = {}
     for entry in data[offset:].split(b"\0"):
         if entry.startswith(b"ANTHROPIC_MODEL="):
             environment_model = entry[len(b"ANTHROPIC_MODEL="):].decode("utf-8", "ignore")
-        elif entry.startswith(b"CLAUDE_CONFIG_DIR="):
-            account_directory = entry[len(b"CLAUDE_CONFIG_DIR="):].decode("utf-8", "ignore")
+            continue
+        name, _, value = entry.partition(b"=")
+        if name in ACCOUNT_VARIABLES and value:
+            account_variables[name.decode("ascii")] = value.decode("utf-8", "ignore")
     declared, selected, provider = selector(argv)
     if not declared and environment_model:
         declared = True
         selected, provider = model(environment_model)
     # The exact arguments (ps joins them with spaces) tell the mode flags
     # from the same words inside a prompt.
-    return {"pid": pid, "modelDeclared": declared, "effectiveModel": selected, "effectiveProvider": provider, "accountDirectory": account_directory, "argv": [argument[:512] for argument in argv[:128]]}
+    return {"pid": pid, "modelDeclared": declared, "effectiveModel": selected, "effectiveProvider": provider, "accountVariables": account_variables, "argv": [argument[:512] for argument in argv[:128]]}
 
 result = []
 for raw_pid in sys.argv[1].split(",")[:64]:
@@ -459,7 +474,7 @@ json.dump(result, sys.stdout)`;
 function applyProcessSelectors(process, selectors) {
   process.selectorsAvailable = true;
   process.modelDeclared = selectors.modelDeclared;
-  process.accountDirectory = selectors.accountDirectory;
+  process.accountVariables = selectors.accountVariables || {};
   if (Array.isArray(selectors.argv)) process.exactArgs = selectors.argv;
   if (selectors.metadata) Object.assign(process, selectors.metadata);
 }
@@ -482,7 +497,11 @@ async function macProcessSelectors(execute, pids) {
       return [[row.pid, {
         modelDeclared: row.modelDeclared === true,
         metadata,
-        accountDirectory: typeof row.accountDirectory === "string" ? row.accountDirectory : "",
+        // Only the catalog's account variables, as strings.
+        accountVariables: Object.fromEntries(Object.values(AGENT_ACCOUNTS).flatMap((rule) => {
+          const value = row.accountVariables && typeof row.accountVariables === "object" ? row.accountVariables[rule.env] : undefined;
+          return typeof value === "string" && value ? [[rule.env, value]] : [];
+        })),
         argv: Array.isArray(row.argv) && row.argv.every((argument) => typeof argument === "string") ? row.argv : null,
       }]];
     }));
@@ -670,13 +689,19 @@ export async function probeSessionSnapshot(tmuxOptions, cache, scope) {
     for (const key of [...cache.keys()]) if (!current.has(key)) cache.delete(key);
   }
   await Promise.all(candidates.map(async (process) => {
-    if (!process.selectorsAvailable || processAgentCommand(process) !== "claude") return;
-    // The account folder the process chose (CLAUDE_CONFIG_DIR), only when it
-    // is a config folder in the home folder; none means the default one.
-    if (process.accountDirectory) process.account = await accountDirectory(process.accountDirectory, fs, os, path);
+    if (!process.selectorsAvailable) return;
+    const agent = processAgentCommand(process);
+    const rule = Object.prototype.hasOwnProperty.call(AGENT_ACCOUNTS, agent) ? AGENT_ACCOUNTS[agent] : null;
+    // The account folder the process chose through its own agent's variable
+    // (CLAUDE_CONFIG_DIR for Claude Code, CODEX_HOME for Codex), only when it
+    // is a config folder in the home folder; none means the default one. The
+    // other agent's variable, inherited from the session, is no choice.
+    process.accountDirectory = rule ? process.accountVariables?.[rule.env] || "" : "";
+    if (process.accountDirectory) process.account = await accountDirectory(process.accountDirectory, rule.folder, fs, os, path);
+    if (agent !== "claude") return;
     // Its session file lives in that folder; one outside the home folder is
     // never read, and the default folder only for a process without an override.
-    const sessionDirectory = process.accountDirectory ? process.account : await accountDirectory(path.join(os.homedir(), ".claude"), fs, os, path);
+    const sessionDirectory = process.accountDirectory ? process.account : await accountDirectory(path.join(os.homedir(), ".claude"), ".claude", fs, os, path);
     const session = await readClaudeSessionFile(fs, path, sessionDirectory, process.pid);
     if (session) process.claudeSession = session;
     if (session && /^\d+$/.test(session.procStart)) process.startTicks = await linuxStartTicks(fs, process.pid);

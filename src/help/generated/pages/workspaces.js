@@ -32,7 +32,7 @@ function _createMdxContent(props) {
       children: ["To send a session to another workspace, drag its tile's header onto that tab and confirm ", _jsx(_components.strong, {
         children: "Move"
       }), ", or use the tile's ", _jsx(_components.strong, {
-        children: "Move to workspace"
+        children: "Move or hand over"
       }), " button. A ", _jsx(_components.a, {
         href: "/docs/detach",
         children: "detached window"

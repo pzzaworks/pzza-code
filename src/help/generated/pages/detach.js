@@ -16,7 +16,7 @@ function _createMdxContent(props) {
       children: ["Any session can leave the grid and run in a window of its own. In the desktop app, press ", _jsx(_components.strong, {
         children: "Detach into its own window"
       }), " in the tile's header, next to ", _jsx(_components.strong, {
-        children: "Move to workspace"
+        children: "Move or hand over"
       }), ", or drag the tile's header past the edge of the PzzaCode window and let go when ", _jsx(_components.strong, {
         children: "Release to open in its own window"
       }), " shows."]

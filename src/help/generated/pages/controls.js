@@ -23,11 +23,14 @@ function _createMdxContent(props) {
       }), " shows the folder's saved states so you can compare or restore one, or save one now."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
-        children: "Move to workspace"
-      }), " sends the session to another workspace (with a remote device added, the same button can also ", _jsx(_components.a, {
+        children: "Move or hand over"
+      }), " sends the session to another workspace, ", _jsx(_components.a, {
         href: "/docs/move-claude-code-session-to-another-machine",
-        children: "move a session to another device"
-      }), "), ", _jsx(_components.strong, {
+        children: "moves it to another device"
+      }), ", or ", _jsx(_components.a, {
+        href: "/docs/handoff",
+        children: "hands it to another agent or account"
+      }), ", ", _jsx(_components.strong, {
         children: "Detach into its own window"
       }), " opens it as a window of its own (see ", _jsx(_components.a, {
         href: "/docs/detach",

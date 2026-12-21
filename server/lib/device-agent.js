@@ -3,6 +3,8 @@ import { SSH_TOKEN, shQuote } from "./shell.js";
 import { validAgentSessionsEndpoint } from "./agent-sessions-query.js";
 import { SSH_MUX_OPTIONS } from "./device-remote.js";
 import { SESSION_AGENTS_COMPACT_PATH, compactBody, validSessionAgentsCostEndpoint } from "./session-agents-query.js";
+import { checkedAccounts } from "./accounts.js";
+import { checkedConversation, validConversationEndpoint } from "./agent-conversations.js";
 
 // Authentication happens inside the destination account; only the response crosses SSH.
 async function requestOnDevice() {
@@ -49,12 +51,13 @@ export function deviceNodeCommand(script) {
 }
 
 // What another device's agent may be asked, in one fixed form each: reads of
-// account summaries, agent session lists and a session's agents, and one
-// action, compacting an agent (its own checks still decide).
+// account summaries and the account list, agent session lists, one past
+// conversation for a handoff and a session's agents, and one action,
+// compacting an agent (its own checks still decide).
 function allowedRequest(endpoint, method, body) {
   if (method === "POST") return endpoint === SESSION_AGENTS_COMPACT_PATH && JSON.stringify(compactBody(body)) === JSON.stringify(body);
   return method === "GET" && body === undefined
-    && (/^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || validAgentSessionsEndpoint(endpoint) || validSessionAgentsCostEndpoint(endpoint));
+    && (/^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || endpoint === "/accounts" || validConversationEndpoint(endpoint) || validAgentSessionsEndpoint(endpoint) || validSessionAgentsCostEndpoint(endpoint));
 }
 
 export function deviceAgentRequest(host, endpoint, { method = "GET", body } = {}) {
@@ -115,4 +118,16 @@ export function createRemoteUsage(options) {
 
 export function createRemoteSpend(options) {
   return createRemoteAccountData("/spend", value => value, options);
+}
+
+/** Another device's Claude and Codex accounts (GET /accounts there), checked. */
+export async function remoteAccounts(host, { request = deviceAgentRequest } = {}) {
+  if (!SSH_TOKEN.test(host)) throw new Error("Invalid device host");
+  return checkedAccounts(await request(host, "/accounts"));
+}
+
+/** One past conversation on another device (GET /agent-sessions/conversation there), checked; null when it has none. */
+export async function remoteConversation(host, endpoint, { request = deviceAgentRequest } = {}) {
+  if (!SSH_TOKEN.test(host) || !validConversationEndpoint(endpoint)) throw new Error("Invalid conversation request");
+  return checkedConversation(await request(host, endpoint));
 }

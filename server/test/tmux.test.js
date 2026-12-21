@@ -130,8 +130,11 @@ test("effective model metadata uses exact foreground selectors and selected-acco
   assert.deepEqual(selectors, {
     modelDeclared: true,
     metadata: { effectiveModel: "gpt-5.2", effectiveProvider: "codex", effectiveModelEvidence: "configured" },
-    accountDirectory: "/home/pzza/.claude-proxy",
+    accountVariables: { CLAUDE_CONFIG_DIR: "/home/pzza/.claude-proxy" },
   });
+  // Each agent's account variable is read, and nothing else from the environment.
+  assert.deepEqual(processModelSelectors(["codex"], "CODEX_HOME=/home/pzza/.codex-work\0CLAUDE_CONFIG_DIR=/home/pzza/.claude-proxy\0SECRET=x\0").accountVariables,
+    { CLAUDE_CONFIG_DIR: "/home/pzza/.claude-proxy", CODEX_HOME: "/home/pzza/.codex-work" });
   const configured = processRow({ pid: 20, ppid: 10, pgid: 20, command: "claude", executable: "/usr/local/bin/claude", ...selectors.metadata });
   assert.equal(detectSessionActivity([pane({ effectiveModel: "claude-opus-5", effectiveProvider: "claude", effectiveModelEvidence: "reported" })], [processRow(), configured])[0].effectiveProvider, "codex");
   const flagPrecedence = processRow({

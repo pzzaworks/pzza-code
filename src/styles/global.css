@@ -3599,6 +3599,18 @@ html.is-tile-detaching body::after {
 }
 .tile-device .device-os-icon { margin-right: 0; vertical-align: 0; }
 .tile-device-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The header gives the title its room before the device name (Canvas.tsx
+   fitHeader): the pill keeps its frame and shows just its icon, centered;
+   the name stays for screen readers and in the pill's tooltip. */
+.tile-device.is-compact { width: 22px; padding: 0; }
+.tile-head .tile-device.is-compact .device-os-icon { margin: 0; }
+.tile-device.is-compact .tile-device-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 /* Header icons read at the same size as the rest of the app's toolbars. */
 .tile-actions .tile-btn svg { width: 14px; height: 14px; }
 .tile-actions {
@@ -3632,7 +3644,7 @@ html.is-tile-detaching body::after {
 .tile-inactive .tile-actions .tile-btn:not(:hover, :focus-visible, .dictation-mic-on, .dictation-mic-error) { opacity: 0.78; }
 /* A narrowing tile keeps its buttons full size: the device pill shrinks to its
    icon, the spacing tightens, and the header moves the buttons that no longer
-   fit into its "…" menu (Canvas.tsx fitActions). */
+   fit into its "…" menu (Canvas.tsx fitHeader). */
 @container tile (max-width: 480px) {
   /* The device pill keeps its frame and shows just its icon, centered. */
   .tile-device { width: 22px; padding: 0; }
@@ -4900,6 +4912,12 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .cselect.ns-pill, .path-field.ns-pill { width: auto; max-width: 100%; height: 28px; padding: 0 10px; gap: 6px; border-radius: var(--r-pill); background: transparent; font-size: var(--fs-md); }
 .cselect.ns-pill .cselect-value { flex: 0 1 auto; }
 .cselect.ns-pill > svg:last-child { width: 12px; height: 12px; }
+/* A pill whose value can be long (an account's email): it is the one that
+   gives up width in a full row, ending in an ellipsis with its icon and
+   chevron kept, instead of being cut at the row's edge. */
+.cselect.ns-pill.ns-pill-fluid, .ns-seg .cselect.ns-pill.ns-pill-fluid { flex: 0 1 auto; min-width: 64px; }
+.cselect.ns-pill.ns-pill-fluid > svg { flex: 0 0 auto; }
+.cselect.ns-pill.ns-pill-fluid .cselect-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path-field.ns-pill .path-field-value { max-width: 120px; font-size: var(--fs-sm); }
 /* Same ink as the device, mode and worktree icons beside it, not the accent. */
 .path-field.ns-pill .path-field-icon { color: var(--text); }

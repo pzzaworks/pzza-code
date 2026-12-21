@@ -7,6 +7,7 @@ import { configureRemoteDesktop, openSaved, useRdpConnection } from "./panels/Rd
 import { setupPhaseFor, useRdpRequirements } from "./state/rdpRequirements";
 import { useSetup } from "./state/setup";
 import { useQuickChatPreferences, useQuickChatView } from "./panels/QuickChat";
+import { sessionAgent, validAgentAccount } from "../server/lib/session-agents.js";
 import { useUpdates } from "./state/updates";
 import { POWER_SUPPORTED, usePower, type KeepAwake } from "./state/power";
 import { DEFAULT_MIN_PORT, DEFAULT_SKIP, forwardScan } from "./forward";
@@ -167,7 +168,22 @@ export function initDeviceAppControlHandlers(): () => void {
     configure_remote_desktop: args => { configureRemoteDesktop(String(args.serverId), typeof args.user === "string" ? args.user : undefined); return remoteDesktop(); },
     open_remote_desktop: () => startTask("remoteDesktop", async () => { if (!await openSaved()) throw new Error("Remote desktop could not be opened. Check the saved device and SSH connection."); }),
     get_quick_chat: quickChat,
-    configure_quick_chat: args => { if (typeof args.deviceId === "string") device(args.deviceId); useQuickChatPreferences.getState().update(args as Partial<ReturnType<typeof useQuickChatPreferences.getState>["defaults"]>); return quickChat(); },
+    configure_quick_chat: args => {
+      if (typeof args.deviceId === "string") device(args.deviceId);
+      const { defaults, update } = useQuickChatPreferences.getState();
+      const change: Partial<typeof defaults> = {};
+      if (typeof args.deviceId === "string" && args.deviceId !== defaults.deviceId) change.deviceId = args.deviceId;
+      const agent = sessionAgent(typeof args.agent === "string" ? args.agent : defaults.agent);
+      if (agent && agent.id !== defaults.agent) change.agent = agent.id;
+      // Another device or agent follows its sessions' account again, as the settings do.
+      if (change.deviceId !== undefined || change.agent !== undefined) change.account = undefined;
+      if (typeof args.account === "string" && args.account !== "auto") {
+        if (args.account && !validAgentAccount(agent, args.account)) throw new Error(`Choose one of ${agent?.label ?? "the agent"}'s account folders, empty for the default account or auto.`);
+        change.account = args.account;
+      } else if (args.account === "auto") change.account = undefined;
+      update(change);
+      return quickChat();
+    },
     open_quick_chat: () => { useQuickChatView.setState({ open: true }); return quickChat(); },
     close_quick_chat: () => { useQuickChatView.setState({ open: false }); return quickChat(); },
     get_power: power, configure_power: configurePower,

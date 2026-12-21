@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -21,9 +22,16 @@ function _createMdxContent(props) {
         children: "Device"
       }), " in ", _jsx(_components.strong, {
         children: "Settings → Quick Chat"
-      }), ". Changing either closes the current conversation and opens the new profile."]
-    }), "\n", _jsx(_components.p, {
-      children: "The agent starts in its mode that asks before acting, and Claude Code uses the same account as your sessions on that device. An agent with no such mode, like Amp, runs tools without asking, and Settings says so next to it."
+      }), ". For Claude Code and Codex on a device with a second account, an ", _jsx(_components.strong, {
+        children: "Account"
+      }), " field joins them: ", _jsx(_components.strong, {
+        children: "Automatic"
+      }), " uses the account your sessions with that agent run under on the device, or pick one to keep. Changing any of them closes the current conversation and opens the new profile."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["The agent starts in its mode that asks before acting. See ", _jsx(_components.a, {
+        href: "/docs/multiaccount",
+        children: "Multi-account"
+      }), ". An agent with no such mode, like Amp, runs tools without asking, and Settings says so next to it."]
     })]
   });
 }

@@ -17,6 +17,7 @@ const SCENES = {
   palette: { theme: "cobalt", seed: 8 },
   usage: { theme: "violet", seed: 9 },
   spaces: { theme: "graphite", seed: 10 },
+  handoff: { theme: "cobalt", seed: 11 },
 } satisfies Record<string, { theme: AsciiThemeName; seed: number }>;
 
 export type BackdropScene = keyof typeof SCENES;

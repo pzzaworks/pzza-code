@@ -1,1 +1,1 @@
-export function redactTerminalOutput(text: string): { text: string; redacted: boolean };
+export function redactTerminalOutput(text: string, options?: { keepIdentifiers?: boolean }): { text: string; redacted: boolean };

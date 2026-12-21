@@ -28,6 +28,7 @@ import {
   ShieldOff,
   Sparkles,
   SquareTerminal,
+  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -574,6 +575,17 @@ export function NewSessionPanel({ right, top, initialMenu = false }: { right: nu
                 >
                   <GitBranch size={12} /> Worktree
                 </button>
+              ) : null}
+              {/* The account the agent starts as, shown like the app when its
+                  device has more than one for this agent. */}
+              {agent === "claude" || agent === "codex" ? (
+                <SelectButton
+                  icon={<UserRound size={13} />}
+                  label="work@example.com"
+                  ariaLabel={`${agentLabel(agent)} account`}
+                  className="ns-pill ns-pill-fluid"
+                  title={`${agentLabel(agent)} account: work@example.com`}
+                />
               ) : null}
             </div>
           ) : null}

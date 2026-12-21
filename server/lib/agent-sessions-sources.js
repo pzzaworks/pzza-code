@@ -538,7 +538,7 @@ const goose = {
 // parent_session_id for subagents, title, message_count, created_at /
 // updated_at in epoch seconds). The folder is the project's.
 const MAX_CRUSH_PROJECTS = 200;
-function crushProjects(dir) {
+export function crushProjects(dir) {
   try {
     const list = JSON.parse(fs.readFileSync(path.join(dir, "projects.json"), "utf8"))?.projects;
     if (!Array.isArray(list)) return [];

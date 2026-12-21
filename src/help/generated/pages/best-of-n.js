@@ -47,7 +47,9 @@ function _createMdxContent(props) {
         children: "Race"
       }), " sends the same prompt to every agent you add, each in its own worktree. It starts with two different agents and ", _jsx(_components.strong, {
         children: "Add an agent"
-      }), " brings in another. You compare the attempts in the task window and land the one you like; turn on ", _jsx(_components.strong, {
+      }), " brings in another. Each agent row has its own mode, and an ", _jsx(_components.strong, {
+        children: "Account"
+      }), " pill when that agent has a second account on the device, so the same agent can race itself on two accounts. You compare the attempts in the task window and land the one you like; turn on ", _jsx(_components.strong, {
         children: "Discard the other attempts"
       }), " there to clean up the rest once you confirm what goes."]
     }), "\n", _jsxs(_components.p, {

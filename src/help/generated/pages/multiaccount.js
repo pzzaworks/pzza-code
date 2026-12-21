@@ -2,9 +2,13 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
+    h2: "h2",
+    li: "li",
     p: "p",
     strong: "strong",
+    ul: "ul",
     ...props.components
   }, {MultiAccountDemo} = _components;
   if (!MultiAccountDemo) _missingMdxReference("MultiAccountDemo", true);
@@ -17,14 +21,55 @@ function _createMdxContent(props) {
       }), ", and ", _jsx(_components.strong, {
         children: "Agent usage"
       }), " in the menu bar shows that account as its own card, with its plan, email and limits next to your default one."]
+    }), "\n", _jsx(_components.h2, {
+      id: "pick-the-account-wherever-you-start-an-agent",
+      children: "Pick the account wherever you start an agent"
     }), "\n", _jsxs(_components.p, {
-      children: ["To run an agent under another account, start it the same way in any tile. In the desktop app, ", _jsx(_components.strong, {
-        children: "New session"
-      }), " uses each agent's default account. In the browser, the form adds an ", _jsx(_components.strong, {
+      children: ["As soon as a device has a second Claude Code or Codex account, every place that starts one of them adds an ", _jsx(_components.strong, {
         children: "Account"
-      }), " pill so you can pick one."]
+      }), " pill next to the agent and its mode, listing that device's accounts by their sign-in email. In a narrow row a long email ends in an ellipsis; hover the pill for the whole address:"]
+    }), "\n", _jsxs(_components.ul, {
+      children: ["\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "New session"
+        }), ": the account for the agent you pick, remembered per folder together with the agent and mode. With no agent, the pill binds the session to an account instead, for a Claude Code or Codex you start in it by hand."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "New task"
+        }), ": one per agent row, so a race can run the same prompt on two accounts of one agent, and each chain step or parallel line can use its own."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Quick Chat"
+        }), ": in its settings, next to the profile. ", _jsx(_components.strong, {
+          children: "Automatic"
+        }), " follows the account that agent's sessions on the device use; or pin one."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Move or hand over"
+        }), ": the account to continue under, on this device or another one."]
+      }), "\n"]
+    }), "\n", _jsxs(_components.p, {
+      children: ["The agent starts with that account's folder (", _jsx(_components.code, {
+        children: "CLAUDE_CONFIG_DIR"
+      }), " or ", _jsx(_components.code, {
+        children: "CODEX_HOME"
+      }), "), and so does the whole session, so Continue, a restore or a restart in the same terminal keeps it. You can still start an agent under another account by hand in any tile."]
     }), "\n", _jsx(_components.p, {
       children: "Refreshing sessions and restoring them bring Claude Code back under the account it ran with, also when you started it through a shell alias or function."
+    }), "\n", _jsx(_components.h2, {
+      id: "switch-a-running-session-to-another-account",
+      children: "Switch a running session to another account"
+    }), "\n", _jsxs(_components.p, {
+      children: ["When an account runs low on its limits, move the session to another one without losing its place: open the tile's ", _jsx(_components.strong, {
+        children: "Move or hand over"
+      }), " menu, pick ", _jsx(_components.strong, {
+        children: "Agent or account…"
+      }), " and choose the ", _jsx(_components.strong, {
+        children: "Account"
+      }), ". Claude Code and Codex continue the same conversation under the new account, on this device or another one; or hand the session to another agent altogether. See ", _jsx(_components.a, {
+        href: "/docs/handoff",
+        children: "Session handoff"
+      }), "."]
     }), "\n", _jsxs(_components.p, {
       children: ["The folder name is what the app looks for: it has to sit directly in your home folder and be named ", _jsx(_components.code, {
         children: ".claude-"

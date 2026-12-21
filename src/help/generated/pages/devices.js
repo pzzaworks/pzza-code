@@ -68,10 +68,13 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "Sessions live in tmux on their own device, so they keep running when PzzaCode closes or the connection drops. The switch next to a device turns it off without removing it: it then leaves pickers, usage, sync, forwarding, remote desktop and the grid until you turn it back on."
     }), "\n", _jsxs(_components.p, {
-      children: ["A Claude Code session can also ", _jsx(_components.a, {
+      children: ["A session can also ", _jsx(_components.a, {
         href: "/docs/move-claude-code-session-to-another-machine",
         children: "move to another device"
-      }), " with its uncommitted work and conversation. How this compares with relay-based remote access: ", _jsx(_components.a, {
+      }), " with its uncommitted work and conversation, and ", _jsx(_components.a, {
+        href: "/docs/handoff",
+        children: "switch to another agent or account"
+      }), " on the way. How this compares with relay-based remote access: ", _jsx(_components.a, {
         href: "/compare/pzzacode-vs-superset",
         children: "SSH devices vs relay remote access"
       }), "."]

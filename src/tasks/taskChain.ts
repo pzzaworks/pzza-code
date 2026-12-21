@@ -204,7 +204,7 @@ async function startStep(taskId: string, steps: ChainStep[], index: number): Pro
   const step = steps[index];
   const instruction = stepInstruction(item, steps, index, await stepContext(item, steps, index));
   const tiles = useStore.getState().tiles;
-  const earlier = steps.slice(0, index).reverse().find((other) => other.session && other.tileId && other.agent.id === step.agent.id && other.agent.mode === step.agent.mode
+  const earlier = steps.slice(0, index).reverse().find((other) => other.session && other.tileId && other.agent.id === step.agent.id && other.agent.mode === step.agent.mode && (other.agent.account ?? "") === (step.agent.account ?? "")
     && tiles.some((tile) => tile.id === other.tileId));
   const now = Date.now();
   if (earlier?.session && earlier.tileId) {
@@ -248,7 +248,7 @@ async function launchStep(taskId: string, index: number, session: string): Promi
     const tileId = await enqueueLaunch(async () => { await creationIdle(); return createSessionInApp({
       name: session, deviceId: item.deviceId, cwd: candidate.worktree,
       workspaceId: useStore.getState().workspaces.some((workspace) => workspace.id === item.workspaceId) ? item.workspaceId : DEFAULT_WORKSPACE_ID,
-      agent: { id: step.agent.id, mode: step.agent.mode, ...(takes && step.instruction ? { prompt: step.instruction } : {}) },
+      agent: { id: step.agent.id, mode: step.agent.mode, ...(step.agent.account ? { account: step.agent.account } : {}), ...(takes && step.instruction ? { prompt: step.instruction } : {}) },
     }); });
     useTasks.getState().updateCandidate(taskId, candidate.id, { session, tileId, agent: step.agent, promptDelivery: takes ? "command" : "pending" });
     setChain(taskId, { steps: withStep(task(taskId)?.chain?.steps ?? steps, index, { status: "running", session, tileId, startedAt: Date.now(), sawWork: undefined, note: undefined }), state: "running", handoff: undefined });

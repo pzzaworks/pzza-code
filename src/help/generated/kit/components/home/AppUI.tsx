@@ -297,7 +297,7 @@ function gridHeaderButtons(codeOpen: boolean): HeaderButton[] {
       dialog: true,
     },
     { id: "checkpoints", group: "git", icon: History, title: "Checkpoints\nNone in this folder yet. Click to save one", label: "Checkpoints", dialog: true },
-    { id: "move", group: "session", icon: FolderInput, title: "Move to workspace" },
+    { id: "move", group: "session", icon: FolderInput, title: "Move to a workspace or device, or hand over to another agent or account" },
     { id: "detach", group: "session", icon: PictureInPicture2, title: "Detach into its own window" },
     { id: "duplicate", group: "session", icon: Copy, title: "Duplicate session" },
     { id: "fullscreen", group: "view", icon: Maximize2, title: "Maximize (double-click the header)", label: "Maximize" },

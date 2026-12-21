@@ -1,33 +1,60 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, Folder, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRightLeft, Folder, Loader2, MessagesSquare, SquareTerminal } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { AsyncButton } from "../ui/AsyncButton";
 import { DeviceIcon } from "../ui/DeviceIcon";
+import { Select } from "../ui/Select";
+import { AgentIcon } from "../icons/AgentIcon";
 import { useStore } from "../state/store";
 import { deviceHost, deviceNameFor } from "../devices";
-import { checkMove, moveSession, notifyMoved, waitUntilMovable, type MoveCheck, type MovePhase } from "../sessionMove";
-import { sessionAgent } from "../../server/lib/session-agents.js";
+import { type HandoffCarry } from "../serverApi";
+import { accountAgent, accountName, accountsForAgent, isDefaultAccount, useDeviceAccounts } from "../agentAccounts";
+import { AccountSelect } from "../ui/AccountSelect";
+import { agentSelectOptions } from "../agentChoices";
+import {
+  carryChoices, checkHandoff, defaultCarry, defaultTargetAccount, handoffDevices, notifyHandoff, runHandoff, waitUntilReady,
+  type HandoffCheck, type HandoffPhase, type HandoffPlan,
+} from "../sessionMove";
+import { agentTakesPrompt, sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
 
-const modeLabel = (mode: string) => sessionAgent("claude")?.modes.find((item) => item.id === mode)?.label ?? mode;
-
-const PHASES: Record<MovePhase, string> = {
-  work: "Copying the work and conversation…",
-  start: "Starting the session on the new device…",
+const PHASES: Record<HandoffPhase, string> = {
+  work: "Carrying the work and the conversation…",
+  start: "Starting the new session…",
+  prompt: "Pointing the agent at its handoff…",
   stop: "Stopping the original session…",
 };
 
+const CARRY_LABELS: Record<HandoffCarry, { label: string; sub: string }> = {
+  conversation: { label: "Same conversation", sub: "Copied in the agent's own format and reopened by its id" },
+  brief: { label: "Handoff brief", sub: "The request, conversation so far, plan and working tree, for the agent to read first" },
+  none: { label: "Only the work", sub: "The checkout moves; the shell starts fresh there" },
+};
+
+const label = (agent: SessionAgentId | null) => (agent ? sessionAgent(agent)?.label ?? agent : "Terminal");
+const since = (at: number) => {
+  if (!at) return undefined;
+  const minutes = Math.round((Date.now() - at) / 60_000);
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.round(minutes / 60)} h ago` : `${Math.round(minutes / 1440)} d ago`;
+};
+
 /**
- * Move a tile's session to another device: what moves and what does not,
- * laid out like Settings, then the move itself. A busy agent is waited for
- * ("Move when idle") instead of being cut off mid-turn.
+ * Hand a tile's session over to another device, account or agent, or any
+ * mix of them: the choice, what travels and what does not, laid out like
+ * Settings, then the handoff itself. A busy agent is waited for ("Hand over
+ * when idle") instead of being cut off mid-turn.
  */
-export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: string; deviceId: string; onClose: () => void }) {
-  const device = useStore((s) => s.activeDevices.find((item) => item.id === deviceId));
+export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: string; deviceId?: string; onClose: () => void }) {
   const devices = useStore((s) => s.devices);
   const title = useStore((s) => s.tileTitles[tileId]);
-  const [check, setCheck] = useState<MoveCheck | null>(null);
+  const [check, setCheck] = useState<HandoffCheck | null>(null);
+  const [targetDeviceId, setTargetDeviceId] = useState<string | null>(deviceId ?? null);
+  const [targetAgent, setTargetAgent] = useState<SessionAgentId | null | undefined>(undefined);
+  const [targetMode, setTargetMode] = useState<string | null>(null);
+  const [accountDir, setAccountDir] = useState<string | null | undefined>(undefined);
+  const [carry, setCarry] = useState<HandoffCarry | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
-  const [phase, setPhase] = useState<MovePhase | null>(null);
+  const [phase, setPhase] = useState<HandoffPhase | null>(null);
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const busy = waiting || phase !== null;
@@ -35,93 +62,196 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
   useEffect(() => {
     const abort = new AbortController();
     controller.current = abort;
-    void checkMove(tileId, abort.signal).then((result) => { if (!abort.signal.aborted) setCheck(result); }).catch(() => {
+    void checkHandoff(tileId, abort.signal).then((result) => {
+      if (abort.signal.aborted) return;
+      setCheck(result);
+      if (!result.ok) return;
+      // The tile's own device unless the menu picked one; the same agent and mode to start with.
+      setTargetDeviceId((current) => current ?? useStore.getState().activeDevices.find((device) => deviceHost(device) === result.plan.host)?.id ?? null);
+      setTargetAgent((current) => (current === undefined ? result.plan.agent : current));
+      setTargetMode((current) => current ?? result.plan.mode);
+      setConversationId(result.plan.conversation?.id ?? null);
+    }).catch(() => {
       if (!abort.signal.aborted) setCheck({ ok: false, reason: "Could not read what this session is running." });
     });
     return () => abort.abort();
   }, [tileId]);
 
+  const allDevices = useStore((s) => s.activeDevices);
+  const device = allDevices.find((item) => item.id === targetDeviceId);
+  const host = device ? deviceHost(device) : null;
+
+  // The target device's accounts for the agents that have them.
+  const accounts = useDeviceAccounts(host);
+
+  const basePlan = check?.ok ? check.plan : null;
+  // The conversation the user picked among the folder's recent ones.
+  const plan: HandoffPlan | null = useMemo(() => {
+    if (!basePlan) return null;
+    const picked = basePlan.conversations.find((item) => item.id === conversationId);
+    return picked && picked.id !== basePlan.conversation?.id ? { ...basePlan, conversation: picked } : basePlan;
+  }, [basePlan, conversationId]);
+
+  const agent = targetAgent === undefined ? plan?.agent ?? null : targetAgent;
+  const agentAccounts = accountsForAgent(accounts ?? [], agent);
+  const accountDefinition = accountAgent(agent);
+  const hasAccounts = !!accountDefinition;
+  const fallbackAccount = plan && accounts ? defaultTargetAccount(plan, agent, accounts) : null;
+  const account = accountDir === undefined ? fallbackAccount : agentAccounts.find((item) => item.dir === accountDir) ?? null;
+  const definition = agent ? sessionAgent(agent) : undefined;
+  const mode = definition ? sessionAgentMode(definition, agent === plan?.agent || targetMode ? targetMode : undefined) : null;
+  const target = device ? { device, agent, mode: mode?.id ?? null, account: hasAccounts ? account : null } : null;
+  const choices = plan && target ? carryChoices(plan, target) : null;
+  const chosenCarry = carry && choices?.[carry] === null ? carry : plan && target ? defaultCarry(plan, target) : null;
+
   const run = async () => {
-    if (!device || !check?.ok) return;
+    if (!plan || !target || !chosenCarry) return;
     const abort = new AbortController();
     controller.current = abort;
     setError(null);
     try {
-      let ready: MoveCheck = check;
-      if (check.plan.wait) {
+      let ready: HandoffCheck = { ok: true, plan };
+      if (plan.wait) {
         setWaiting(true);
-        ready = await waitUntilMovable(tileId, abort.signal, setCheck);
+        ready = await waitUntilReady(tileId, abort.signal, setCheck);
         setWaiting(false);
         if (!ready.ok) { setCheck(ready); return; }
+        ready = { ok: true, plan: { ...ready.plan, conversation: plan.conversation } };
       }
-      const outcome = await moveSession(ready.plan, device, setPhase, abort.signal);
-      notifyMoved(ready.plan, device, outcome);
+      const full = { ...target, carry: chosenCarry };
+      const outcome = await runHandoff(ready.plan, full, setPhase, abort.signal);
+      notifyHandoff(ready.plan, full, outcome);
       onClose();
     } catch (failure) {
       if (abort.signal.aborted) return;
-      setError(failure instanceof Error ? failure.message : "Could not move the session.");
+      setError(failure instanceof Error ? failure.message : "Could not hand the session over.");
     } finally {
       setWaiting(false);
       setPhase(null);
     }
   };
 
-  // Waiting can be called off; a move that is copying or starting runs to the end.
+  // Waiting can be called off; a handoff that is copying or starting runs to the end.
   const cancel = () => {
     if (phase !== null) return;
     controller.current?.abort();
     onClose();
   };
 
-  const plan = check?.ok ? check.plan : null;
   const from = plan ? deviceNameFor(devices, plan.host || undefined) : "";
+  const moving = !!plan && host !== null && host !== plan.host;
+  const sameEverything = !!plan && !!target && !moving && agent === plan.agent && (account?.dir ?? null) === (plan.conversation?.account ?? null) && chosenCarry !== "brief";
+  const action = !plan || !device ? "" : plan.wait ? "Hand over when idle"
+    : moving && agent === plan.agent && chosenCarry !== "brief" ? `Move to ${device.name}` : agent ? `Hand over to ${label(agent)}` : `Move to ${device.name}`;
+
   return (
-    <Modal open onClose={cancel} pending={phase !== null} title="Move session" icon={ArrowRightLeft} className="settings-dialog">
+    <Modal open onClose={cancel} pending={phase !== null} title="Hand over session" icon={ArrowRightLeft} className="settings-dialog">
       <div className="settings-hub-content">
         {!check ? (
           <p className="pj-scan-status" role="status"><Loader2 size={14} className="sw-spin" /> Checking the session…</p>
         ) : !check.ok ? (
           <p className="set-note" role="alert">{check.reason}</p>
-        ) : plan && device ? (
+        ) : plan ? (
           <>
             <section className="settings-section">
               <h3>{title ?? plan.session}</h3>
               <div className="settings-row">
                 <div className="settings-row-copy">
-                  <span>Device</span>
+                  <span>Running now</span>
                   <span className="sync-devices">
+                    <span>{plan.agent ? <AgentIcon id={plan.agent} size={13} /> : <SquareTerminal size={13} aria-hidden="true" />} {label(plan.agent)}</span>
                     <span><DeviceIcon host={plan.host} /> {from}</span>
-                    <span aria-hidden="true">→</span>
-                    <span><DeviceIcon host={deviceHost(device)} /> {device.name}</span>
+                    <span><Folder size={13} aria-hidden="true" /> {plan.folder}</span>
                   </span>
                 </div>
               </div>
-              <div className="settings-row">
-                <div className="settings-row-copy"><span><Folder aria-hidden="true" /> {plan.folder}</span><small>The same place in the home folder on {device.name}. It is cloned there if it is missing.</small></div>
-              </div>
-            </section>
-            <section className="settings-section">
-              <h3>What moves</h3>
-              <div className="settings-row">
-                <div className="settings-row-copy"><span>Branch, commits and uncommitted files</span><small>Including untracked files. Ignored files such as .env stay; Project Sync copies those.</small></div>
-              </div>
-              {plan.conversation ? (
-                <div className="settings-row">
-                  <div className="settings-row-copy"><span>Claude Code conversation</span><small>With its subagent transcripts, tool output and file history, resumed in {modeLabel(plan.conversation.mode)} mode.</small></div>
+              {plan.conversations.length > 1 && !plan.reported ? (
+                <div className="settings-form">
+                  <label className="settings-field"><span>Conversation</span>
+                    <Select value={conversationId ?? ""} ariaLabel="Conversation to hand over" disabled={busy}
+                      options={plan.conversations.map((item) => ({ value: item.id, label: item.title || item.id, sub: since(item.lastAt), icon: <MessagesSquare size={13} /> }))}
+                      onChange={setConversationId} />
+                  </label>
                 </div>
               ) : null}
+              {plan.agent && !plan.reported && plan.conversation ? (
+                <p className="set-note">{label(plan.agent)} does not say which conversation it is in, so the newest one in this folder is used. Pick another if that is not the one.</p>
+              ) : null}
+            </section>
+
+            <section className="settings-section">
+              <h3>Hand over to</h3>
+              <div className="settings-form">
+                <label className="settings-field"><span>Device</span>
+                  <Select value={targetDeviceId ?? ""} ariaLabel="Target device" disabled={busy} placeholder="Choose a device"
+                    options={handoffDevices().map((item) => ({ value: item.id, label: item.name, sub: deviceHost(item) === plan.host ? "This session's device" : undefined, icon: <DeviceIcon device={item} /> }))}
+                    onChange={(id) => { setTargetDeviceId(id); setAccountDir(undefined); setCarry(null); }} />
+                </label>
+                <label className="settings-field"><span>Agent</span>
+                  <Select value={agent ?? ""} ariaLabel="Target agent" disabled={busy} searchable
+                    options={[
+                      ...(plan.agent ? [] : [{ value: "", label: "Terminal", icon: <SquareTerminal size={13} /> }]),
+                      ...agentSelectOptions().map((option) => ({ ...option, sub: option.value === plan.agent ? "Same agent" : undefined, icon: <AgentIcon id={option.value} size={13} /> })),
+                    ]}
+                    onChange={(id) => { setTargetAgent(sessionAgent(id)?.id ?? null); setTargetMode(null); setAccountDir(undefined); setCarry(null); }} />
+                </label>
+                {agent && accountDefinition ? (
+                  <label className="settings-field"><span>Account</span>
+                    <AccountSelect agent={agent} accounts={accounts} ariaLabel="Target account" className="" disabled={busy}
+                      value={account && !isDefaultAccount(accountDefinition, account.dir) ? account.dir : ""}
+                      onChange={(dir) => { setAccountDir(dir || null); setCarry(null); }} />
+                  </label>
+                ) : null}
+                {definition && definition.modes.length > 1 ? (
+                  <label className="settings-field"><span>Mode</span>
+                    <Select value={mode?.id ?? ""} ariaLabel={`${definition.label} mode`} disabled={busy}
+                      options={definition.modes.map((item) => ({ value: item.id, label: item.label, sub: item.description }))}
+                      onChange={setTargetMode} />
+                  </label>
+                ) : null}
+                {choices ? (
+                  <label className="settings-field"><span>Carry</span>
+                    <Select value={chosenCarry ?? ""} ariaLabel="What travels" disabled={busy} placeholder="Nothing to hand over"
+                      options={(["conversation", "brief", "none"] as const).filter((item) => choices[item] === null).map((item) => ({ value: item, ...CARRY_LABELS[item] }))}
+                      onChange={(value) => setCarry(value as HandoffCarry)} />
+                  </label>
+                ) : null}
+              </div>
+              {mode?.approval === "bypass" ? <p className="set-note" role="note">{mode.label} runs every command without asking.</p> : null}
+            </section>
+
+            <section className="settings-section">
+              <h3>What travels</h3>
+              {moving ? (
+                <div className="settings-row">
+                  <div className="settings-row-copy"><span>Branch, commits and uncommitted files</span><small>To the same place in the home folder on {device?.name}, cloned there if it is missing. Ignored files such as .env stay; Project Sync copies those. Anything {device?.name}'s checkout has of its own is saved as a checkpoint first.</small></div>
+                </div>
+              ) : null}
+              {chosenCarry === "conversation" ? (
+                <div className="settings-row">
+                  <div className="settings-row-copy"><span>The {label(agent)} conversation</span><small>{agent === "claude" ? "With its subagent transcripts, tool output, file history and todos" : "Its rollout and thread name"}, into {account ? accountName(account) : "the default account"}, reopened in {mode?.label ?? "its"} mode.</small></div>
+                </div>
+              ) : chosenCarry === "brief" ? (
+                <div className="settings-row">
+                  <div className="settings-row-copy"><span>A handoff brief for {label(agent)}</span><small>
+                    {plan.readable ? `The original request, the ${label(plan.agent)} conversation so far, its plan and the working tree` : "The working tree and the end of the terminal's history"}, written privately on {device?.name}. Secrets are masked.
+                    {agent && definition && !agentTakesPrompt(definition) ? ` ${definition.label} takes no starting prompt, so the pointer to the brief is typed in once it runs.` : ` ${label(agent)} starts with a prompt to read it first.`}
+                  </small></div>
+                </div>
+              ) : null}
+              {choices?.conversation && agent === plan.agent && plan.agent && chosenCarry !== "conversation" ? <p className="set-note">{choices.conversation}</p> : null}
+              {sameEverything ? <p className="set-note">Choose another device, agent or account to hand the session to.</p> : null}
               <p className="set-note">
-                Anything {device.name}'s checkout has of its own is saved as a checkpoint first. The original session stops once the new one runs, unless it was used meanwhile.
-                {plan.conversation ? " Background commands Claude Code started in it stop with it." : ""}
+                The original session stops once the new one runs, unless it was used meanwhile.
+                {plan.agent ? ` Background commands ${label(plan.agent)} started in it stop with it.` : ""}
+                {plan.agent && !plan.idleKnown ? ` PzzaCode cannot tell whether ${label(plan.agent)} is mid-turn: let it finish first.` : ""}
               </p>
             </section>
             {plan.wait ? (
-              <p className="set-note" role="status">{plan.wait} {waiting ? "Waiting for it to finish…" : "Move when idle waits for it to finish, so no turn or subagent is cut off."}</p>
+              <p className="set-note" role="status">{plan.wait} {waiting ? "Waiting for it to finish…" : "Hand over when idle waits for it to finish, so no turn or subagent is cut off."}</p>
             ) : null}
           </>
-        ) : (
-          <p className="set-note" role="alert">That device is turned off or no longer configured.</p>
-        )}
+        ) : null}
         {phase ? <p className="pj-scan-status" role="status"><Loader2 size={14} className="sw-spin" /> {PHASES[phase]}</p> : null}
         {error ? <p className="set-note" role="alert">{error}</p> : null}
       </div>
@@ -129,8 +259,8 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
         <div className="modal-actions">
           <button type="button" className="btn" disabled={phase !== null} onClick={cancel}>{waiting ? "Stop waiting" : "Cancel"}</button>
           {plan && device ? (
-            <AsyncButton className="btn btn-accent" loading={busy} disabled={busy} icon={ArrowRightLeft} onClick={() => void run()}>
-              {plan.wait ? "Move when idle" : `Move to ${device.name}`}
+            <AsyncButton className="btn btn-accent" loading={busy} disabled={busy || !chosenCarry || sameEverything} icon={ArrowRightLeft} onClick={() => void run()}>
+              {action}
             </AsyncButton>
           ) : null}
         </div>

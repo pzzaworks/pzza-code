@@ -7,6 +7,7 @@ import { SESSION_NAME_SCHEMA } from "./session-name.js";
 import { THEME_APP_COMMANDS, THEME_ID_PATTERN } from "./app-control-theme-schema.js";
 import { AGENT_SESSIONS_APP_COMMANDS } from "./app-control-agent-sessions-schema.js";
 import { checkSchema } from "./schema-check.js";
+import { SESSION_AGENT_IDS } from "./session-agents.js";
 
 // Shared bounded schemas drive server validation, frontend validation and tools.
 const command = (description, properties = {}, required = []) => ({ description, type: "object", properties, required, additionalProperties: false });
@@ -117,11 +118,16 @@ export const APP_COMMANDS = {
     deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
     name: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
   }, ["deviceId","name"]),
-  move_session_to_device: command("Move an open terminal tile's session to another device: its Git checkout (branch, commits, uncommitted and untracked files) and, for Claude Code, its conversation with subagent transcripts, resumed there by id; the original session stops once the new one runs. Only a one-window, one-pane session at a shell prompt or running Claude Code can move. A busy agent is waited for when waitForIdle is true, otherwise refused. Returns at once with a moveId; read get_state runtime.sessionMoves for its progress. The user confirms in the app first.", {
+  hand_off_session: command("Hand an open terminal tile's session over to another device, another agent or another account, or any mix of them. On another device its Git checkout (branch, commits, uncommitted and untracked files) moves along. The same Claude Code or Codex agent continues the same conversation, copied into the target account and reopened by id (carry conversation); any of the catalog agents can instead pick it up from a handoff brief written on the target device with the original request, the conversation so far, the plan and the working tree (carry brief); a shell can move with only its work (carry none). Omitted fields keep the tile's device, agent and mode, use the target account of the same folder name, and the best carry. account is an absolute account folder on the target device from its account list, or empty for the default account. agent terminal keeps a shell. conversationId picks one of the folder's recent conversations for an agent that does not report its own. The original session stops once the new one runs. Only a one-window, one-pane session can be handed over; a busy Claude Code is waited for when waitForIdle is true, otherwise refused. Returns at once with a handoffId; read get_state runtime.sessionHandoffs for its progress. The user confirms in the app first.", {
     tileId: {"type":"string","minLength":1,"maxLength":512,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
     deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
+    agent: { type: "string", enum: ["terminal", ...SESSION_AGENT_IDS] },
+    mode: {"type":"string","minLength":1,"maxLength":64,"pattern":"^[A-Za-z][A-Za-z0-9_-]*$"},
+    account: {"type":"string","maxLength":160,"pattern":"^(?:/[A-Za-z0-9_@%+:,./-]+)?$"},
+    carry: { type: "string", enum: ["conversation", "brief", "none"] },
+    conversationId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9][A-Za-z0-9_.:-]*$"},
     waitForIdle: {"type":"boolean"},
-  }, ["tileId","deviceId"]),
+  }, ["tileId"]),
   set_connection: command("Select a configured device as the default terminal connection.", {
     deviceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
   }, ["deviceId"]),

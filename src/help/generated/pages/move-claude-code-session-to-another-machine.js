@@ -120,7 +120,7 @@ function _createMdxContent(props) {
           }), _jsx(_components.td, {
             children: "Yes, shown as uncommitted again on the target"
           }), _jsx(_components.td, {
-            children: "Yes, for Claude Code"
+            children: "Yes, for Claude Code and Codex; any other agent continues from a handoff brief"
           })]
         })]
       })]
@@ -199,7 +199,7 @@ function _createMdxContent(props) {
           children: "add a device over SSH"
         }), "."]
       }), "\n", _jsx(_components.li, {
-        children: "The session runs Claude Code, or is sitting at a shell prompt."
+        children: "The session runs a coding agent, or is sitting at a shell prompt."
       }), "\n", _jsx(_components.li, {
         children: "Its folder is a Git repository with at least one commit, inside your home folder. The session moves to the same place, relative to the home folder, on the target."
       }), "\n"]
@@ -209,7 +209,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.ol, {
       children: ["\n", _jsxs(_components.li, {
         children: ["In the session's tile header, click the move button (", _jsx(_components.strong, {
-          children: "Move to workspace or device"
+          children: "Move or hand over"
         }), ")."]
       }), "\n", _jsxs(_components.li, {
         children: ["Under ", _jsx(_components.strong, {
@@ -217,10 +217,17 @@ function _createMdxContent(props) {
         }), ", pick the machine to move to."]
       }), "\n", _jsxs(_components.li, {
         children: ["The ", _jsx(_components.strong, {
-          children: "Move session"
-        }), " dialog checks the session and lists ", _jsx(_components.strong, {
-          children: "What moves"
-        }), ": the branch, commits and uncommitted files, and the Claude Code conversation, with the mode it resumes in."]
+          children: "Hand over session"
+        }), " dialog checks the session, keeps its agent, mode and account, and lists ", _jsx(_components.strong, {
+          children: "What travels"
+        }), ": the branch, commits and uncommitted files, and the Claude Code conversation. Change ", _jsx(_components.strong, {
+          children: "Agent"
+        }), " or ", _jsx(_components.strong, {
+          children: "Account"
+        }), " there to hand the session to another one on the way (", _jsx(_components.a, {
+          href: "/docs/handoff",
+          children: "Session handoff"
+        }), ")."]
       }), "\n", _jsxs(_components.li, {
         children: ["Press ", _jsx(_components.strong, {
           children: "Move to"
@@ -229,11 +236,11 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "Claude Code continues the same conversation, by its id, in the same permission mode."
     }), "\n", _jsx(_components.h3, {
-      id: "move-when-idle",
-      children: "Move when idle"
+      id: "hand-over-when-idle",
+      children: "Hand over when idle"
     }), "\n", _jsxs(_components.p, {
       children: ["If Claude is in the middle of a turn, or waiting for an answer to a permission prompt, the button reads ", _jsx(_components.strong, {
-        children: "Move when idle"
+        children: "Hand over when idle"
       }), ". PzzaCode then waits until the agent is idle, so no turn, subagent or prompt is cut off, and moves it then. ", _jsx(_components.strong, {
         children: "Stop waiting"
       }), " cancels."]
@@ -281,8 +288,12 @@ function _createMdxContent(props) {
           })]
         })]
       })]
-    }), "\n", _jsx(_components.p, {
-      children: "If the project is missing on the target, PzzaCode clones it from origin there first. If the target has no folder for the same Claude account, the session resumes under the default account and the notice says so."
+    }), "\n", _jsxs(_components.p, {
+      children: ["If the project is missing on the target, PzzaCode clones it from origin there first. The ", _jsx(_components.strong, {
+        children: "Account"
+      }), " picker lists the target's own accounts and starts on the folder of the same name, such as ", _jsx(_components.code, {
+        children: "~/.claude-work"
+      }), "; when the target has none, the session resumes under its default account unless you pick another."]
     }), "\n", _jsx(_components.h2, {
       id: "how-the-move-keeps-your-work-safe",
       children: "How the move keeps your work safe"
@@ -312,8 +323,11 @@ function _createMdxContent(props) {
       id: "limits",
       children: "Limits"
     }), "\n", _jsxs(_components.ul, {
-      children: ["\n", _jsx(_components.li, {
-        children: "Only Claude Code sessions and plain shell sessions can move. Codex and the other agents do not tell PzzaCode which conversation they are in, so their conversations cannot continue on another device."
+      children: ["\n", _jsxs(_components.li, {
+        children: ["Claude Code and Codex conversations move in their own format and continue by their id. Every other agent continues on the target from a ", _jsx(_components.a, {
+          href: "/docs/handoff",
+          children: "handoff brief"
+        }), " with the request, the conversation so far, the plan and the working tree, since their own stores cannot be copied safely."]
       }), "\n", _jsx(_components.li, {
         children: "The session must have one window and one pane: close extra windows and un-split panes first."
       }), "\n", _jsx(_components.li, {
@@ -415,7 +429,19 @@ function _createMdxContent(props) {
       id: "can-i-move-a-codex-session-the-same-way",
       children: "Can I move a Codex session the same way?"
     }), "\n", _jsx(_components.p, {
-      children: "No. Codex does not tell PzzaCode which conversation it is in, so its conversation cannot continue on another device. Only Claude Code sessions and plain shell sessions can move."
+      children: "Yes. Codex moves with its rollout and continues the same conversation by its id. Gemini CLI, OpenCode and every other agent move too, and continue from a handoff brief written on the target device."
+    }), "\n", _jsx(_components.h3, {
+      id: "can-the-session-switch-to-another-agent-or-account-while-it-moves",
+      children: "Can the session switch to another agent or account while it moves?"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Yes. In the same dialog, pick another ", _jsx(_components.strong, {
+        children: "Agent"
+      }), " or ", _jsx(_components.strong, {
+        children: "Account"
+      }), " for the target: Claude Code can continue under your work account on the other machine, or Codex can pick the session up there from a handoff brief. See ", _jsx(_components.a, {
+        href: "/docs/handoff",
+        children: "Session handoff"
+      }), "."]
     }), "\n", _jsx(_components.h3, {
       id: "what-happens-to-the-original-session-after-the-move",
       children: "What happens to the original session after the move?"

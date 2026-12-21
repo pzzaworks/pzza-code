@@ -26,6 +26,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import {
   Activity,
+  ArrowRightLeft,
   ArrowUpRight,
   AudioLines,
   Bell,
@@ -884,6 +885,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   help(Bell, "Notifications", "Agents & activity", "notifications"),
   help(Gauge, "Usage limits", "Agents & activity", "usage"),
   help(UsersRound, "Multi-account", "Agents & activity", "multiaccount"),
+  help(ArrowRightLeft, "Session handoff", "Agents & activity", "handoff"),
   help(Mic, "Dictation", "Voice dictation", "dictation"),
   help(AudioLines, "Languages & mic", "Voice dictation", "languages"),
   help(HardDrive, "Devices", "Connections", "devices"),

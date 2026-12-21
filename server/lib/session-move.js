@@ -1,9 +1,10 @@
 // Moving a session's work to another device: the Git checkout it works in
-// (branch, commits and uncommitted files) and, for Claude Code, the
-// conversation with its subagent transcripts and file history, so the agent
-// can be resumed there by id. Devices never talk to each other: every byte is
-// streamed from the source device through this agent into the target device,
-// over the same ssh paths the other Git routes use, and never stored here.
+// (branch, commits and uncommitted files). Devices never talk to each other:
+// every byte is streamed from the source device through this agent into the
+// target device, over the same ssh paths the other Git routes use, and never
+// stored here. The conversation the session's agent is in travels separately
+// (session-carry.js), in the `prepare` step below, as part of a handoff
+// (session-handoff.js).
 //
 // Steps, each one fixed /bin/sh script with positional arguments:
 // 1. Source: snapshot the working tree exactly as checkpoints do (tracked
@@ -11,11 +12,9 @@
 //    on HEAD, kept at refs/pzzacode/move/<id>. Nothing the user sees changes.
 // 2. Target: read its home folder and check no program runs in the mapped
 //    folder there.
-// 3. Claude Code: the conversation, its subagent transcripts and tool output,
-//    file history and todos are streamed as a tar into a private temporary
-//    folder on the target, checked (regular files only) and moved into the
-//    target's Claude config folder. This only adds files, so a failure here
-//    leaves the target's checkout as it was.
+// 3. `prepare` (the caller's): anything that only adds files on the target,
+//    such as the agent's conversation, so a failure there leaves the target's
+//    checkout as it was.
 // 4. A Git bundle of the branch and that commit is streamed source -> target:
 //    first a thin one (commits origin lacks), the whole history only when the
 //    target cannot complete the thin one. A missing checkout is cloned from
@@ -30,55 +29,31 @@
 // The source checkout is never written apart from its move ref, which is
 // removed once the target holds the commits. Starting the agent on the
 // target and stopping the source session are up to the app.
-import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { CHECKPOINT_PRELUDE } from "./checkpoints.js";
-import { remoteGitReviewCommand } from "./git-review.js";
-import { IS_CLIENT, DEVBOX } from "./config.js";
-import { SSH_TOKEN, deviceEnv } from "./shell.js";
-import { SESSION_AGENTS, validAgentAccount } from "./session-agents.js";
+import { SSH_TOKEN } from "./shell.js";
 import { paneProbe } from "./projects.js";
+import { CONTROL, SCRIPT_LIMITS, SessionMoveError, pipeScripts, runScript, sections, senderFailed } from "./session-scripts.js";
+
+export { SessionMoveError } from "./session-scripts.js";
 
 export const MOVE_LIMITS = {
-  inspectMs: 60_000,
+  inspectMs: SCRIPT_LIMITS.inspectMs,
   applyMs: 120_000,
-  transferMs: 15 * 60_000,
+  transferMs: SCRIPT_LIMITS.transferMs,
   bundleBytes: 4 * 1024 * 1024 * 1024,
-  transcriptBytes: 1024 * 1024 * 1024,
-  buffer: 1024 * 1024,
   folder: 4096,
-  reason: 2000,
+  reason: SCRIPT_LIMITS.reason,
 };
 
-export class SessionMoveError extends Error {
-  constructor(message, status = 409) {
-    super(message);
-    this.status = status;
-  }
-}
-
-const CLAUDE = SESSION_AGENTS.find((agent) => agent.id === "claude");
-const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const MOVE_ID = /^[0-9a-f]{16}$/;
-// Where a Claude Code conversation lives inside its config folder. Claude
-// names the folder after the working directory with every other character
-// turned into "-", so only those characters can appear.
-const TRANSCRIPT = /^projects\/[A-Za-z0-9._-]{1,255}\/[0-9a-fA-F-]{36}\.jsonl$/;
 
-const RS = "\u001e";
 const V = (expression) => `\${${expression}}`;
-
-// Claude's folder name for a working directory (see claudeProjectSlug in
-// agent-usage/claude.js). Claude also finds a conversation by id from any
-// folder, so an approximate name still resumes.
-export const claudeProjectSlug = (cwd) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
 // ------------------------------------------------------------------ scripts
 
-// $1 folder, $2 move id, $3 conversation id or "", $4 Claude config folder
-// or "" (the default ~/.claude). Snapshots the working tree into a commit at
+// $1 folder, $2 move id. Snapshots the working tree into a commit at
 // refs/pzzacode/move/$2 and reports what the target needs.
 export const SOURCE_SCRIPT = `${CHECKPOINT_PRELUDE}lock || exit $?
 here=$(cd -P -- "$1" 2>/dev/null && pwd -P) || exit 3
@@ -104,13 +79,6 @@ emit origin "$src_origin"
 emit work "$wip"
 emit changes "$((changes))"
 emit skipped "$skipped"
-if [ -n "$3" ]; then
-  cfg=$4
-  [ -n "$cfg" ] || cfg="$HOME/.claude"
-  for f in "$cfg"/projects/*/"$3".jsonl; do
-    if [ -f "$f" ] && [ ! -L "$f" ]; then emit transcript "${V('f#"$cfg"/')}"; break; fi
-  done
-fi
 exit 0`;
 
 // $1 top-level folder, $2 move id, $3 branch or "", $4 "thin" or "full".
@@ -135,13 +103,11 @@ export const SOURCE_CLEANUP_SCRIPT = `cd -P -- "$1" 2>/dev/null || exit 0
 git update-ref -d "refs/pzzacode/move/$2" 2>/dev/null
 exit 0`;
 
-// $1 a Claude Code account folder name or "". Prints the target's home
-// folder, whether that account folder exists there, and its panes' commands
-// and folders (from `probe`, the same listing Project Sync reads) for the
-// busy check before anything is written.
+// Prints the target's home folder and its panes' commands and folders (from
+// `probe`, the same listing Project Sync reads) for the busy check before
+// anything is written.
 export function targetProbeScript(probe) {
   return `printf '\\036home\\n%s\\n' "$HOME"
-if [ -n "$1" ] && [ -d "$HOME/$1" ] && [ ! -L "$HOME/$1" ]; then printf '\\036account\\n1\\n'; fi
 printf '\\036panes\\n'
 { ${probe}; } 2>/dev/null | head -c 262144
 exit 0`;
@@ -239,46 +205,6 @@ prune
 emit done 1
 exit 0`;
 
-// $1 Claude config folder, $2 transcript path inside it, $3 conversation id.
-// Writes a tar of the conversation, its subagent transcripts and tool output
-// (the folder named after it), its file history and its todo lists.
-export const TRANSCRIPT_PACK_SCRIPT = `export LC_ALL=C
-cd -P -- "$1" 2>/dev/null || exit 60
-[ -f "$2" ] && [ ! -L "$2" ] || exit 64
-set -- "$2" "$3"
-id=$2
-dir=${V("1%.jsonl")}
-[ -d "$dir" ] && [ ! -L "$dir" ] && set -- "$@" "$dir"
-[ -d "file-history/$id" ] && [ ! -L "file-history/$id" ] && set -- "$@" "file-history/$id"
-for todo in todos/"$id"-*.json; do [ -f "$todo" ] && [ ! -L "$todo" ] && set -- "$@" "$todo"; done
-first=$1
-shift 2
-exec tar -cf - "$first" "$@"`;
-
-// $1 Claude config folder on the target, $2 the transcript's path on the
-// source, $3 conversation id, $4 the target's folder name for the session's
-// working directory. Reads the tar on stdin into a private temporary folder,
-// refuses anything but regular files and folders, then moves the known
-// pieces into place.
-export const TRANSCRIPT_UNPACK_SCRIPT = `export LC_ALL=C
-umask 077
-case $1 in "$HOME"/*) ;; *) exit 40 ;; esac
-mkdir -p -- "$1" 2>/dev/null || exit 61
-tmp=$(mktemp -d "$1/.pzza-move.XXXXXX") || exit 61
-trap 'rm -rf -- "$tmp"' EXIT
-trap 'exit 129' HUP INT TERM PIPE
-tar -xf - -C "$tmp" 2>/dev/null || exit 62
-[ -z "$(find "$tmp" ! -type f ! -type d -print 2>/dev/null | head -n 1)" ] || exit 63
-[ -f "$tmp/$2" ] || exit 64
-dest="$1/projects/$4"
-mkdir -p -- "$dest" || exit 61
-mv -f -- "$tmp/$2" "$dest/$3.jsonl" || exit 61
-sub="$tmp/${V("2%.jsonl")}"
-if [ -d "$sub" ]; then rm -rf -- "$dest/$3"; mv -- "$sub" "$dest/$3" || exit 61; fi
-if [ -d "$tmp/file-history/$3" ]; then mkdir -p -- "$1/file-history" && rm -rf -- "$1/file-history/$3" && mv -- "$tmp/file-history/$3" "$1/file-history/$3" || exit 61; fi
-for todo in "$tmp"/todos/"$3"-*.json; do [ -f "$todo" ] || continue; mkdir -p -- "$1/todos" && mv -f -- "$todo" "$1/todos/" || exit 61; done
-exit 0`;
-
 // $1 target top-level folder. Removes a checkout this move cloned when the
 // move then failed, but only while it is still empty: nothing but .git in
 // the folder and nothing in its index, so no file of anyone's is ever lost.
@@ -289,96 +215,7 @@ export const EMPTY_CLONE_CLEANUP_SCRIPT = `case $1 in "$HOME"/*) ;; *) exit 0 ;;
 rm -rf -- "$1"
 exit 0`;
 
-// ------------------------------------------------------------------ runners
-
-const isLocal = (host) => !host && !IS_CLIENT;
-
-function command(host, script, args) {
-  return isLocal(host)
-    ? ["/bin/sh", ["-c", script, "pzza-move", ...args]]
-    : remoteGitReviewCommand(host, script, args);
-}
-
-// One script, output collected. Resolves { code, stdout, stderr }; rejects
-// only when the device cannot be reached or the script runs too long.
-function runScript(host, script, args, { timeout = MOVE_LIMITS.inspectMs, exec = execFile } = {}) {
-  const [cmd, cmdArgs] = command(host, script, args);
-  return new Promise((resolve, reject) => {
-    exec(cmd, cmdArgs, { env: deviceEnv(host || (IS_CLIENT ? DEVBOX : "")), timeout, maxBuffer: MOVE_LIMITS.buffer, encoding: "buffer" }, (error, stdout, stderr) => {
-      const code = error ? error.code : 0;
-      if (error && (typeof code !== "number" || (code === 255 && !isLocal(host)) || error.killed)) {
-        reject(new SessionMoveError(error.killed ? "The device did not answer in time." : "Could not reach the device.", 503));
-        return;
-      }
-      resolve({ code, stdout: Buffer.from(stdout ?? ""), stderr: Buffer.from(stderr ?? "") });
-    });
-  });
-}
-
-// Streams one script's stdout into another's stdin, on two devices, never
-// holding more than a pipe buffer here. Resolves both exit codes and the
-// receiver's output; an overrun or timeout stops both sides.
-function pipeScripts(from, to, { limit, timeout = MOVE_LIMITS.transferMs, spawnImpl = spawn } = {}) {
-  return new Promise((resolve) => {
-    const [fromCmd, fromArgs] = command(from.host, from.script, from.args);
-    const [toCmd, toArgs] = command(to.host, to.script, to.args);
-    const source = spawnImpl(fromCmd, fromArgs, { env: deviceEnv(from.host || (IS_CLIENT ? DEVBOX : "")), stdio: ["ignore", "pipe", "pipe"] });
-    const target = spawnImpl(toCmd, toArgs, { env: deviceEnv(to.host || (IS_CLIENT ? DEVBOX : "")), stdio: ["pipe", "pipe", "pipe"] });
-    const out = [];
-    let errText = "";
-    let bytes = 0;
-    let failure = null;
-    let sourceCode = null;
-    let targetCode = null;
-    // Set when the receiver ended first and the sender was stopped for it:
-    // the sender's exit then says nothing, the receiver's code is the reason.
-    let sourceStopped = false;
-    let done = 0;
-    const stop = (reason) => {
-      if (!failure) failure = reason;
-      source.kill();
-      target.kill();
-    };
-    const timer = setTimeout(() => stop("timeout"), timeout);
-    const settle = () => {
-      if (++done < 2) return;
-      clearTimeout(timer);
-      resolve({ sourceCode, targetCode, sourceStopped, failure, stdout: Buffer.concat(out), stderr: errText.trim() });
-    };
-    source.stdout.on("data", (chunk) => {
-      bytes += chunk.length;
-      if (bytes > limit) { stop("too-large"); return; }
-      if (!target.stdin.write(chunk)) {
-        source.stdout.pause();
-        target.stdin.once("drain", () => source.stdout.resume());
-      }
-    });
-    source.stdout.on("end", () => target.stdin.end());
-    source.stderr.on("data", () => { /* git's progress and warnings are not shown */ });
-    target.stdin.on("error", () => { /* the receiver's exit code reports a refused write */ });
-    target.stdout.on("data", (chunk) => { if (out.reduce((size, part) => size + part.length, 0) < MOVE_LIMITS.buffer) out.push(chunk); });
-    target.stderr.on("data", (chunk) => { errText = (errText + chunk).slice(-MOVE_LIMITS.reason); });
-    source.on("error", () => { stop("spawn"); });
-    target.on("error", () => { stop("spawn"); });
-    source.on("close", (code) => { sourceCode = code; if (code !== 0) target.stdin.end(); settle(); });
-    target.on("close", (code) => { targetCode = code; if (sourceCode === null) { sourceStopped = true; source.kill(); } settle(); });
-  });
-}
-
-// Whether the sending script itself failed: not when it was only stopped
-// because the receiver had already refused (its own exit code reports why).
-const senderFailed = (piped) => piped.sourceCode !== 0 && !(piped.sourceStopped && piped.targetCode !== 0);
-
-function sections(buffer) {
-  const out = new Map();
-  for (const record of buffer.toString("utf8").split(RS).slice(1)) {
-    const newline = record.indexOf("\n");
-    const name = newline < 0 ? record : record.slice(0, newline);
-    const body = newline < 0 ? "" : record.slice(newline + 1);
-    out.set(name, body.endsWith("\n") ? body.slice(0, -1) : body);
-  }
-  return out;
-}
+// ------------------------------------------------------------------ checks
 
 const SHELLS = new Set(["bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "tcsh", "csh", "nu", "xonsh", "elvish", "login"]);
 
@@ -415,30 +252,18 @@ function absolute(value, label) {
 }
 
 /**
- * The checked request: `from` and `to` devices ("" for this one), the
- * session's `folder` on the source, and for Claude Code the `conversation`
- * id and the `account` config folder it runs with (absent: ~/.claude).
+ * The checked request: `from` and `to` devices ("" for this one) and the
+ * session's `folder` on the source.
  */
 export function validateMoveRequest(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new SessionMoveError("Invalid move request.", 400);
-  const known = new Set(["from", "to", "folder", "conversation", "account"]);
+  const known = new Set(["from", "to", "folder"]);
   for (const key of Object.keys(body)) if (!known.has(key)) throw new SessionMoveError(`Unknown field ${key}.`, 400);
   const from = host(body.from, "source");
   const to = host(body.to, "target");
   if (from === to) throw new SessionMoveError("Choose another device to move the session to.", 400);
   const folder = absolute(body.folder, "session folder");
-  let conversation = null;
-  if (body.conversation !== undefined && body.conversation !== null) {
-    if (typeof body.conversation !== "string" || !UUID.test(body.conversation)) throw new SessionMoveError("Invalid Claude Code conversation id.", 400);
-    conversation = body.conversation.toLowerCase();
-  }
-  let account = null;
-  if (body.account !== undefined && body.account !== null) {
-    if (!conversation) throw new SessionMoveError("An account folder only goes with a conversation.", 400);
-    if (!validAgentAccount(CLAUDE, body.account)) throw new SessionMoveError("Invalid Claude Code account folder.", 400);
-    account = body.account;
-  }
-  return { from, to, folder, conversation, account };
+  return { from, to, folder };
 }
 
 const SOURCE_ERRORS = {
@@ -472,31 +297,24 @@ const APPLY_ERRORS = {
   50: "The files were moved, but Git could not switch the branch on the target device.",
 };
 
-const TRANSCRIPT_ERRORS = {
-  40: "The Claude Code folder on the target device is outside its home folder.",
-  60: "The Claude Code folder could not be read on this device.",
-  61: "Could not write the conversation on the target device.",
-  62: "The conversation could not be unpacked on the target device.",
-  63: "The conversation contained links or special files and was not copied.",
-  64: "The conversation file was not found.",
-};
-
 const moveError = (table, code, fallback) => new SessionMoveError(table[code] ?? fallback, code === 30 ? 409 : 502);
 
 /**
  * Carries the work of a session in `folder` on `from` over to `to` and
  * returns where it landed: { folder, top, branch, head, changes, skipped,
- * cloned, backup, replaced, conversation: { account, moved } | null }.
+ * cloned, backup, replaced }. `prepare({ sourceHome, targetHome, targetTop,
+ * targetFolder })`, when given, runs once the target is known and checked
+ * and before its checkout is touched; whatever it throws stops the move.
  * The session itself is left running; the caller starts the agent on the
  * target and only then stops the source.
  */
-export async function moveSessionWork(body, { exec, spawnImpl, id = randomBytes(8).toString("hex"), probe = paneProbe } = {}) {
+export async function moveSessionWork(body, { exec, spawnImpl, id = randomBytes(8).toString("hex"), probe = paneProbe, prepare } = {}) {
   const request = validateMoveRequest(body);
   if (!MOVE_ID.test(id)) throw new SessionMoveError("Invalid move id.", 500);
-  const { from, to, folder, conversation, account } = request;
+  const { from, to, folder } = request;
 
   // 1. Snapshot on the source.
-  const inspected = await runScript(from, SOURCE_SCRIPT, [folder, id, conversation ?? "", account ?? ""], { exec });
+  const inspected = await runScript(from, SOURCE_SCRIPT, [folder, id], { exec });
   if (inspected.code !== 0) throw moveError(SOURCE_ERRORS, inspected.code, "Could not read this session's work.");
   const src = sections(inspected.stdout);
   const sourceHome = src.get("home") ?? "";
@@ -506,7 +324,6 @@ export async function moveSessionWork(body, { exec, spawnImpl, id = randomBytes(
   const work = src.get("work") ?? "";
   const branch = src.get("branch") ?? "";
   const origin = src.get("origin") ?? "";
-  const transcript = src.get("transcript") ?? "";
   if (!SHA.test(head) || !SHA.test(work) || !top.startsWith("/") || CONTROL.test(branch) || CONTROL.test(origin)) throw new SessionMoveError("This device returned an unexpected answer.", 502);
   const cleanupSource = () => runScript(from, SOURCE_CLEANUP_SCRIPT, [top, id], { exec }).catch(() => undefined);
 
@@ -514,9 +331,7 @@ export async function moveSessionWork(body, { exec, spawnImpl, id = randomBytes(
     // 2. Where it goes on the target: the same place relative to the home folder.
     if (!sourceHome || (top !== sourceHome && !top.startsWith(`${sourceHome}/`))) throw new SessionMoveError("Only folders inside the home folder can be moved to another device.");
     if (top === sourceHome) throw new SessionMoveError("The home folder itself is a Git repository; move a project folder instead.");
-    if (conversation && !TRANSCRIPT.test(transcript)) throw new SessionMoveError("The Claude Code conversation was not found on this device, so it cannot be resumed elsewhere.");
-    const accountName = account ? account.slice(account.lastIndexOf("/") + 1) : "";
-    const probed = await runScript(to, targetProbeScript(probe(to)), [accountName], { exec });
+    const probed = await runScript(to, targetProbeScript(probe(to)), [], { exec });
     const target = sections(probed.stdout);
     const targetHome = target.get("home") ?? "";
     if (!targetHome.startsWith("/") || CONTROL.test(targetHome)) throw new SessionMoveError("Could not read the home folder on the target device.", 502);
@@ -524,25 +339,10 @@ export async function moveSessionWork(body, { exec, spawnImpl, id = randomBytes(
     const targetFolder = rel ? `${targetTop}/${rel}` : targetTop;
     const busy = busyProgram(target.get("panes") ?? "", targetTop);
     if (busy) throw new SessionMoveError(`A terminal session on the target device is running ${busy} in ${targetTop}. Stop it, then move again.`);
-    // The same account folder when the target has it; otherwise the default
-    // one, never a folder created here (it would hold no login).
-    const targetAccount = account && target.get("account") === "1" ? `${targetHome}/${accountName}` : null;
 
-    // 3. The conversation first: it only adds files to the target's Claude
-    // folder, so a failure here leaves the target's checkout untouched.
-    let movedConversation = null;
-    if (conversation) {
-      const piped = await pipeScripts(
-        { host: from, script: TRANSCRIPT_PACK_SCRIPT, args: [account ?? `${sourceHome}/.claude`, transcript, conversation] },
-        { host: to, script: TRANSCRIPT_UNPACK_SCRIPT, args: [targetAccount ?? `${targetHome}/.claude`, transcript, conversation, claudeProjectSlug(targetFolder)] },
-        { limit: MOVE_LIMITS.transcriptBytes, spawnImpl },
-      );
-      if (piped.failure === "too-large") throw new SessionMoveError("The conversation is too large to transfer.", 413);
-      if (piped.failure) throw new SessionMoveError(piped.failure === "timeout" ? "Transferring the conversation timed out." : "Could not transfer the conversation.", 503);
-      if (senderFailed(piped)) throw moveError(TRANSCRIPT_ERRORS, piped.sourceCode === 60 || piped.sourceCode === 64 ? piped.sourceCode : -1, "Could not read the conversation on this device.");
-      if (piped.targetCode !== 0) throw moveError(TRANSCRIPT_ERRORS, piped.targetCode, "Could not write the conversation on the target device.");
-      movedConversation = { id: conversation, account: targetAccount, accountMissing: !!account && !targetAccount };
-    }
+    // 3. The caller's own additions first (the conversation): they only add
+    // files on the target, so a failure there leaves its checkout untouched.
+    if (prepare) await prepare({ sourceHome, targetHome, targetTop, targetFolder });
 
     // 4. Commits: thin first, the whole history when the target needs it.
     const transfer = (mode) => pipeScripts(
@@ -597,7 +397,6 @@ export async function moveSessionWork(body, { exec, spawnImpl, id = randomBytes(
       cloned,
       backup,
       replaced,
-      conversation: movedConversation,
     };
   } finally {
     await cleanupSource();

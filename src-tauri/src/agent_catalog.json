@@ -460,7 +460,10 @@
         "codex"
       ],
       "versionProgram": false,
-      "account": null,
+      "account": {
+        "env": "CODEX_HOME",
+        "folder": ".codex"
+      },
       "lookup": null,
       "modeArgs": [
         "--sandbox",
@@ -476,7 +479,10 @@
         "codex"
       ],
       "versionProgram": false,
-      "account": null,
+      "account": {
+        "env": "CODEX_HOME",
+        "folder": ".codex"
+      },
       "lookup": null,
       "modeArgs": [
         "--sandbox",
@@ -492,7 +498,10 @@
         "codex"
       ],
       "versionProgram": false,
-      "account": null,
+      "account": {
+        "env": "CODEX_HOME",
+        "folder": ".codex"
+      },
       "lookup": null,
       "modeArgs": [
         "--approve-for-me"
@@ -505,7 +514,10 @@
         "codex"
       ],
       "versionProgram": false,
-      "account": null,
+      "account": {
+        "env": "CODEX_HOME",
+        "folder": ".codex"
+      },
       "lookup": null,
       "modeArgs": [
         "--dangerously-bypass-approvals-and-sandbox"

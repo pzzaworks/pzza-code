@@ -400,6 +400,7 @@ mod tests {
         let entry = |command: &str| resume_entry_in(command, home);
         assert!(entry("env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude -c --dangerously-skip-permissions").is_some_and(|entry| entry.version_program));
         assert!(entry("env CLAUDE_CONFIG_DIR=/Users/me/.claude claude -c --permission-mode manual").is_some());
+        assert!(entry("env CODEX_HOME=/Users/me/.codex-work codex resume --last --sandbox read-only --ask-for-approval on-request").is_some());
         for refused in [
             "env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude -c",
             "env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude -c --permission-mode manual; rm -rf ~",

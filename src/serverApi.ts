@@ -540,9 +540,9 @@ export interface Account {
   email?: string;
   plan?: string;
 }
-// Claude / Codex accounts (config dirs) on the connected device.
-export async function fetchAccounts(): Promise<Account[]> {
-  const res = await agentFetch(`${SERVER_HTTP}/accounts`);
+// Claude / Codex accounts (config dirs) on a device ("" = this one).
+export async function fetchAccounts(host = ""): Promise<Account[]> {
+  const res = await agentFetch(`${SERVER_HTTP}/accounts${host ? `?host=${encodeURIComponent(host)}` : ""}`);
   if (!res.ok) throw new Error(`accounts ${res.status}`);
   return res.json();
 }
@@ -675,7 +675,32 @@ export interface MovedSessionWork {
   backup: number | null;
   /** A local branch of the same name on the target that the move replaced, kept at refs/pzzacode/move-replaced. */
   replaced: string | null;
-  conversation: { id: string; account: string | null; accountMissing: boolean } | null;
+}
+
+/** What travels in a handoff: the same conversation, a handoff brief for any agent, or only the work. */
+export type HandoffCarry = "conversation" | "brief" | "none";
+
+/** A handoff request (server/lib/session-handoff.js validateHandoffRequest). */
+export interface HandoffRequest {
+  from: string;
+  to: string;
+  folder: string;
+  session?: string;
+  source: { agent: SessionAgentId | null; conversation?: string; account?: string };
+  target: { agent: SessionAgentId | null; account?: string };
+  carry: HandoffCarry;
+}
+
+/** What the new session starts from after a handoff. */
+export interface HandoffResult {
+  /** The session's folder where the new session runs. */
+  folder: string;
+  /** Where the checkout landed on another device; null on the same device. */
+  work: MovedSessionWork | null;
+  /** The carried conversation and the account folder it now sits in (null: the default one). */
+  conversation: { id: string; account: string | null } | null;
+  /** The handoff file on the target device and the prompt that points the new agent at it. */
+  brief: { path: string; prompt: string; turns: number; transcript: boolean } | null;
 }
 
 function parseMovedSessionWork(value: unknown): MovedSessionWork | null {
@@ -684,10 +709,6 @@ function parseMovedSessionWork(value: unknown): MovedSessionWork | null {
   const text = (field: unknown): field is string => typeof field === "string";
   const count = (field: unknown): number => (typeof field === "number" && Number.isSafeInteger(field) && field >= 0 ? field : 0);
   if (!text(v.folder) || !v.folder.startsWith("/") || !text(v.top) || !text(v.head)) return null;
-  const moved = v.conversation as Record<string, unknown> | null | undefined;
-  const conversation = moved && typeof moved === "object" && text(moved.id)
-    ? { id: moved.id, account: text(moved.account) ? moved.account : null, accountMissing: moved.accountMissing === true }
-    : null;
   return {
     folder: v.folder, top: v.top, head: v.head,
     branch: text(v.branch) ? v.branch : null,
@@ -695,26 +716,46 @@ function parseMovedSessionWork(value: unknown): MovedSessionWork | null {
     cloned: v.cloned === true,
     backup: typeof v.backup === "number" && Number.isSafeInteger(v.backup) ? v.backup : null,
     replaced: text(v.replaced) ? v.replaced : null,
-    conversation,
+  };
+}
+
+function parseHandoffResult(value: unknown): HandoffResult | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const text = (field: unknown): field is string => typeof field === "string";
+  if (!text(v.folder) || !v.folder.startsWith("/")) return null;
+  const work = v.work === null ? null : parseMovedSessionWork(v.work);
+  if (v.work !== null && !work) return null;
+  const carried = v.conversation as Record<string, unknown> | null | undefined;
+  const brief = v.brief as Record<string, unknown> | null | undefined;
+  return {
+    folder: v.folder,
+    work,
+    conversation: carried && typeof carried === "object" && text(carried.id)
+      ? { id: carried.id, account: text(carried.account) && carried.account.startsWith("/") ? carried.account : null } : null,
+    brief: brief && typeof brief === "object" && text(brief.path) && brief.path.startsWith("/") && text(brief.prompt)
+      ? { path: brief.path, prompt: brief.prompt, turns: typeof brief.turns === "number" && Number.isSafeInteger(brief.turns) ? brief.turns : 0, transcript: brief.transcript === true }
+      : null,
   };
 }
 
 /**
- * Carries a session's checkout (and, for Claude Code, its conversation) from
- * one device to another ("" = this device). The session itself keeps running.
+ * Hands a session over to another device, account or agent ("" = this
+ * device): its checkout on another device, and its conversation or a handoff
+ * brief for the agent that takes over. The session itself keeps running.
  */
-export async function moveSessionWork(input: { from: string; to: string; folder: string; conversation?: string; account?: string }, signal?: AbortSignal): Promise<MovedSessionWork> {
-  const response = await agentFetch(`${SERVER_HTTP}/sessions/move`, {
+export async function handoffSession(input: HandoffRequest, signal?: AbortSignal): Promise<HandoffResult> {
+  const response = await agentFetch(`${SERVER_HTTP}/sessions/handoff`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
     signal,
   });
   const value: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : "Could not move the session's work.");
-  const moved = parseMovedSessionWork(value);
-  if (!moved) throw new Error("The device returned an unexpected answer.");
-  return moved;
+  if (!response.ok) throw new Error(value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : "Could not hand the session over.");
+  const result = parseHandoffResult(value);
+  if (!result) throw new Error("The device returned an unexpected answer.");
+  return result;
 }
 
 export async function createSession(

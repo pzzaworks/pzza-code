@@ -1,185 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { execFile } from "node:child_process";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { SessionMoveError, busyProgram, moveSessionWork, validateMoveRequest } from "../lib/session-move.js";
+import { claudeProjectSlug } from "../lib/session-carry.js";
 import {
-  SessionMoveError, busyProgram, claudeProjectSlug, moveSessionWork, validateMoveRequest,
-} from "../lib/session-move.js";
-
-const run = promisify(execFile);
-const ID = "0123456789abcdef";
-const UUID = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
-
-const quote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
-const exists = (file) => lstat(file).then(() => true, () => false);
-
-async function tempRoot(t) {
-  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "pzza-move-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
-
-// The environment a device's commands run with: its own HOME (so its own
-// ~/.gitconfig and ~/.claude) and none of the caller's Git config overrides.
-function deviceEnvironment(home, base = process.env) {
-  const env = { ...base, HOME: home };
-  for (const key of ["GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[key];
-  return env;
-}
-
-// One simulated device: a private HOME folder on this machine and a git
-// helper that runs as that device.
-async function makeDevice(root, name) {
-  const home = path.join(root, name);
-  await mkdir(home, { recursive: true });
-  await writeFile(path.join(home, ".gitconfig"), "[user]\n\tname = Test\n\temail = test@example.test\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n");
-  const env = deviceEnvironment(home);
-  const git = async (dir, ...args) => (await run("git", ["-C", dir, ...args], { env, timeout: 20000, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
-  const gitOk = (dir, ...args) => run("git", ["-C", dir, ...args], { env, timeout: 20000 }).then(() => true, () => false);
-  return { name, home, env, git, gitOk };
-}
-
-// Stands in for ssh: the host is the argument before the remote command,
-// which runs with a local shell as that device. `panes` per host feeds the
-// busy check; every remote command is recorded.
-function network(devices) {
-  const homes = new Map(devices.map((device) => [device.name, device.home]));
-  const calls = [];
-  const panes = new Map();
-  const resolve = (cmd, args) => {
-    assert.equal(cmd, "ssh", "both devices are remote");
-    const host = args.at(-2);
-    assert.ok(homes.has(host), `unknown host ${host}`);
-    calls.push({ host, command: args.at(-1) });
-    return [host, args.at(-1)];
-  };
-  const exec = (cmd, args, options, callback) => {
-    const [host, remote] = resolve(cmd, args);
-    return execFile("/bin/sh", ["-c", remote], { ...options, env: deviceEnvironment(homes.get(host), options.env) }, callback);
-  };
-  const spawnImpl = (cmd, args, options) => {
-    const [host, remote] = resolve(cmd, args);
-    return spawn("/bin/sh", ["-c", remote], { ...options, env: deviceEnvironment(homes.get(host), options.env) });
-  };
-  const probe = (host) => (panes.has(host) ? `printf '%s\\n' ${quote(panes.get(host))}` : "true");
-  return { calls, panes, options: { exec, spawnImpl, probe, id: ID } };
-}
-
-async function setup(t) {
-  const root = await tempRoot(t);
-  const alpha = await makeDevice(root, "alpha");
-  const beta = await makeDevice(root, "beta");
-  return { root, alpha, beta, net: network([alpha, beta]) };
-}
-
-// A bare origin both devices can reach, seeded with one commit on main.
-async function makeOrigin(root, device, files = { "README.md": "hello\n", "keep.txt": "keep\n", "gone.txt": "gone\n", ".gitignore": "*.log\n" }) {
-  const origin = path.join(root, "origin.git");
-  await run("git", ["init", "-q", "--bare", "-b", "main", origin], { env: device.env });
-  const seed = path.join(root, "seed");
-  await mkdir(seed, { recursive: true });
-  await device.git(seed, "init", "-q", "-b", "main");
-  for (const [file, content] of Object.entries(files)) {
-    await mkdir(path.dirname(path.join(seed, file)), { recursive: true });
-    await writeFile(path.join(seed, file), content);
-  }
-  await device.git(seed, "add", "-A");
-  await device.git(seed, "commit", "-qm", "init");
-  await device.git(seed, "remote", "add", "origin", origin);
-  await device.git(seed, "push", "-q", "origin", "main");
-  return { origin, seed };
-}
-
-async function clone(device, origin, dir) {
-  await mkdir(path.dirname(dir), { recursive: true });
-  await run("git", ["clone", "-q", origin, dir], { env: device.env, timeout: 20000 });
-  return dir;
-}
-
-// A repository without a remote, one commit on main.
-async function makeLocalRepo(device, dir, files = { "a.txt": "a\n", ".gitignore": "*.log\n" }) {
-  await mkdir(dir, { recursive: true });
-  await device.git(dir, "init", "-q", "-b", "main");
-  for (const [file, content] of Object.entries(files)) {
-    await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
-    await writeFile(path.join(dir, file), content);
-  }
-  await device.git(dir, "add", "-A");
-  await device.git(dir, "commit", "-qm", "init");
-  return dir;
-}
-
-// Every file under a folder (not .git) with its content.
-async function files(dir) {
-  const out = {};
-  const walk = async (folder, prefix) => {
-    for (const entry of await readdir(folder, { withFileTypes: true })) {
-      if (!prefix && entry.name === ".git") continue;
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      const full = path.join(folder, entry.name);
-      if (entry.isDirectory()) await walk(full, rel);
-      else if (entry.isSymbolicLink()) out[rel] = `-> ${await readlink(full)}`;
-      else out[rel] = await readFile(full, "utf8");
-    }
-  };
-  await walk(dir, "");
-  return out;
-}
-
-// Everything the source checkout must keep: index, status, branch, HEAD,
-// branches and the files themselves.
-async function checkoutState(device, dir) {
-  return {
-    index: await device.git(dir, "ls-files", "-s"),
-    status: await device.git(dir, "status", "--porcelain=v1", "--untracked-files=all", "--ignored"),
-    branch: await device.git(dir, "symbolic-ref", "-q", "HEAD").catch(() => "(detached)"),
-    head: await device.git(dir, "rev-parse", "HEAD"),
-    refs: await device.git(dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/tags", "refs/remotes"),
-    files: await files(dir),
-  };
-}
-
-// Untrimmed: the first column (staged) is a space for unstaged changes.
-const statusLines = async (device, dir) => (await run("git", ["-C", dir, "status", "--porcelain=v1", "--untracked-files=all"], { env: device.env, timeout: 20000 })).stdout
-  .split("\n").filter(Boolean).sort();
-const pzzaRefs = (device, dir, prefix = "refs/pzzacode") => device.git(dir, "for-each-ref", "--format=%(refname)", prefix);
-
-async function writeConversation(config, slug, id) {
-  const project = path.join(config, "projects", slug);
-  await mkdir(path.join(project, id, "subagents"), { recursive: true });
-  await writeFile(path.join(project, `${id}.jsonl`), `{"sessionId":"${id}"}\n`);
-  await writeFile(path.join(project, id, "subagents", "agent-1.jsonl"), "{\"agent\":1}\n");
-  await mkdir(path.join(config, "file-history", id), { recursive: true });
-  await writeFile(path.join(config, "file-history", id, "x"), "history\n");
-  await mkdir(path.join(config, "todos"), { recursive: true });
-  await writeFile(path.join(config, "todos", `${id}-agent-${id}.json`), "[]\n");
-}
-
-async function assertConversationAt(config, slug, id) {
-  assert.equal(await readFile(path.join(config, "projects", slug, `${id}.jsonl`), "utf8"), `{"sessionId":"${id}"}\n`);
-  assert.equal(await readFile(path.join(config, "projects", slug, id, "subagents", "agent-1.jsonl"), "utf8"), "{\"agent\":1}\n");
-  assert.equal(await readFile(path.join(config, "file-history", id, "x"), "utf8"), "history\n");
-  assert.equal(await readFile(path.join(config, "todos", `${id}-agent-${id}.json`), "utf8"), "[]\n");
-  const leftovers = (await readdir(config)).filter((name) => name.startsWith(".pzza-move"));
-  assert.deepEqual(leftovers, [], "the private unpack folder is removed");
-}
-
-const rejectsMove = (promise, pattern) => assert.rejects(promise, (error) => {
-  assert.ok(error instanceof SessionMoveError, `expected a SessionMoveError, got ${error}`);
-  assert.match(error.message, pattern);
-  return true;
-});
+  ID, checkoutState, clone, exists, files, makeLocalRepo, makeOrigin, pzzaRefs, rejectsMove, setup, statusLines,
+} from "./fixtures/devices.js";
 
 // ------------------------------------------------------------------ request
 
 test("validateMoveRequest checks every field", () => {
   const ok = { from: "alpha", to: "beta", folder: "/home/dev/app/" };
-  assert.deepEqual(validateMoveRequest(ok), { from: "alpha", to: "beta", folder: "/home/dev/app", conversation: null, account: null });
-  assert.deepEqual(validateMoveRequest({ ...ok, conversation: UUID.toUpperCase(), account: "/home/dev/.claude-work" }),
-    { from: "alpha", to: "beta", folder: "/home/dev/app", conversation: UUID, account: "/home/dev/.claude-work" });
+  assert.deepEqual(validateMoveRequest(ok), { from: "alpha", to: "beta", folder: "/home/dev/app" });
   assert.equal(validateMoveRequest({ ...ok, from: "" }).from, "", "this device is the empty host");
   const bad = [
     [null, /Invalid move request/],
@@ -194,13 +28,7 @@ test("validateMoveRequest checks every field", () => {
     [{ ...ok, to: "alpha" }, /another device/],
     [{ ...ok, from: "", to: "" }, /another device/],
     [{ ...ok, from: undefined, to: undefined }, /another device/],
-    [{ ...ok, conversation: "not-a-uuid" }, /conversation id/],
-    [{ ...ok, conversation: `${UUID}x` }, /conversation id/],
-    [{ ...ok, conversation: 7 }, /conversation id/],
-    [{ ...ok, account: "/home/dev/.claude-work" }, /only goes with a conversation/],
-    [{ ...ok, conversation: UUID, account: "/home/dev/.codex" }, /account folder/],
-    [{ ...ok, conversation: UUID, account: ".claude-work" }, /account folder/],
-    [{ ...ok, conversation: UUID, account: "/home/../.claude" }, /account folder/],
+    [{ ...ok, conversation: "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b" }, /Unknown field conversation/],
     [{ ...ok, extra: 1 }, /Unknown field extra/],
     [{ ...ok, from: "-oProxyCommand=touch /tmp/x" }, /Invalid source device/],
     [{ ...ok, to: "beta host" }, /Invalid target device/],
@@ -244,7 +72,7 @@ test("a branch with unpushed commits and uncommitted files moves to a device wit
 
   const dest = path.join(beta.home, "work", "app");
   assert.deepEqual(result, {
-    folder: dest, top: dest, branch: "feature", head, changes: 3, skipped: 0, cloned: true, backup: null, replaced: null, conversation: null,
+    folder: dest, top: dest, branch: "feature", head, changes: 3, skipped: 0, cloned: true, backup: null, replaced: null,
   });
   assert.equal(await beta.git(dest, "symbolic-ref", "--short", "HEAD"), "feature");
   assert.equal(await beta.git(dest, "rev-parse", "HEAD"), head);
@@ -427,75 +255,6 @@ test("the source must be a Git checkout with a commit and no merge in progress",
 
   assert.deepEqual((await readdir(beta.home)).sort(), [".gitconfig"], "nothing reached the target");
   assert.ok(!net.calls.some((call) => call.host === "beta"), "the target was never contacted");
-});
-
-// ------------------------------------------------------------------ Claude Code
-
-test("the Claude Code conversation moves into the target's ~/.claude under the target folder's name", { timeout: 30000 }, async (t) => {
-  const { alpha, beta, net } = await setup(t);
-  const repo = await makeLocalRepo(alpha, path.join(alpha.home, "app"));
-  await writeConversation(path.join(alpha.home, ".claude"), claudeProjectSlug(repo), UUID);
-
-  const result = await moveSessionWork({ from: "alpha", to: "beta", folder: repo, conversation: UUID.toUpperCase() }, net.options);
-
-  assert.deepEqual(result.conversation, { id: UUID, account: null, accountMissing: false });
-  await assertConversationAt(path.join(beta.home, ".claude"), claudeProjectSlug(result.folder), UUID);
-  assert.equal(await readFile(path.join(result.folder, "a.txt"), "utf8"), "a\n");
-  assert.ok(await exists(path.join(alpha.home, ".claude", "projects", claudeProjectSlug(repo), `${UUID}.jsonl`)), "the source keeps its copy");
-});
-
-test("an account folder the target lacks falls back to its ~/.claude; one it has receives the conversation", { timeout: 45000 }, async (t) => {
-  const { alpha, beta, net } = await setup(t);
-  const account = path.join(alpha.home, ".claude-work");
-  const repo = await makeLocalRepo(alpha, path.join(alpha.home, "app"));
-  await writeConversation(account, claudeProjectSlug(repo), UUID);
-
-  const missing = await moveSessionWork({ from: "alpha", to: "beta", folder: repo, conversation: UUID, account }, net.options);
-  assert.deepEqual(missing.conversation, { id: UUID, account: null, accountMissing: true });
-  await assertConversationAt(path.join(beta.home, ".claude"), claudeProjectSlug(missing.folder), UUID);
-  assert.equal(await exists(path.join(beta.home, ".claude-work")), false, "no account folder is created on the target");
-
-  await mkdir(path.join(beta.home, ".claude-work"));
-  const present = await moveSessionWork({ from: "alpha", to: "beta", folder: repo, conversation: UUID, account }, net.options);
-  assert.deepEqual(present.conversation, { id: UUID, account: path.join(beta.home, ".claude-work"), accountMissing: false });
-  await assertConversationAt(path.join(beta.home, ".claude-work"), claudeProjectSlug(present.folder), UUID);
-  assert.equal(present.cloned, false, "the second move reuses the checkout");
-});
-
-test("a conversation that is not on the source is refused before the target is touched", { timeout: 30000 }, async (t) => {
-  const { alpha, beta, net } = await setup(t);
-  const repo = await makeLocalRepo(alpha, path.join(alpha.home, "app"));
-  await writeConversation(path.join(alpha.home, ".claude"), claudeProjectSlug(repo), UUID);
-  const other = "11111111-2222-4333-8444-555555555555";
-
-  await rejectsMove(moveSessionWork({ from: "alpha", to: "beta", folder: repo, conversation: other }, net.options), /conversation was not found/);
-  await rejectsMove(moveSessionWork({ from: "alpha", to: "beta", folder: repo, conversation: UUID, account: path.join(alpha.home, ".claude-work") }, net.options), /conversation was not found/);
-
-  assert.ok(!net.calls.some((call) => call.host === "beta"), "the target was never contacted");
-  assert.deepEqual((await readdir(beta.home)).sort(), [".gitconfig"]);
-  assert.equal(await pzzaRefs(alpha, repo), "");
-});
-
-test("a link inside the conversation folder is refused and the target checkout stays as it was", { timeout: 30000 }, async (t) => {
-  const { root, alpha, beta, net } = await setup(t);
-  const repo = await makeLocalRepo(alpha, path.join(alpha.home, "app"));
-  const config = path.join(alpha.home, ".claude");
-  await writeConversation(config, claudeProjectSlug(repo), UUID);
-  await writeFile(path.join(root, "secret.txt"), "outside\n");
-  await symlink(path.join(root, "secret.txt"), path.join(config, "projects", claudeProjectSlug(repo), UUID, "subagents", "link.jsonl"));
-  const dest = await makeLocalRepo(beta, path.join(beta.home, "app"), { "a.txt": "beta\n" });
-  await writeFile(path.join(dest, "a.txt"), "beta's edit\n");
-  const before = await checkoutState(beta, dest);
-
-  await rejectsMove(moveSessionWork({ from: "alpha", to: "beta", folder: repo, conversation: UUID }, net.options), /links or special files/);
-
-  assert.deepEqual(await checkoutState(beta, dest), before);
-  assert.equal(await pzzaRefs(beta, dest), "");
-  const betaConfig = path.join(beta.home, ".claude");
-  const leftovers = (await exists(betaConfig)) ? await readdir(betaConfig) : [];
-  assert.ok(!leftovers.some((name) => name.startsWith(".pzza-move")), "the private unpack folder is removed");
-  assert.equal(await exists(path.join(betaConfig, "projects", claudeProjectSlug(dest), `${UUID}.jsonl`)), false, "nothing was copied");
-  assert.equal(await pzzaRefs(alpha, repo), "");
 });
 
 test("a checkout cloned for a move that then fails is removed, and an existing one never is", { timeout: 45000 }, async (t) => {

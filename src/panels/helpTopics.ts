@@ -13,7 +13,7 @@ const SECTIONS = [
   { id: "workspace", icon: LayoutGrid, topics: ["tiles", "controls", "detach", "focus", "layout", "spacing", "workspaces", "snapshots", "restore", "broadcast"] },
   { id: "git", icon: GitBranch, topics: ["git", "ci", "shared-branch", "worktrees", "land", "changes", "review"] },
   { id: "terminal", icon: SquareTerminal, topics: ["links", "paths", "paste", "drop", "find", "search", "prompts", "code"] },
-  { id: "agents", icon: Bot, topics: ["tasks", "best-of-n", "quick-chat", "agent-tools", "notifications", "usage", "session-usage", "multiaccount"] },
+  { id: "agents", icon: Bot, topics: ["tasks", "best-of-n", "quick-chat", "agent-tools", "notifications", "usage", "session-usage", "multiaccount", "handoff"] },
   { id: "voice", icon: Mic, topics: ["dictation", "languages"] },
   { id: "connections", icon: Blocks, topics: ["devices", "devices-hub", "sync", "ports", "rdp", "mcp"] },
   { id: "tips", icon: Lightbulb, topics: ["shortcuts", "terminal-keys", "tips"] },

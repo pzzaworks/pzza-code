@@ -16,10 +16,19 @@ import { Select } from "../ui/Select";
 import { AgentIcon } from "../icons/AgentIcon";
 import { sessionAgent, validAgentAccount, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { agentSelectOptions } from "../agentChoices";
+import { accountsForAgent, deviceAccounts, hasAccountChoice, launchAccount, useDeviceAccounts } from "../agentAccounts";
+import { AccountSelect } from "../ui/AccountSelect";
 import "./QuickChat.css";
 
-interface Defaults { deviceId: string; agent: SessionAgentId }
+/**
+ * The Quick Chat profile. `account` is for an agent with accounts: undefined
+ * follows the account its sessions on the device use (quickChatAccount), ""
+ * is the default account, a folder is that account.
+ */
+interface Defaults { deviceId: string; agent: SessionAgentId; account?: string }
 const KEY = "pzza.quickChat.defaults";
+// The account picker's value for "follow the agent's sessions" (never a folder: those start with /).
+const AUTOMATIC_ACCOUNT = "auto";
 const QUICK_CHAT_AGENT_OPTIONS = agentSelectOptions().map(option => ({ ...option, icon: <AgentIcon id={option.value} size={13} /> }));
 
 function readDefaults(): Defaults {
@@ -28,7 +37,9 @@ function readDefaults(): Defaults {
     if (value && typeof value === "object" && "deviceId" in value && typeof value.deviceId === "string" &&
         "agent" in value) {
       // An agent the catalog does not know falls back to Claude Code.
-      return { deviceId: value.deviceId, agent: sessionAgent(value.agent)?.id ?? "claude" };
+      const agent = sessionAgent(value.agent)?.id ?? "claude";
+      const account = "account" in value && (value.account === "" || validAgentAccount(sessionAgent(agent), value.account)) ? { account: value.account } : {};
+      return { deviceId: value.deviceId, agent, ...account };
     }
   } catch { /* Storage can be unavailable in private browsing. */ }
   return { deviceId: THIS_MAC.id, agent: "claude" };
@@ -52,7 +63,7 @@ export const useQuickChatPreferences = create<QuickChatPreferences>((set, get) =
     const previousDeviceId = previous.deviceId;
     const nextDefaults = defaults;
     set({ defaults, notice });
-    if (previous.deviceId === defaults.deviceId && previous.agent === defaults.agent) return;
+    if (previous.deviceId === defaults.deviceId && previous.agent === defaults.agent && previous.account === defaults.account) return;
     // Stop attachment retries on the outgoing conversation, then close its
     // fixed-name session before dropping it: otherwise the next launch would
     // reattach to the previous agent and the new profile would never open.
@@ -101,21 +112,28 @@ export function QuickChatSettings() {
   const devices = useStore(state => state.activeDevices);
   const { defaults, notice, update } = useQuickChatPreferences();
   const deviceAvailable = devices.some(device => device.id === defaults.deviceId);
+  const device = devices.find(item => item.id === defaults.deviceId);
+  const accounts = useDeviceAccounts(device ? deviceHost(device) : null);
   return <div className="quick-chat-settings">
     <section className="settings-section">
       <div className="settings-form">
         <label className="settings-field"><span>Profile</span><Select value={defaults.agent} options={QUICK_CHAT_AGENT_OPTIONS}
-          onChange={value => { const agent = sessionAgent(value); if (agent) update({ agent: agent.id }); }} /></label>
+          onChange={value => { const agent = sessionAgent(value); if (agent) update({ agent: agent.id, account: undefined }); }} /></label>
         <label className="settings-field"><span>Device</span><Select value={defaults.deviceId} placeholder="Choose a device"
           options={devices.map(device => ({ value: device.id, label: device.name, icon: <DeviceIcon device={device} /> }))}
-          onChange={deviceId => update({ deviceId })} /></label>
+          onChange={deviceId => update({ deviceId, account: undefined })} /></label>
+        {hasAccountChoice(defaults.agent, accounts) ? (
+          <label className="settings-field"><span>Account</span><AccountSelect agent={defaults.agent} accounts={accounts} className=""
+            value={defaults.account ?? AUTOMATIC_ACCOUNT} extra={[{ value: AUTOMATIC_ACCOUNT, label: "Automatic", sub: "The account this agent's sessions on the device use" }]}
+            onChange={value => update({ account: value === AUTOMATIC_ACCOUNT ? undefined : value })} /></label>
+        ) : null}
       </div>
       <QuickChatModeNote agent={defaults.agent} />
       {!deviceAvailable && <p className="set-note" role="status">Your saved device is unavailable. Choose another device.</p>}
       {notice && <p className="set-note" role="status">{notice}</p>}
     </section>
     <section className="settings-section">
-        <div className="settings-row-copy"><span>Keep your conversation</span><small>Hiding the dropdown keeps your chat running. Reopening the app reuses its existing conversation. Changing the device or agent closes the current conversation and opens the new profile.</small></div>
+        <div className="settings-row-copy"><span>Keep your conversation</span><small>Hiding the dropdown keeps your chat running. Reopening the app reuses its existing conversation. Changing the device, agent or account closes the current conversation and opens the new profile.</small></div>
     </section>
   </div>;
 }
@@ -168,7 +186,17 @@ export async function quickChatAccount(host: string, agent: SessionAgentId): Pro
   return saved[key] ?? undefined;
 }
 
-const prepareChat = createQuickChatPreparation((host, agent) => quickChatAccount(host, agent).then(account => openQuickChat(host, agent, account)));
+// The account the profile picked, when the device still has it; otherwise the
+// one the agent's sessions use there.
+async function chosenAccount(host: string, agent: SessionAgentId): Promise<string | undefined> {
+  const { account } = useQuickChatPreferences.getState().defaults;
+  if (account === undefined) return quickChatAccount(host, agent);
+  if (!account) return undefined;
+  const there = accountsForAgent(await deviceAccounts(host), agent).some(item => item.dir === account);
+  return there ? launchAccount(agent, account) : quickChatAccount(host, agent);
+}
+
+const prepareChat = createQuickChatPreparation((host, agent) => chosenAccount(host, agent).then(account => openQuickChat(host, agent, account)));
 // A conversation that ends sooner than this after opening is not reopened on
 // its own (the agent keeps exiting): the user opens the next one.
 const REOPEN_AFTER_MS = 30_000;

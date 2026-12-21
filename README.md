@@ -49,7 +49,7 @@ PzzaCode is an open-source macOS app for running AI coding agents in a grid: Cla
 - **Every agent in one grid** - 29 coding agents or a plain shell, each in its own live terminal tile, instead of one app per vendor.
 - **Nothing stops when you close the app** - sessions live in tmux on the device, so quitting only detaches and every agent keeps working.
 - **Your machines, not a cloud** - Macs and Linux boxes join over SSH, with their ports forwarded to localhost and your projects kept in sync.
-- **Sessions move with you** - move a running Claude Code or shell session to another device with its branch, unpushed commits and uncommitted files.
+- **Sessions move with you** - hand a running session to another device, another agent or another account with its branch, unpushed commits and uncommitted files; Claude Code and Codex keep the same conversation, every other agent picks up from a handoff brief.
 - **Best of N built in** - race several agents on one prompt, each in its own git worktree, and land the best attempt as a pull request or a merge.
 - **Free and MIT-licensed** - no paid tier and no cloud service of its own.
 
@@ -64,7 +64,7 @@ PzzaCode is an open-source macOS app for running AI coding agents in a grid: Cla
 - **Detached windows** - pop any session out into an app of its own, with its own Dock icon and place in `⌘Tab`, then drag it back onto the grid.
 - **Keyboard-first** - `⌥1-9` switch workspaces, `⌘1-9` jump to a tile, `⌘K` opens the command palette, `⇧⌘F` searches every terminal, `⌘V` pastes an image straight to your agent (even over SSH).
 - **Remote devices** - a small agent serves each machine's terminals, ports and saved state; a setup wizard installs it on a Mac or Linux box over SSH. A remote device's listening ports are forwarded to localhost automatically, and its sessions come back with their agents after it restarts.
-- **Move sessions between devices** - move a Claude Code or shell session to another device with its branch, unpushed commits and uncommitted files; Claude Code continues the same conversation there.
+- **Session handoff** - hand a session to another device, agent or account, or all three: its branch, unpushed commits and uncommitted files move along, Claude Code and Codex continue the same conversation under the new account, and any of the 29 agents can pick up another's session from a handoff brief with the request, the conversation so far, the plan and the working tree.
 - **Devices hub** - live CPU, memory, disk and temperature for every device, plus processes, Docker, files and a remote desktop to a Linux (GNOME) device over an SSH-tunneled RDP session.
 - **Project sync** - keep the same git repos on every device: clone what is missing, stash local edits, align to `development` or `main` and carry `.env` files across. Every project and device can opt out.
 - **Git protection** - for repositories you choose, commits, pushes and pull requests are scanned for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) through pre-commit and pre-push hooks and the MCP tools, so credentials and environment files stay out of your remotes.

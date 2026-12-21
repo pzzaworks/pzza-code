@@ -222,3 +222,19 @@ export function listAccounts() {
     return { provider: acc.provider, label: acc.label, dir: acc.dir, email, plan };
   });
 }
+
+// Another device's account list as its agent answered it: only well-formed
+// entries, with an absolute account folder named for its provider.
+export function checkedAccounts(value) {
+  if (!Array.isArray(value)) throw new Error("Invalid device account response");
+  const text = (field, max) => (typeof field === "string" && field.length <= max && !/[\u0000-\u001f\u007f]/.test(field) ? field : undefined);
+  return value.slice(0, 64).flatMap((entry) => {
+    if (!entry || typeof entry !== "object" || !["claude", "codex"].includes(entry.provider)) return [];
+    const dir = text(entry.dir, 4096);
+    const label = text(entry.label, 200);
+    if (!dir?.startsWith("/") || !label || !new RegExp(`/\\.${entry.provider}(?:-[^/]+)?$`).test(dir)) return [];
+    const email = text(entry.email, 320);
+    const plan = text(entry.plan, 80);
+    return [{ provider: entry.provider, label, dir, ...(email ? { email } : {}), ...(plan ? { plan } : {}) }];
+  });
+}

@@ -141,7 +141,7 @@ function DictationTile() {
         </HeadButton>
       ),
     },
-    { id: "move", group: "session", button: <HeadButton title="Move to workspace"><FolderInput size={13} /></HeadButton> },
+    { id: "move", group: "session", button: <HeadButton title="Move to a workspace or device, or hand over to another agent or account"><FolderInput size={13} /></HeadButton> },
     { id: "detach", group: "session", button: <HeadButton title="Detach into its own window"><PictureInPicture2 size={13} /></HeadButton> },
     { id: "duplicate", group: "session", button: <HeadButton title="Duplicate session"><Copy size={13} /></HeadButton> },
     { id: "fullscreen", group: "view", button: <HeadButton title="Maximize (double-click the header)" label="Maximize"><Maximize2 size={13} /></HeadButton> },

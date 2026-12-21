@@ -1,4 +1,17 @@
-export function redactTerminalOutput(text) {
+// A path or a dotted, dashed name is many short parts, never one long random
+// run: /Users/dev/project/src/session-handoff.js or a UUID. A long hex run
+// (a key) still counts as one part.
+const IDENTIFIER_PART_MAX = 24;
+const identifierLike = value => value.split(/[\/_.-]+/).filter(Boolean).every(part => part.length <= IDENTIFIER_PART_MAX);
+
+/**
+ * Masks secrets in terminal text: private key blocks, lines that assign a
+ * token, password or key, credentials in URLs, bearer and basic auth, known
+ * token prefixes and long high-entropy runs. `keepIdentifiers` spares runs
+ * that read as paths or UUIDs from the entropy rule, for text a
+ * reader needs them in (a session handoff); everything else still applies.
+ */
+export function redactTerminalOutput(text, { keepIdentifiers = false } = {}) {
   let redacted = false;
   let privateKey = false;
   const mask = () => { redacted = true; return "[REDACTED]"; };
@@ -11,6 +24,7 @@ export function redactTerminalOutput(text) {
       .replace(/\b(?:Bearer|Basic)\s+\S+/gi, mask)
       .replace(/(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-)[A-Za-z0-9_-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, mask)
       .replace(/[A-Za-z0-9_+\/-]{32,}={0,2}/g, value => {
+        if (keepIdentifiers && identifierLike(value)) return value;
         const counts = new Map();
         for (const character of value) counts.set(character, (counts.get(character) ?? 0) + 1);
         const entropy = [...counts.values()].reduce((total, count) => { const p = count / value.length; return total - p * Math.log2(p); }, 0);

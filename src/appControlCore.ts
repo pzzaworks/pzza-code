@@ -10,7 +10,7 @@ import { confirmAction, type ConfirmationOptions } from "./ui/ConfirmDialog";
 import { hasUnsavedWork } from "./state/unsavedWork";
 import { isSessionTile, useStore } from "./state/store";
 import { createSessionInApp, useSessionCreation, type SessionCreationInput } from "./sessionActions";
-import { sessionAgent } from "../server/lib/session-agents.js";
+import { sessionAgent, validAgentAccount } from "../server/lib/session-agents.js";
 import { HAS_TAURI } from "./tauriEnv";
 import { relaunchApp } from "./updater";
 import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
@@ -20,7 +20,7 @@ import { usePower } from "./state/power";
 import { openTilePullRequest, reviewTileChanges, tileGitStatus } from "./tileGit";
 import { configureSyncConfirmation, syncProjectsConfirmation, terminateSessionConfirmation } from "./appControlConfirmations";
 import { useProjectSyncPreferences } from "./state/projectSync";
-import { deviceNameFor } from "./devices";
+import { deviceForHost, deviceNameFor } from "./devices";
 import { killSession } from "./serverApi";
 import { hasUnsavedEditors } from "./editorChanges";
 import { sessionConnection } from "./connection";
@@ -86,20 +86,26 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
     // Typing into an open tile runs a command there; a new tile needs no question.
     const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
     if (tile) options = { title: "Resume a conversation in this tile?", message: `Run the ${sessionAgent(args.agent)?.label ?? "agent"} resume command in ${state.tileTitles[tile.id] ?? tile.name}?`, rows: [{ label: "Conversation", value: String(args.sessionId) }], confirmLabel: "Resume here" };
-  } else if (action === "move_session_to_device") {
-    // The same move the tile's Move menu offers: the original session stops afterwards.
+  } else if (action === "hand_off_session") {
+    // The same handoff the tile's menu offers: the original session stops afterwards.
     const tile = state.tiles.filter(isSessionTile).find(item => item.id === args.tileId);
-    const device = state.activeDevices.find(item => item.id === args.deviceId);
+    const host = tile ? tile.host ?? state.connection.host ?? "" : "";
+    const device = args.deviceId === undefined ? deviceForHost(state.activeDevices, host) : state.activeDevices.find(item => item.id === args.deviceId);
+    const agent = args.agent === undefined ? "the same agent" : args.agent === "terminal" ? "a shell" : sessionAgent(args.agent)?.label ?? "the agent";
+    const carry = args.carry === "conversation" ? "The same conversation, copied into the account"
+      : args.carry === "brief" ? "A handoff brief: request, conversation, plan, working tree"
+        : args.carry === "none" ? "Only the work" : "The conversation, or a handoff brief for another agent";
     if (tile && device) options = {
-      title: "Move this session?",
-      message: `Move ${state.tileTitles[tile.id] ?? tile.name} to ${device.name}?`,
+      title: "Hand this session over?",
+      message: `Hand ${state.tileTitles[tile.id] ?? tile.name} over to ${agent} on ${device.name}?`,
       rows: [
-        { label: "Goes along", value: "Branch, commits, uncommitted files" },
-        { label: `Checkout on ${device.name}`, value: "Saved as a checkpoint first" },
+        { label: "Account", value: typeof args.account === "string" && args.account ? String(args.account) : args.account === "" ? "Default account" : "Same account folder when it is there" },
+        { label: "Goes along", value: carry },
+        { label: "On another device", value: "Branch, commits and uncommitted files move; its checkout is saved as a checkpoint first" },
         { label: "Original session", value: "Stops once the new one runs" },
       ],
-      note: `A Claude Code conversation resumes there.${args.waitForIdle === true ? " A busy agent is waited for first." : ""}`,
-      confirmLabel: "Move session",
+      note: args.waitForIdle === true ? "A busy Claude Code is waited for first." : undefined,
+      confirmLabel: "Hand over",
       danger: true,
     };
   } else if (action === "clear_notifications" && useNotifications.getState().items.length) {
@@ -132,6 +138,7 @@ export function initCoreAppControlHandlers(): () => void {
     create_session: args => {
       const agent = args.agent as SessionCreationInput["agent"];
       if (agent && !sessionAgent(agent.id)?.modes.some(mode => mode.id === agent.mode)) throw new Error("Choose a mode that this agent supports.");
+      if (agent?.account !== undefined && !validAgentAccount(sessionAgent(agent.id), agent.account)) throw new Error(`Choose one of ${sessionAgent(agent.id)?.label ?? "the agent"}'s account folders from list_accounts, or leave account out for the default one.`);
       const pending = createSessionInApp({ name: args.name as string, deviceId: args.deviceId as string, workspaceId: args.workspaceId as string | undefined, cwd: args.cwd as string | undefined, account: args.account as SessionCreationInput["account"], agent });
       void pending.catch(() => {});
       return { accepted: true, operation: useSessionCreation.getState().operation };

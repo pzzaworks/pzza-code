@@ -12,7 +12,8 @@ import http from "node:http";
 import { createServerShutdown, watchDesktopLifetime } from "./lib/agent-lifecycle.js";
 import { quickChatRouter } from "./lib/quick-chat.js";
 import { createDeviceSession } from "./lib/session-create.js";
-import { moveSessionWork } from "./lib/session-move.js";
+import { handoffSession, sourceConversation } from "./lib/session-handoff.js";
+import { parseConversationQuery } from "./lib/agent-conversations.js";
 import { readSessionLayout, restoreSessions } from "./lib/session-restore.js";
 
 import { DEVBOX, IS_CLIENT, MCP_PATH, PORT } from "./lib/config.js";
@@ -36,7 +37,7 @@ import { normalizeSessionName } from "./lib/session-name.js";
 import { forwardStatus, setForwardEnabled, startForwardLoop } from "./lib/forward.js";
 import { listAccounts } from "./lib/accounts.js";
 import { USAGE_FRESH_MS, collectUsage, fixClaudeToken } from "./lib/usage.js";
-import { createRemoteSpend, createRemoteUsage } from "./lib/device-agent.js";
+import { createRemoteSpend, createRemoteUsage, remoteAccounts } from "./lib/device-agent.js";
 import { createMcpRepair } from "./lib/mcp-repair.js";
 import { gitProtectorRouter, repairGitProtectionInstalls } from "./lib/git-protector.js";
 import { gitStatusRouter } from "./lib/git-status.js";
@@ -136,6 +137,15 @@ async function handleRequest(req, res) {
   if (await sessionCostRouter(req, res, url, json)) return;
   // Every agent of one tmux session: usage, context, and compacting one.
   if (await sessionAgentCostsRouter(req, res, url, json)) return;
+  // One past conversation as turns, for a handoff (agent-conversations.js).
+  if (url.pathname === "/agent-sessions/conversation" && req.method === "GET") {
+    const host = url.searchParams.get("host") || "";
+    if (host && !SSH_TOKEN.test(host)) return json(res, 400, { error: "Invalid device host" });
+    let query;
+    try { query = parseConversationQuery(url.searchParams); } catch (error) { return json(res, 400, { error: error.message }); }
+    try { return json(res, 200, await sourceConversation(host, query)); }
+    catch { return json(res, 503, { error: host ? "Conversations are unavailable on that device" : "Conversations are unavailable on this device" }); }
+  }
   // Past agent conversations, of this device or (with ?host=) another one.
   if (await agentSessionsRouter(req, res, url, json)) return;
   if (await quickChatRouter(req, res, url, json)) return;
@@ -163,7 +173,13 @@ async function handleRequest(req, res) {
     if (!fixed.ok) return json(res, 503, { error: fixed.error });
     return json(res, 200, { fixed: true });
   }
-  if (url.pathname === "/accounts") return json(res, 200, listAccounts());
+  if (url.pathname === "/accounts") {
+    const host = url.searchParams.get("host") || "";
+    if (host && !SSH_TOKEN.test(host)) return json(res, 400, { error: "Invalid device host" });
+    if (!host) return json(res, 200, listAccounts());
+    try { return json(res, 200, await remoteAccounts(host)); }
+    catch { return json(res, 503, { error: "Accounts are unavailable on that device" }); }
+  }
   if (url.pathname === "/spend") {
     const host = url.searchParams.get("host") || "";
     if (host && !SSH_TOKEN.test(host)) return json(res, 400, { error: "Invalid device host" });
@@ -386,13 +402,14 @@ async function handleRequest(req, res) {
     try { return json(res, 200, await restoreSessions(body)); }
     catch (error) { return json(res, Number.isInteger(error.status) ? error.status : 500, { error: typeof error.status === "number" ? error.message : "Could not restore the sessions" }); }
   }
-  // Moving a session's work (checkout and Claude Code conversation) to
-  // another device; the app starts the agent there and stops the original.
-  if (url.pathname === "/sessions/move" && req.method === "POST") {
+  // Handing a session to another device, account or agent: its checkout, its
+  // conversation or a handoff brief; the app starts the new session and stops
+  // the original.
+  if (url.pathname === "/sessions/handoff" && req.method === "POST") {
     const body = await readBody(req);
     if (!isJsonObject(body)) return invalidBody(res);
-    try { return json(res, 200, await moveSessionWork(body)); }
-    catch (error) { return json(res, Number.isInteger(error.status) ? error.status : 500, { error: typeof error.status === "number" ? error.message : "Could not move the session's work" }); }
+    try { return json(res, 200, await handoffSession(body)); }
+    catch (error) { return json(res, Number.isInteger(error.status) ? error.status : 500, { error: typeof error.status === "number" ? error.message : "Could not hand the session over" }); }
   }
   if (url.pathname === "/create" && req.method === "POST") {
     const body = await readBody(req);

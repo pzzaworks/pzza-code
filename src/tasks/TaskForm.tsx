@@ -8,10 +8,12 @@ import { fileTileFolder, isFileTile, useStore } from "../state/store";
 import { deviceHost } from "../devices";
 import { compactPath } from "../grid/compactPath";
 import { agentSelectOptions } from "../agentChoices";
+import { accountsForAgent, hasAccountChoice, useDeviceAccounts } from "../agentAccounts";
+import { AccountSelect } from "../ui/AccountSelect";
 import { modeIcon } from "../panels/SessionMenu";
 import { readRecentFolders } from "../folderShortcuts";
 import { IS_MAC } from "../shortcuts";
-import { agentTakesPrompt, sessionAgent, sessionAgentMode, SESSION_PROMPT_MAX_LENGTH, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { agentTakesPrompt, sessionAgent, sessionAgentMode, validAgentAccount, SESSION_PROMPT_MAX_LENGTH, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { fetchTaskBranches, type TaskBranches } from "./taskApi";
 import { fetchWorktreeInfo } from "../serverApi";
 import { createParallelTasks, createTask, newTaskProblem, retryWithAgent, type AgentPick } from "./taskActions";
@@ -44,7 +46,8 @@ function lastAgents(): AgentPick[] {
     return value.flatMap((item: unknown) => {
       if (!item || typeof item !== "object" || !("id" in item)) return [];
       const definition = sessionAgent(item.id);
-      return definition ? [{ id: definition.id, mode: sessionAgentMode(definition, "mode" in item ? item.mode : undefined).id }] : [];
+      const account = "account" in item && validAgentAccount(definition, item.account) ? { account: item.account } : {};
+      return definition ? [{ id: definition.id, mode: sessionAgentMode(definition, "mode" in item ? item.mode : undefined).id, ...account }] : [];
     });
   } catch {
     return [];
@@ -124,6 +127,10 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
   const deviceId = retryTask?.deviceId ?? (devices.some((device) => device.id === savedDeviceId) ? savedDeviceId : devices[0]?.id ?? "");
   const device = devices.find((item) => item.id === deviceId);
   const host = device ? deviceHost(device) : "";
+  // The device's accounts: an agent with a second one gets an account picker,
+  // and a folder picked on another device starts with the default account.
+  const accounts = useDeviceAccounts(host);
+  const usable = (pick: AgentPick): AgentPick => (pick.account && !accountsForAgent(accounts ?? [], pick.id).some((account) => account.dir === pick.account) ? { id: pick.id, mode: pick.mode } : pick);
   // The repository: the task's when retrying, else the last one used on this
   // device, else the active tile's folder, else the most recent folder.
   const activeTile = tiles.find((tile) => tile.id === activeId);
@@ -219,9 +226,9 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
   // What starts: the agents each mode launches, and for Parallel the lines.
   const oneLine = prompt.replace(/[\r\n]+/g, " ").trim();
   const lines = mode === "parallel" ? prompt.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : [];
-  const rows = lines.map((line, index) => ({ prompt: line, agent: lineAgents[index] ?? agents[0] }));
-  const specs: StepSpec[] = steps.map(({ key: _key, ...spec }) => spec);
-  const launching = retryTask || mode === "race" ? agents : mode === "chain" ? specs.map((step) => step.agent) : mode === "parallel" ? [...new Map(rows.map((row) => [`${row.agent.id}:${row.agent.mode}`, row.agent])).values()] : agents.slice(0, 1);
+  const rows = lines.map((line, index) => ({ prompt: line, agent: usable(lineAgents[index] ?? agents[0]) }));
+  const specs: StepSpec[] = steps.map(({ key: _key, ...spec }) => ({ ...spec, agent: usable(spec.agent) }));
+  const launching = retryTask || mode === "race" ? agents.map(usable) : mode === "chain" ? specs.map((step) => step.agent) : mode === "parallel" ? [...new Map(rows.map((row) => [`${row.agent.id}:${row.agent.mode}:${row.agent.account ?? ""}`, row.agent])).values()] : agents.slice(0, 1).map(usable);
   const input = { title: "", prompt: mode === "parallel" ? lines[0] ?? "" : oneLine, deviceId, repo, base, agents: launching, ...(mode === "chain" && !retryTask ? { steps: specs } : {}) };
   const problem = mode === "parallel" && !retryTask
     ? (lines.length < 2 ? "Write one task per line, at least two." : rows.map((row, index) => { const issue = newTaskProblem({ ...input, prompt: row.prompt, agents: [row.agent] }); return issue ? `Line ${index + 1}: ${issue}` : null; }).find(Boolean) ?? null)
@@ -242,11 +249,11 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
     setError(null);
     try {
       if (retryTask) {
-        for (const agent of agents) await retryWithAgent(retryTask.id, agent);
+        for (const agent of agents.map(usable)) await retryWithAgent(retryTask.id, agent);
         useTasksUi.getState().go({ kind: "task", taskId: retryTask.id });
         return;
       }
-      remember(deviceId, repo, mode === "chain" ? launching.slice(0, 1) : agents);
+      remember(deviceId, repo, mode === "chain" ? launching.slice(0, 1) : agents.map(usable));
       if (mode === "parallel") {
         await createParallelTasks({ title: "", deviceId, repo, base }, rows);
         useTasksUi.getState().setDraft("");
@@ -278,8 +285,12 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
           onChange={(id) => { const next = sessionAgent(id); if (next) change(defaultPick(next.id)); }} />
         {withMode && definition && agentMode && definition.modes.length > 1 ? (
           <Select value={agentMode.id} disabled={creating} ariaLabel={`${label} mode`} className={`ns-pill ns-mode ${agentMode.approval === "bypass" ? "ns-mode-danger" : ""}`}
-            title={`${definition.label} mode: ${agentMode.description}`} onChange={(next) => change({ id: agent.id, mode: next })}
+            title={`${definition.label} mode: ${agentMode.description}`} onChange={(next) => change({ ...agent, mode: next })}
             options={definition.modes.map((item) => { const Icon = modeIcon(item); return { value: item.id, label: item.label, sub: item.description, icon: <Icon size={13} /> }; })} />
+        ) : null}
+        {hasAccountChoice(agent.id, accounts) ? (
+          <AccountSelect agent={agent.id} accounts={accounts} ariaLabel={`${label} account`} disabled={creating} value={usable(agent).account ?? ""}
+            onChange={(dir) => change({ id: agent.id, mode: agent.mode, ...(dir ? { account: dir } : {}) })} />
         ) : null}
         {after}
         {remove ? (
@@ -353,7 +364,7 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
 
       <div className="ns-seg" role="group" aria-label="Where to work">
         {devices.length > 1 ? (
-          <Select value={deviceId} disabled={creating || !!retryTask} ariaLabel="Device" className="ns-pill" onChange={pickDevice}
+          <Select value={deviceId} disabled={creating || !!retryTask} ariaLabel="Device" className="ns-pill ns-pill-fluid" onChange={pickDevice}
             options={devices.map((item) => ({ value: item.id, label: item.name, sub: item.host, icon: <DeviceIcon device={item} /> }))} />
         ) : null}
         <span className={`ns-pill-path ${repo ? "has-value" : ""}`}>
@@ -361,7 +372,7 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
             placeholder="Repository" title={repo || "Choose the repository"} pickerTitle={`Choose a repository on ${device?.name ?? "this device"}`}
             className="ns-pill" start={repo || undefined} onChange={(path) => setRepo(path)} />
         </span>
-        <Select value={base} disabled={creating || !!retryTask || branches.status !== "ready"} ariaLabel="Base branch" className="ns-pill"
+        <Select value={base} disabled={creating || !!retryTask || branches.status !== "ready"} ariaLabel="Base branch" className="ns-pill ns-pill-fluid"
           placeholder={branches.status === "loading" ? "Branches…" : "Branch"} onChange={setBase}
           options={(branches.data?.branches ?? (base ? [base] : [])).map((branch) => ({ value: branch, label: branch, sub: branch === branches.data?.base ? "default" : branch === branches.data?.current ? "checked out" : undefined, icon: <GitBranch size={13} /> }))} />
       </div>

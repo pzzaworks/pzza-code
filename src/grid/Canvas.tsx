@@ -17,6 +17,7 @@ import {
   ClipboardPaste,
   ArrowDown,
   ArrowUp,
+  ArrowRightLeft,
   CircleCheck,
   CircleDashed,
   CircleX,
@@ -40,7 +41,7 @@ import {
 } from "lucide-react";
 import { fileTileFolder, fileTilePath, isFileTile, isSessionTile, sessionTileById, useStore, workspaceSpans, type FileTile, type Session, type Tile } from "../state/store";
 import { openTerminalInFileTile, useFileTileConversions } from "../openFiles";
-import { deviceForHost, deviceNameFor, hasRemoteDevice } from "../devices";
+import { deviceForHost, deviceNameFor } from "../devices";
 import { Modal } from "../ui/Modal";
 import { MoveSessionDialog } from "./MoveSessionDialog";
 import { moveTargets } from "../sessionMove";
@@ -148,9 +149,14 @@ interface TileParts {
 // menu, least used first. Dictation, a file tile's Terminal, Worktrees and
 // Checkpoints (whose panels open at their own button) and Close stay.
 const OVERFLOW_ORDER = ["duplicate", "detach", "move", "hide", "fullscreen", "code"] as const satisfies readonly HeaderAction[];
-// Room the header keeps left of its buttons: the status dot, type icon, a
-// readable title, the shortcut and the device pill with their gaps.
-const HEADER_LEFT_RESERVE = 190;
+// Room the title keeps before anything else gives way: about a dozen
+// characters, so the session stays recognizable in a narrow tile.
+const TITLE_ROOM = 104;
+// The device pill shrunk to its OS icon, and the frame around a shown name
+// (icon, gap, padding, border), capped as .tile-device's max-width is.
+const DEVICE_ICON_WIDTH = 22;
+const DEVICE_FRAME = 31;
+const DEVICE_MAX_WIDTH = 120;
 const ACTION_WIDTH = 25; // a 24px button and the 1px gap after it
 const GROUP_GAP = 9; // the divider margin before each group's first button
 
@@ -161,16 +167,59 @@ function actionsWidth(ids: readonly HeaderAction[], more: boolean): number {
   return groups.length * ACTION_WIDTH + groups.filter((group, index) => index > 0 && group !== groups[index - 1]).length * GROUP_GAP;
 }
 
-// Which buttons fit in the header at its width; the others go to the "…" menu, in OVERFLOW_ORDER.
-function fitActions(shown: readonly HeaderAction[], movable: readonly HeaderAction[], width: number): { inline: HeaderAction[]; moved: HeaderAction[] } {
-  const room = width - HEADER_LEFT_RESERVE;
+/** What the header's left side needs besides the title, measured from the row. */
+interface HeaderRoom {
+  /** Width left for the title, the badges and the buttons: the row minus its padding, dot, icon, gaps and spacer. */
+  room: number;
+  /** The shortcut badge with its gap, 0 without one. */
+  shortcut: number;
+  /** The device pill with its gap, showing its name and only its icon; null without one. */
+  device: { full: number; icon: number } | null;
+}
+
+interface HeaderFit { inline: HeaderAction[]; moved: HeaderAction[]; compactDevice: boolean; showShortcut: boolean }
+
+/**
+ * What the header shows at its width, in the order things give way: the title
+ * keeps a readable TITLE_ROOM first, then the device pill drops its name, then
+ * buttons move into the "…" menu (OVERFLOW_ORDER), and last the shortcut
+ * badge goes. Close always stays, so a tile can always be closed.
+ */
+function fitHeader(shown: readonly HeaderAction[], movable: readonly HeaderAction[], { room, shortcut, device }: HeaderRoom): HeaderFit {
+  const free = room - TITLE_ROOM;
   const moved: HeaderAction[] = [];
+  const inline = () => shown.filter((action) => !moved.includes(action));
+  const fits = (badges: number) => actionsWidth(inline(), moved.length > 0) + badges <= free;
+  if (fits(shortcut + (device?.full ?? 0))) return { inline: inline(), moved, compactDevice: false, showShortcut: true };
+  const badges = shortcut + (device?.icon ?? 0);
   for (const id of OVERFLOW_ORDER) {
-    const inline = shown.filter((action) => !moved.includes(action));
-    if (actionsWidth(inline, moved.length > 0) <= room) break;
+    if (fits(badges)) break;
     if (movable.includes(id) && shown.includes(id)) moved.push(id);
   }
-  return { inline: shown.filter((action) => !moved.includes(action)), moved: OVERFLOW_ORDER.filter((id) => moved.includes(id)) };
+  return { inline: inline(), moved: OVERFLOW_ORDER.filter((id) => moved.includes(id)), compactDevice: !!device, showShortcut: fits(badges) || !shortcut };
+}
+
+/** The header's measured room (see HeaderRoom); the title's and badges' own widths are left out. */
+function measureHeader(element: HTMLElement): HeaderRoom {
+  const style = getComputedStyle(element);
+  const gap = parseFloat(style.columnGap) || 0;
+  const children = [...element.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
+  const width = (selector: string) => element.querySelector<HTMLElement>(`:scope > ${selector}`)?.getBoundingClientRect().width ?? 0;
+  const spacer = element.querySelector<HTMLElement>(":scope > .tile-head-spacer");
+  const actions = element.querySelector<HTMLElement>(":scope > .tile-actions");
+  // Every child but the title, the badges and the buttons keeps its own width.
+  const fixed = width(".stat") + width(".tile-icon") + (spacer ? parseFloat(getComputedStyle(spacer).minWidth) || 0 : 0)
+    + (actions ? parseFloat(getComputedStyle(actions).marginLeft) || 0 : 0);
+  const others = children.filter((child) => !child.matches(".tile-kbd, .tile-device")).length;
+  const room = element.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - fixed - Math.max(0, others - 1) * gap;
+  const kbd = element.querySelector<HTMLElement>(":scope > .tile-kbd");
+  const name = element.querySelector<HTMLElement>(":scope > .tile-device .tile-device-name");
+  return {
+    room,
+    shortcut: kbd ? kbd.getBoundingClientRect().width + gap : 0,
+    // The name's own width even while the pill shows only its icon (scrollWidth ignores the clip).
+    device: name ? { full: Math.min(DEVICE_MAX_WIDTH, Math.ceil(name.scrollWidth) + DEVICE_FRAME) + gap, icon: DEVICE_ICON_WIDTH + gap } : null,
+  };
 }
 
 // The header measures itself and keeps every button that fits; the rest are
@@ -196,30 +245,39 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, menu, t
   const shown = (id: HeaderAction | "device" | "shortcut") => id === "close" || id === "terminal" || (dragRegion && id === "detach") || !hidden.includes(`header:${id}`);
   const drag = dragRegion ? { "data-tile-window-drag": true } : {};
   const head = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+  const [room, setRoom] = useState<HeaderRoom | null>(null);
   const measured = actions !== undefined;
-  // The header's own width, read the same way on mount and on every resize
-  // (rounded, so a subpixel change does not re-render the row).
+  // The shortcut badge's width from when it last showed, so a header that
+  // hid it does not measure room for it that it then lacks.
+  const shortcutWidth = useRef(0);
+  // The header's room, read the same way on mount, on every resize and when
+  // its badges change (rounded, so a subpixel change does not re-render the row).
   useLayoutEffect(() => {
     const element = head.current;
     if (!element || !measured) return;
-    const read = () => setWidth(Math.round(element.getBoundingClientRect().width));
+    const read = () => {
+      const next = measureHeader(element);
+      if (next.shortcut) shortcutWidth.current = next.shortcut;
+      const shortcutRoom = shortcut && shown("shortcut") ? Math.round(next.shortcut || shortcutWidth.current) : 0;
+      const rounded: HeaderRoom = { room: Math.round(next.room), shortcut: shortcutRoom, device: next.device && { full: Math.round(next.device.full), icon: Math.round(next.device.icon) } };
+      setRoom((current) => (current && current.room === rounded.room && current.shortcut === rounded.shortcut && current.device?.full === rounded.device?.full && current.device?.icon === rounded.device?.icon ? current : rounded));
+    };
     read();
     const observer = new ResizeObserver(read);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [measured]);
+  }, [measured, device?.name, shortcut]);
   const present = actions ? HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined).map(({ id }) => id) : [];
   // Only buttons with a menu entry can move (a detached window's own buttons cannot).
   const movable = HEADER_ACTIONS.filter(({ id }) => menu?.[id] !== undefined).map(({ id }) => id);
-  const { inline, moved } = fitActions(present, movable, width);
+  const { inline, moved, compactDevice, showShortcut } = room ? fitHeader(present, movable, room) : { inline: present, moved: [], compactDevice: false, showShortcut: true };
   const entries = moved.flatMap((id) => (menu?.[id] ? [menu[id]] : []));
   return <div className="tile-head" ref={head} {...events} {...drag}>
     <span className={`stat stat-${status}`} title={status} />
     <span className="tile-icon">{icon}</span>
     {title}
-    {shortcut && shown("shortcut") ? <kbd className="kbd tile-kbd" title="Activate">{tileBadge(shortcut)}</kbd> : null}
-    {device && shown("device") ? <span className="tile-device" title={device.title ?? `Running on ${device.name}`}>
+    {shortcut && shown("shortcut") && showShortcut ? <kbd className="kbd tile-kbd" title="Activate">{tileBadge(shortcut)}</kbd> : null}
+    {device && shown("device") ? <span className={`tile-device${compactDevice ? " is-compact" : ""}`} title={device.title ?? `Running on ${device.name}`}>
       <DeviceIcon host={device.host} size={11} /><span className="tile-device-name">{device.name}</span>
     </span> : null}
     <div className="tile-head-spacer" {...drag} />
@@ -577,7 +635,6 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const tileTitles = useStore((s) => s.tileTitles);
   const renameTile = useStore((s) => s.renameTile);
   const devices = useStore((s) => s.devices);
-  const activeDevices = useStore((s) => s.activeDevices);
   const tileCode = useStore((s) => s.tileCode);
   const toggleTileCode = useStore((s) => s.toggleTileCode);
   const setTileCodeRoot = useStore((s) => s.setTileCodeRoot);
@@ -624,11 +681,12 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const tight = useStore((s) => s.spacing === 0);
   useTileEdges(gridRef, tight);
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
-  // "Move to workspace" popup, opened from a tile's toolbar button.
+  // "Move or hand over" popup, opened from a tile's toolbar button.
   const assignSession = useStore((s) => s.assignSession);
   const [moveFor, setMoveFor] = useState<{ id: string; x: number; y: number } | null>(null);
-  // "Move session" dialog, opened from the same popup's device list.
-  const [moveDevice, setMoveDevice] = useState<{ tileId: string; deviceId: string } | null>(null);
+  // "Hand over session" dialog, opened from the same popup: a device, or
+  // "Agent or account" (no device: the tile's own one).
+  const [moveDevice, setMoveDevice] = useState<{ tileId: string; deviceId?: string } | null>(null);
   // Re-render once the full icon set loads, so custom workspace icons show.
   useWorkspaceIconSet();
   const closeTileMenus = useCallback(() => setMoveFor(null), []);
@@ -1698,8 +1756,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
             ...parts.actions,
             move: (<button
               className="tile-btn"
-              title={hasRemoteDevice(activeDevices) ? "Move to workspace or device" : "Move to workspace"}
-              aria-label={hasRemoteDevice(activeDevices) ? "Move to workspace or device" : "Move to workspace"}
+              title="Move to a workspace or device, or hand over to another agent or account"
+              aria-label="Move or hand over"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1739,7 +1797,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           tileId={t.id}
           menu={{
             ...parts.menu,
-            move: { label: hasRemoteDevice(activeDevices) ? "Move to workspace or device" : "Move to workspace", icon: FolderInput, onSelect: (anchor) => toggleMove(anchor) },
+            move: { label: "Move or hand over", icon: FolderInput, onSelect: (anchor) => toggleMove(anchor) },
             fullscreen: { label: isFull ? "Restore" : "Maximize", icon: isFull ? Minimize2 : Maximize2, on: isFull, onSelect: () => toggleFull() },
             hide: { label: hideLabel, icon: EyeOff, onSelect: () => hide() },
             // A detached window keeps its own buttons in the header.
@@ -1902,10 +1960,12 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
                   const target = tiles.find((x) => x.id === moveFor.id);
                   const key = target ? wsKeyOf(target) : "";
                   const current = sessionWs[key] ?? DEFAULT_WORKSPACE_ID;
-                  // A terminal tile can also move to another device (see sessionMove.ts).
-                  const devicesTo = target && isSessionTile(target) ? moveTargets(target.id) : [];
+                  // A terminal tile can also move to another device, or be handed
+                  // over to another agent or account (see sessionMove.ts).
+                  const session = !!target && isSessionTile(target);
+                  const devicesTo = session ? moveTargets(target.id) : [];
                   return <>
-                  {devicesTo.length ? <div className="menu-head-title">Workspace</div> : null}
+                  {session ? <div className="menu-head-title">Workspace</div> : null}
                   {workspaces.map((w) => {
                     const Icon = workspaceIcon(w.icon);
                     return <button
@@ -1936,6 +1996,20 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
                       {device.name}
                     </button>
                   ))}
+                  {session ? <div className="menu-head-title tile-move-devices">Hand over</div> : null}
+                  {session ? (
+                    <button
+                      className="menu-item"
+                      title="Continue this session in another agent or under another account, here or on another device"
+                      onClick={() => {
+                        setMoveDevice({ tileId: moveFor.id });
+                        setMoveFor(null);
+                      }}
+                    >
+                      <ArrowRightLeft size={14} aria-hidden="true" />
+                      Agent or account…
+                    </button>
+                  ) : null}
                   </>;
                 })()}
               </div>

@@ -17,6 +17,14 @@ import { normalizeSessionName } from "../server/lib/session-name.js";
 import { currentSessionName } from "../server/lib/session-follow.js";
 import { sessionAgent, type SessionAgentChoice } from "../server/lib/session-agents.js";
 
+// An agent started with another account binds that account for the whole
+// session too (CLAUDE_CONFIG_DIR / CODEX_HOME in its tmux environment), so the
+// agent reopened in it later (a restore, Continue, a by-hand restart) keeps it.
+function agentSessionAccount(agent: SessionAgentChoice | undefined): SessionCreationInput["account"] {
+  if (!agent?.account || (agent.id !== "claude" && agent.id !== "codex")) return undefined;
+  return { provider: agent.id, dir: agent.account };
+}
+
 export interface SessionCreationInput {
   name: string;
   deviceId: string;
@@ -103,7 +111,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
   useSessionCreation.setState({ operation, error: null });
   return (async () => {
     try {
-      const result = await createSession(name, input.cwd, input.account, host, input.agent, input.worktree, input.worktree ? input.base : undefined, input.deviceSetup);
+      const result = await createSession(name, input.cwd, input.account ?? agentSessionAccount(input.agent), host, input.agent, input.worktree, input.worktree ? input.base : undefined, input.deviceSetup);
       const cwd = result.cwd ?? input.cwd;
       const current = useStore.getState();
       const destination = current.workspaces.some(item => item.id === workspaceId) ? workspaceId : DEFAULT_WORKSPACE_ID;

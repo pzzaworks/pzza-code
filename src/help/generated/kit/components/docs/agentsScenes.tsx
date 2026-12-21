@@ -2,6 +2,7 @@
 import type { ComponentType } from "react";
 import { AgentToolsShot } from "./agents/AgentToolsShot";
 import { DictationShot } from "./agents/DictationShot";
+import { HandoffShot } from "./agents/HandoffShot";
 import { LanguagesShot } from "./agents/LanguagesShot";
 import { MultiAccountShot } from "./agents/MultiAccountShot";
 import { TaskModesShot } from "./agents/TaskModesShot";
@@ -18,6 +19,7 @@ export const agentsScenes: Record<string, ComponentType> = {
   TaskModesDemo: scene(TaskModesShot),
   AgentToolsDemo: scene(AgentToolsShot),
   MultiAccountDemo: scene(MultiAccountShot),
+  HandoffDemo: scene(HandoffShot),
   DictationDemo: scene(DictationShot),
   LanguagesDemo: scene(LanguagesShot),
 };

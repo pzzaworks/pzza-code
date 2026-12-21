@@ -131,6 +131,9 @@ export const SESSION_AGENTS = [
       mode("auto", "Auto review", "Approvals reviewed automatically", ["--approve-for-me"], AUTO),
       mode("bypass", "Bypass", "No approvals and no sandbox", ["--dangerously-bypass-approvals-and-sandbox"], BYPASS),
     ],
+    // A home other than ~/.codex (a second login, with its own auth.json and
+    // sessions) is chosen with CODEX_HOME, as for Claude's config folder.
+    account: { env: "CODEX_HOME", folder: ".codex" },
     // `codex resume <id>` (openai/codex codex-rs/cli/src/main.rs); it asks when
     // run in another folder than the conversation's, so it is run there.
     resume: { kind: "continue-last", scope: "directory", args: ["resume", "--last"], byId: byId(["resume"], UUID_ID) },
