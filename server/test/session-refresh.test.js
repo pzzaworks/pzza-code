@@ -59,3 +59,12 @@ test("only shells and idle agents leave a session free to refresh", async (t) =>
     claude("working", { status: "busy" }, { window: 2 }),
   ]), ["working", "unknown", "server", "split"]);
 });
+
+test("an agent that does not report its turns counts as idle after a quiet minute", async (t) => {
+  const { busySessions, settleQuietAgents } = await loadRefresh(t);
+  const now = 1_800_000_000_000;
+  const row = (session, command, launch) => ({ session, window: 0, command, effectiveProvider: null, ...(launch ? { launch } : {}) });
+  const rows = [row("quiet", "codex"), row("fresh", "codex"), row("unknown", "codex"), row("turn", "claude", { mode: null, account: null, status: "busy" }), row("server", "node")];
+  const output = ["quiet", "turn", "server"].map(session => ({ session, window: 0, activity: now / 1000 - 90 })).concat({ session: "fresh", window: 0, activity: now / 1000 - 10 });
+  assert.deepEqual(busySessions(settleQuietAgents(rows, output, now)), ["fresh", "unknown", "turn", "server"]);
+});

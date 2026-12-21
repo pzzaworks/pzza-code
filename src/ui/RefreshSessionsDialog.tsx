@@ -4,11 +4,11 @@ import { AlertTriangle, Loader2, RefreshCw, SquareTerminal } from "lucide-react"
 import { Modal } from "./Modal";
 import { AgentIcon } from "../icons/AgentIcon";
 import { rowAgent } from "./LiveSessionIcon";
-import { busySessions, closeRefreshSessions, refreshLocalSessions, refreshSelectedSessions, useSessionRefresh, type ProgramRestart } from "../state/sessionRefresh";
+import { busySessions, closeRefreshSessions, refreshLocalSessions, refreshSelectedSessions, settleQuietAgents, useSessionRefresh, type ProgramRestart } from "../state/sessionRefresh";
 import { isSessionTile, useStore } from "../state/store";
 import { sessionConnection } from "../connection";
 import { DEFAULT_WORKSPACE_ID, wsKeyOf, type Workspace } from "../workspaces";
-import { fetchPortDetails, fetchSessionActivity, type PortDetails, type SessionActivity } from "../serverApi";
+import { fetchPaneOutputActivity, fetchPortDetails, fetchSessionActivity, type PortDetails, type SessionActivity } from "../serverApi";
 import { sessionAgent } from "../../server/lib/session-agents.js";
 
 /** A pane's foreground program as the native side read it (pane_programs.rs). */
@@ -140,10 +140,23 @@ function GroupCheck({ chosen, total, label, onChange }: { chosen: number; total:
   return <input ref={box} type="checkbox" checked={total > 0 && chosen === total} aria-label={label} onChange={onChange} />;
 }
 
+async function readRows(): Promise<SessionRow[]> {
+  const [sessions, activity, output, programs, ports] = await Promise.all([
+    invoke<{ name: string; windows: number }[]>("tmux_list_sessions", { host: null }),
+    fetchSessionActivity("").catch(() => null),
+    fetchPaneOutputActivity("").catch(() => []),
+    invoke<PaneProgram[]>("local_tmux_pane_programs").catch(() => []),
+    fetchPortDetails("").catch(() => []),
+  ]);
+  return refreshRows(sessions, activity && settleQuietAgents(activity, output, Date.now()), programs, ports);
+}
+
+const idleNames = (rows: readonly SessionRow[]) => rows.filter(row => !row.busy).map(row => row.name);
+
 /**
  * Refresh sessions: every local session (the terminal server restarts, so
- * new permissions reach all of them) or only the chosen ones (they restart
- * in place). Output, folders and agents come back, agents typed the way they
+ * new permissions reach all of them), only the idle ones (at a prompt, or
+ * with an agent waiting) or only the chosen ones (both restart in place). Output, folders and agents come back, agents typed the way they
  * were started; other programs start again where the user leaves them ticked.
  */
 export function RefreshSessionsDialog() {
@@ -153,6 +166,7 @@ export function RefreshSessionsDialog() {
   const workspaceOf = useWorkspaceOf();
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [checkingIdle, setCheckingIdle] = useState(false);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set());
   const [restarts, setRestarts] = useState<Set<string>>(() => new Set());
 
@@ -162,14 +176,9 @@ export function RefreshSessionsDialog() {
     setRows(null);
     setFailed(false);
     setChosen(new Set());
-    void Promise.all([
-      invoke<{ name: string; windows: number }[]>("tmux_list_sessions", { host: null }),
-      fetchSessionActivity("").catch(() => null),
-      invoke<PaneProgram[]>("local_tmux_pane_programs").catch(() => []),
-      fetchPortDetails("").catch(() => []),
-    ]).then(([sessions, activity, programs, ports]) => {
+    setCheckingIdle(false);
+    void readRows().then(next => {
       if (!alive) return;
-      const next = refreshRows(sessions, activity, programs, ports);
       setRows(next);
       setRestarts(defaultRestarts(next));
     }, () => {
@@ -180,6 +189,7 @@ export function RefreshSessionsDialog() {
 
   const groups = useMemo(() => groupByWorkspace(rows ?? [], workspaces, workspaceOf), [rows, workspaces, workspaceOf]);
   const names = useMemo(() => rows?.map(row => row.name) ?? [], [rows]);
+  const idle = useMemo(() => idleNames(rows ?? []), [rows]);
   const picked = names.filter(name => chosen.has(name));
   // What a refresh of `sessions` stops for good: programs not started again, and agents mid-turn.
   const stops = (sessions: readonly string[]) => (rows ?? []).filter(row => sessions.includes(row.name)).flatMap(row => [
@@ -206,6 +216,23 @@ export function RefreshSessionsDialog() {
     const programs = restartsOf(picked);
     closeRefreshSessions();
     void refreshSelectedSessions(picked, programs).catch(() => undefined);
+  };
+  // Read again on the click: a session that started working while the dialog
+  // was open is left alone.
+  const refreshIdle = async () => {
+    setCheckingIdle(true);
+    try {
+      const next = await readRows();
+      if (!useSessionRefresh.getState().dialogOpen) return;
+      const sessions = idleNames(next).filter(name => idle.includes(name));
+      if (!sessions.length) { setRows(next); return; }
+      closeRefreshSessions();
+      void refreshSelectedSessions(sessions, []).catch(() => undefined);
+    } catch {
+      setFailed(true);
+    } finally {
+      setCheckingIdle(false);
+    }
   };
   const refreshEvery = () => {
     const programs = restartsOf(names);
@@ -266,6 +293,11 @@ export function RefreshSessionsDialog() {
         onClick={refreshEvery}>
         Refresh all
       </button>
+      <button type="button" className="btn" disabled={running || checkingIdle || failed || !idle.length}
+        title="Restarts, in place, only the sessions at a prompt or with an idle agent. Working agents and running programs are left alone."
+        onClick={() => void refreshIdle()}>
+        {idle.length ? `Refresh idle (${idle.length})` : "Refresh idle"}
+      </button>
       <span className="rs-spacer" />
       <button type="button" className="btn" onClick={closeRefreshSessions}>Cancel</button>
       <button type="button" className="btn btn-accent" disabled={running || !picked.length}
@@ -274,6 +306,6 @@ export function RefreshSessionsDialog() {
         {picked.length ? `Refresh ${picked.length}` : "Refresh selected"}
       </button>
     </div>
-    <p className="rs-note">Refresh all also restarts the terminal server, so newly granted permissions reach every terminal. Variables set only for a command (PORT=3001 npm run dev) are not typed again.</p>
+    <p className="rs-note">Refresh all also restarts the terminal server, so newly granted permissions reach every terminal. Refresh idle leaves working agents and running programs alone. Variables set only for a command (PORT=3001 npm run dev) are not typed again.</p>
   </Modal>;
 }

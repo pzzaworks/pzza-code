@@ -59,7 +59,7 @@
    programs that start again. Neutral throughout; only focus uses the accent. */
 .rs-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; }
 .rs-intro, .rs-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
-.rs-note { margin-top: -6px; opacity: 0.85; }
+.rs-note { margin-top: 2px; opacity: 0.85; }
 .rs-empty { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 72px; border: 1px dashed var(--hairline-strong); border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-sm); }
 .rs-list { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); overflow: hidden; }
 .rs-rows { max-height: min(380px, 50vh); overflow-y: auto; }
@@ -91,5 +91,6 @@
 .rs-reason { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); opacity: 0.85; }
 .rs-warning { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .rs-warning > svg { flex: 0 0 auto; margin-top: 2px; }
-.rs-actions { align-items: center; margin-top: 2px; }
+/* Over .modal-actions' own margin: the body's gap already spaces it. */
+.rs-dialog .rs-actions { align-items: center; margin-top: 4px; }
 .rs-spacer { flex: 1 1 auto; }

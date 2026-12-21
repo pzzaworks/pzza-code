@@ -141,6 +141,24 @@ export function busySessions(rows: readonly ActivityRow[]): string[] {
   }).map(row => row.session))];
 }
 
+/** Silence this long tells a waiting agent from one in a quiet step. */
+const QUIET_AGENT_MS = 60_000;
+
+/**
+ * This Mac's activity rows with the agents that do not report their turns
+ * marked idle once their window printed nothing for a minute, since their
+ * working lines redraw every second. `output` has each window's last output
+ * in epoch seconds; an unknown time leaves the row as it is.
+ */
+export function settleQuietAgents<Row extends ActivityRow & { window: number }>(rows: readonly Row[], output: readonly { session: string; window: number; activity: number }[], now: number): Row[] {
+  return rows.map(row => {
+    if (!rowAgent(row) || row.launch?.status) return row;
+    const last = Math.max(0, ...output.filter(entry => entry.session === row.session && entry.window === row.window).map(entry => entry.activity));
+    if (!last || now - last * 1000 < QUIET_AGENT_MS) return row;
+    return { ...row, launch: { ...(row.launch ?? { mode: null, account: null }), status: "idle" as const } };
+  });
+}
+
 /**
  * The agents auto-saved snapshots recorded for local sessions the list does
  * not cover yet: resumed only where their program still runs, for agents
