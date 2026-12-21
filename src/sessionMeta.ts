@@ -68,6 +68,15 @@ export function sessionDisplayName(
 // failed: the pty exited (red)
 export type TileStatus = "idle" | "active" | "notify" | "failed";
 
+// Full-screen programs that redraw constantly: their output says nothing
+// about work being done.
+export const FULL_SCREEN_COMMANDS: ReadonlySet<string> = new Set([
+  "btop", "htop", "top", "atop",
+  "yazi", "ranger", "nnn", "lf",
+  "lazydocker", "docker",
+  "vim", "nvim", "vi", "less", "more",
+]);
+
 // Model attribution is allowed to override the launcher only when the
 // foreground probe supplied a normalized provider and the launcher is one of
 // that provider's own CLIs (or not a known agent). Any other agent keeps its
@@ -80,7 +89,8 @@ export function launcherAgent(command?: string | null): SessionAgentId | undefin
   return sessionAgent(value)?.id ?? agentForProgram(value);
 }
 
-function brandedAgent(command?: string, effectiveProvider?: EffectiveModelProvider | null): SessionAgentId | undefined {
+/** The agent whose mark a session wears, if any. */
+export function brandedAgent(command?: string, effectiveProvider?: EffectiveModelProvider | null): SessionAgentId | undefined {
   const launcher = launcherAgent(command);
   if (launcher && !PROVIDER_LAUNCHERS.has(launcher)) return launcher;
   return sessionAgent(effectiveProvider)?.id ?? launcher;

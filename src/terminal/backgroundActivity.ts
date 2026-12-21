@@ -1,6 +1,6 @@
 import { noticeDeviceFor } from "../devices";
 import { OUTPUT_ACTIVITY_SHARE_MS, readPaneOutputActivity } from "./outputActivityCache";
-import { sessionDisplayName } from "../sessionMeta";
+import { FULL_SCREEN_COMMANDS, sessionDisplayName } from "../sessionMeta";
 import { notify, useNotifications } from "../state/notifications";
 import { isSessionTile, useStore, type Session } from "../state/store";
 import { outputWorking } from "../tasks/taskStatus";
@@ -21,15 +21,6 @@ import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agen
 // terminal replays everything in order.
 
 const POLL_MS = 4000;
-
-// Full-screen TUIs redraw constantly; a dot for them is pure noise. Shells,
-// REPLs and coding agents get dots.
-const NOISY_COMMANDS = new Set([
-  "btop", "htop", "top", "atop",
-  "yazi", "ranger", "nnn", "lf",
-  "lazydocker", "docker",
-  "vim", "nvim", "vi", "less", "more",
-]);
 
 const shortCommand = (value: string) =>
   value.split("/").pop()?.replace(/^-/, "") ?? "";
@@ -161,7 +152,9 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
       if (!candidates.length) continue;
       const peak = candidates.reduce((a, b) => (b.activity > a.activity ? b : a));
       if (!Number.isInteger(peak.activity) || peak.activity < 0) continue;
-      if (NOISY_COMMANDS.has(shortCommand(peak.command))) {
+      // A dot for a full-screen program is pure noise. Shells, REPLs and
+      // coding agents get dots.
+      if (FULL_SCREEN_COMMANDS.has(shortCommand(peak.command))) {
         lastSeen.set(tile.id, peak.activity);
         continue;
       }

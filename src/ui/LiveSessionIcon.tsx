@@ -1,9 +1,13 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { trackWork } from "../state/lastWorked";
 import type { SessionActivity } from "../serverApi";
 import { readSessionActivity } from "../terminal/sessionActivityCache";
 import { HAS_TAURI } from "../tauriEnv";
 import { useStore } from "../state/store";
-import { sessionIcon, iconColor, sessionIconTooltip, launcherAgent } from "../sessionMeta";
+import { brandedAgent, FULL_SCREEN_COMMANDS, sessionIcon, iconColor, sessionIconTooltip, launcherAgent } from "../sessionMeta";
+import { useOutputMoving } from "../tasks/outputActivity";
+import { onLiveOutputChange, useLiveOutput } from "../terminal/liveOutput";
+import { AgentCharacter, agentMotion } from "./AgentCharacter";
 import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 // One activity poll per device, shared by every tile on it. While the window
@@ -19,7 +23,7 @@ interface DeviceActivity {
   listeners: Set<() => void>;
   controller: AbortController;
   timer?: ReturnType<typeof setTimeout>;
-  refresh?: () => Promise<void>;
+  refresh?: (maxAge?: number) => Promise<void>;
 }
 const devices = new Map<string | undefined, DeviceActivity>();
 
@@ -36,6 +40,17 @@ if (typeof document !== "undefined") {
   });
 }
 
+// A session that starts or stops printing probably changed state: ask its
+// device now, so an agent that reports its turns shows it without the wait.
+onLiveOutputChange((host) => {
+  for (const [key, device] of devices) {
+    if ((key || "") !== host || device.timer === undefined || !device.refresh) continue;
+    clearTimeout(device.timer);
+    device.timer = undefined;
+    void device.refresh(0);
+  }
+});
+
 function subscribe(host: string | undefined, listener: () => void): () => void {
   let entry = devices.get(host);
   if (!entry) {
@@ -45,11 +60,11 @@ function subscribe(host: string | undefined, listener: () => void): () => void {
   const device = entry;
   device.listeners.add(listener);
   if (device.listeners.size === 1) {
-    const refresh = async () => {
+    const refresh = async (maxAge = SHARE_MS) => {
       const previous = device.rows;
       try {
         // Reuses a reading another feature (a foreground check) just took.
-        const rows = await readSessionActivity(host, { maxAge: SHARE_MS, signal: device.controller.signal });
+        const rows = await readSessionActivity(host, { maxAge, signal: device.controller.signal });
         if (!device.controller.signal.aborted) device.rows = reuseActivityRows(device.rows, rows);
       } catch {
         if (!device.controller.signal.aborted) device.rows = null;
@@ -81,7 +96,7 @@ export function reuseActivityRows(previous: SessionActivity[] | null, next: Sess
     const keys = Object.keys(right) as (keyof SessionActivity)[];
     // `launch` is a fresh object on every poll: compare its values instead.
     const same = (name: keyof SessionActivity) => name === "launch"
-      ? left.launch?.mode === right.launch?.mode && left.launch?.account === right.launch?.account && left.launch?.accountUnusable === right.launch?.accountUnusable
+      ? left.launch?.mode === right.launch?.mode && left.launch?.account === right.launch?.account && left.launch?.accountUnusable === right.launch?.accountUnusable && left.launch?.status === right.launch?.status
       : Object.is(left[name], right[name]);
     return Object.keys(left).length === keys.length && keys.every(same);
   };
@@ -134,6 +149,9 @@ export function rowAgent(row: Pick<SessionActivity, "command" | "effectiveProvid
   return launcherAgent(row.command) ?? sessionAgent(row.effectiveProvider)?.id;
 }
 
+const SHELLS: ReadonlySet<string> = new Set(["zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "nu"]);
+const programName = (command: string | undefined) => (command || "").toLowerCase().replace(/^-/, "").split("/").pop() || "";
+
 /**
  * Whether a session is known to sit at its shell prompt (nothing else in the
  * foreground), from the same activity rows; false when unknown.
@@ -141,20 +159,74 @@ export function rowAgent(row: Pick<SessionActivity, "command" | "effectiveProvid
 export function sessionAtShell(session: string, windowIndex?: number, host?: string): boolean {
   const source = host ?? useStore.getState().connection.host ?? (HAS_TAURI ? "" : undefined);
   const row = devices.get(source)?.rows?.find((entry) => entry.session === session && (windowIndex === undefined ? entry.active : entry.window === windowIndex));
-  const command = (row?.command || "").toLowerCase().replace(/^-/, "").split("/").pop() || "";
-  return ["zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "nu"].includes(command);
+  return SHELLS.has(programName(row?.command));
 }
 
-export function LiveSessionIcon({ session, window: windowIndex, host, size = 14 }: {
+/**
+ * Whether a session's agent or program is working; undefined until the device
+ * answers. An agent that reports its turns (Claude Code) is believed; for the
+ * others, and for a program run in a terminal, steady output is the sign: as
+ * its terminal receives it, or from the device's poll while off screen. A
+ * shell at its prompt and a full-screen program (vim, htop) are idle.
+ */
+function useSessionWorking(row: SessionActivity | undefined, session: string, windowIndex: number | undefined, host: string | undefined): boolean | undefined {
+  const connectionHost = useStore((state) => state.connection.host);
+  const status = row?.launch?.status;
+  const program = programName(row?.command);
+  const source = (host ?? connectionHost) || undefined;
+  const live = useLiveOutput(source, session, windowIndex);
+  const runs = !!row && !status && (!!rowAgent(row) || (!!program && !SHELLS.has(program) && !FULL_SCREEN_COMMANDS.has(program)));
+  const polled = useOutputMoving(source, session, windowIndex, runs && live === undefined);
+  if (!row) return undefined;
+  return status ? status === "busy" : runs && (live ?? polled);
+}
+
+/**
+ * The icon of what runs in a session, animated by its state: an agent's
+ * character moves while it works and sleeps while idle, and a terminal types
+ * or blinks its cursor (.live-icon in global.css).
+ */
+export function LiveSessionIcon({ session, window: windowIndex, host, size = 14, onShade = false }: {
   session: string; window?: number; host?: string; size?: number;
+  /** On an idle tile's shade, where a gray mark takes the shade's own bright color. */
+  onShade?: boolean;
 }) {
   const current = useSessionActivity(session, windowIndex, host);
+  const working = useSessionWorking(current, session, windowIndex, host);
   const command = current?.command;
   const effectiveProvider = current?.effectiveProvider;
+  const agent = brandedAgent(command, effectiveProvider);
   const Icon = sessionIcon(command, effectiveProvider);
-  const color = iconColor(command, effectiveProvider);
+  const color = onShade && agent === "opencode" ? undefined : iconColor(command, effectiveProvider);
   const tooltip = sessionIconTooltip(command, current?.effectiveModel, effectiveProvider, current?.effectiveModelEvidence);
-  return <span title={tooltip} style={{ display: "inline-flex", color }}><Icon size={size} /></span>;
+  const state = working === undefined ? "" : working ? " is-working" : " is-idle";
+  return <span className={`live-icon${state}${agent ? ` ${agentMotion(agent)}` : ""}`} title={working === undefined ? tooltip : `${working ? "Working" : "Idle"}. ${tooltip}`} style={{ color }}>{agent ? <AgentCharacter id={agent} size={size} /> : <Icon size={size} />}</span>;
+}
+
+/** Remembers when a tile's session works (see lastWorked); draws nothing. */
+export function WorkTracker({ tileId, session, window: windowIndex, host }: { tileId: string; session: string; window?: number; host?: string }) {
+  const working = useSessionWorking(useSessionActivity(session, windowIndex, host), session, windowIndex, host);
+  useEffect(() => (working ? trackWork(tileId) : undefined), [tileId, working]);
+  return null;
+}
+
+/**
+ * The shade over an idle tile: its terminal darkens under a sleeping icon and
+ * "idle". Only for an agent or a shell at its prompt, since a quiet dev server
+ * or an open editor is still in use. The pointer lifts it (.idle-veil in
+ * global.css); the caller leaves it off the tile being used.
+ */
+export function IdleVeil({ session, window: windowIndex, host }: { session: string; window?: number; host?: string }) {
+  const row = useSessionActivity(session, windowIndex, host);
+  const working = useSessionWorking(row, session, windowIndex, host);
+  if (!row || working !== false || !(rowAgent(row) || SHELLS.has(programName(row.command)))) return null;
+  return <div className="idle-veil" aria-hidden="true">
+    <div className="idle-veil-card">
+      <LiveSessionIcon session={session} window={windowIndex} host={host} size={40} onShade />
+      <span className="idle-veil-z"><i>z</i><i>z</i><i>z</i></span>
+      <span className="idle-veil-label">idle</span>
+    </div>
+  </div>;
 }
 
 function useSubscribe(host: string | undefined) {

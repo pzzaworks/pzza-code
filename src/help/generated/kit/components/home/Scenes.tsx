@@ -123,7 +123,7 @@ export function SessionTile({
 }) {
   const strip: StripInfo = { session: id, branch: "main", path: SESSIONS[id].path, started: SESSIONS[id].started };
   return (
-    <Tile title={id} agent="claude" stat={stat} kbd={kbd} device={THIS_MAC} strip={footer ? strip : undefined}>
+    <Tile title={id} agent="claude" stat={stat} kbd={kbd} device={THIS_MAC} strip={footer ? strip : undefined} working={!!replay?.working}>
       <Term>
         <AnsiScreen id={capture} replay={replay} />
       </Term>

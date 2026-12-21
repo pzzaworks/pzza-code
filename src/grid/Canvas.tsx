@@ -1,4 +1,4 @@
-import { activityAgent, LiveSessionIcon, runningAgent, useSessionActivity } from "../ui/LiveSessionIcon";
+import { activityAgent, IdleVeil, LiveSessionIcon, WorkTracker, runningAgent, useSessionActivity } from "../ui/LiveSessionIcon";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -40,6 +40,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { fileTileFolder, fileTilePath, isFileTile, isSessionTile, sessionTileById, useStore, workspaceSpans, type FileTile, type Session, type Tile } from "../state/store";
+import { usePermissionPrompts } from "../state/permissionPrompts";
 import { openTerminalInFileTile, useFileTileConversions } from "../openFiles";
 import { deviceForHost, deviceNameFor } from "../devices";
 import { Modal } from "../ui/Modal";
@@ -702,6 +703,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   // Only a failure shows on the dot (output activity does not), so the
   // active/idle flips of every output burst are folded to "idle" here and
   // never re-render the grid.
+  const idleShade = useStore((state) => state.idleShade);
+  const pendingPermissions = usePermissionPrompts((state) => state.pending);
   const [statuses, setStatuses] = useState<Record<string, TileStatus>>({});
   const shownStatuses = useRef(statuses);
   const setStatus = useCallback((id: string, s: TileStatus) => {
@@ -1530,6 +1533,9 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
             onStatus={(s) => setStatus(t.id, s)}
           />
         </ErrorBoundary>}
+        <WorkTracker tileId={t.id} session={base} window={t.window} host={t.host} />
+        {/* Never over the tile in use, an open editor or an approval that waits. */}
+        {idleShade && visible && activeId !== t.id && fullId !== t.id && !codeOpen && !pendingPermissions[t.id] ? <IdleVeil session={base} window={t.window} host={t.host} /> : null}
         {codeOpen ? <TileCodePanel tileId={t.id} /> : null}
         {codeOpen ? <CodeSplitHandle tileId={t.id} /> : null}
       </>,

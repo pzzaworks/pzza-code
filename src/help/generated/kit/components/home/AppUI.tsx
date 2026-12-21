@@ -225,14 +225,35 @@ export function Device({ device }: { device: DeviceInfo }) {
 /**
  * The tile's live session icon (src/ui/LiveSessionIcon.tsx): the running
  * agent's mark in its colour, or the terminal icon for a shell, with the
- * tooltip the app shows while the effective model is not known.
+ * tooltip the app shows while the effective model is not known. With `working`
+ * it moves like the app's: Claude Code's critter (src/ui/AgentCharacter.tsx)
+ * walks while it works and sleeps while idle.
  */
-function SessionIcon({ agent }: { agent: Agent }) {
+function SessionIcon({ agent, working }: { agent: Agent; working?: boolean }) {
   const launcher = agent === "terminal" ? "zsh" : agentLabel(agent);
+  const state = working === undefined ? "" : working ? "Working. " : "Idle. ";
+  const motion = working === undefined ? "" : ` ${working ? "is-working" : "is-idle"}${agent === "claude" ? " motion-critter" : agent === "terminal" ? "" : " motion-hop"}`;
   return (
-    <span title={`Launcher: ${launcher}. Effective model unavailable.`} style={{ display: "inline-flex", color: AGENT_TINT[agent] }}>
-      {agent === "terminal" ? <SquareTerminal size={14} /> : <AgentMark agent={agent} size={14} />}
+    <span className={`live-icon${motion}`} title={`${state}Launcher: ${launcher}. Effective model unavailable.`} style={{ color: AGENT_TINT[agent] }}>
+      {agent === "terminal" ? <SquareTerminal size={14} /> : agent === "claude" && working !== undefined ? <Critter size={14} /> : <AgentMark agent={agent} size={14} />}
     </span>
+  );
+}
+
+function Critter({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path className="critter-leg" d="M4.5 16H6v3.5H4.5z" />
+      <path className="critter-leg critter-leg-b" d="M7.5 16H9v3.5H7.5z" />
+      <path className="critter-leg" d="M15 16h1.5v3.5H15z" />
+      <path className="critter-leg critter-leg-b" d="M18 16h1.5v3.5H18z" />
+      <g className="critter-body">
+        <path className="critter-arm" d="M0 10.5h3.5v3H0z" />
+        <path className="critter-arm critter-arm-b" d="M20.5 10.5H24v3h-3.5z" />
+        <path fillRule="evenodd" d="M3 4.5h18v12H3zM6 7.5v3h1.5v-3zM16.5 7.5v3H18v-3z" />
+        <path className="critter-lids" d="M5.9 7.4h1.7v2.2H5.9zM16.4 7.4h1.7v2.2h-1.7z" />
+      </g>
+    </svg>
   );
 }
 
@@ -325,6 +346,7 @@ export function TileHead({
   dictation = false,
   detached = false,
   headTitle,
+  working,
 }: {
   title: string;
   agent: Agent;
@@ -338,6 +360,8 @@ export function TileHead({
   detached?: boolean;
   /** A tooltip for the header itself. */
   headTitle?: string;
+  /** Animates the session icon by state; still without it. */
+  working?: boolean;
 }) {
   const buttons = headerButtons(codeOpen, detached);
   const drag = detached ? { "data-tile-window-drag": true } : {};
@@ -345,7 +369,7 @@ export function TileHead({
     <div className="tile-head pz-head" title={headTitle} {...drag}>
       <span className={`stat stat-${stat}`} title={stat} />
       <span className="tile-icon">
-        <SessionIcon agent={agent} />
+        <SessionIcon agent={agent} working={working} />
       </span>
       <span className="tile-title" title={`${title}\nClick to rename`}>
         {title}
@@ -427,6 +451,7 @@ export function Tile({
   dictation,
   detached,
   headTitle,
+  working,
   bodyClass = "",
   style,
   className = "",
@@ -448,6 +473,8 @@ export function Tile({
   /** The tile fills a detached session window (see TileHead). */
   detached?: boolean;
   headTitle?: string;
+  /** The session icon's state (see TileHead). */
+  working?: boolean;
   /** The app's tile-body modifier, e.g. tile-body-code-side-by-side while the editor is open. */
   bodyClass?: string;
   style?: CSSProperties;
@@ -460,7 +487,7 @@ export function Tile({
   const classes = ["tile", isActive ? "tile-active" : "", isInactive ? "tile-inactive" : "", selected ? "tile-selected" : "", className];
   return (
     <div className={classes.filter(Boolean).join(" ")} style={style}>
-      <TileHead title={title} agent={agent} stat={stat} kbd={kbd} device={device} codeOpen={codeOpen} dictation={dictation} detached={detached} headTitle={headTitle} />
+      <TileHead title={title} agent={agent} stat={stat} kbd={kbd} device={device} codeOpen={codeOpen} dictation={dictation} detached={detached} headTitle={headTitle} working={working} />
       <div className={`tile-body ${bodyClass}`.trim()}>{children}</div>
       {footer ?? (strip ? <TileStrip s={strip} /> : null)}
     </div>

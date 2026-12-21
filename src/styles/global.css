@@ -3540,6 +3540,80 @@ html.is-tile-detaching body::after {
   color: var(--muted);
   flex: 0 0 auto;
 }
+/* A session's icon by state (LiveSessionIcon). Working: the agent's own
+   character moves (AgentCharacter picks how), a terminal types. Idle: the
+   character sleeps, a terminal's cursor blinks. Opacity and transform only,
+   so many tiles stay cheap to animate. */
+.live-icon { position: relative; display: inline-flex; }
+.live-icon svg, .live-icon svg * { transform-box: fill-box; }
+.live-icon.is-idle > svg { opacity: 0.6; }
+.critter-lids { opacity: 0; }
+.is-idle .critter-lids { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .is-working.motion-hop > svg { transform-origin: 50% 100%; animation: characterHop 0.8s ease-in-out infinite; }
+  .is-working.motion-float > svg { animation: characterFloat 1.4s ease-in-out infinite; }
+  .is-working.motion-waddle > svg { transform-origin: 50% 100%; animation: characterWaddle 0.7s ease-in-out infinite; }
+  .is-working.motion-twist > svg { transform-origin: 50% 50%; animation: characterTwist 1.6s cubic-bezier(0.6, 0, 0.3, 1.3) infinite; }
+  .is-working.motion-twinkle > svg { transform-origin: 50% 50%; animation: characterTwinkle 1.3s ease-in-out infinite; }
+  .is-working.motion-flip > svg { transform-origin: 50% 50%; animation: characterFlip 1.8s ease-in-out infinite; }
+  .is-working .critter-body { animation: critterBob 0.4s ease-in-out infinite; }
+  .is-working .critter-leg { animation: critterStep 0.4s ease-in-out infinite; }
+  .is-working .critter-leg-b { animation-delay: -0.2s; }
+  .is-working .critter-arm { animation: critterWave 0.8s ease-in-out infinite; }
+  .is-working .critter-arm-b { animation-delay: -0.4s; }
+  .is-working .critter-lids { animation: critterBlink 2.4s step-end infinite; }
+  .is-working > .lucide-square-terminal > path:nth-of-type(1) { animation: terminalNudge 0.7s ease-in-out infinite; }
+  .is-working > .lucide-square-terminal > path:nth-of-type(2) { transform-origin: 0 50%; animation: terminalType 0.7s ease-out infinite; }
+  .is-working:not([class*="motion-"]) > svg:not(.lucide-square-terminal) { transform-origin: 50% 100%; animation: characterHop 0.8s ease-in-out infinite; }
+  .is-idle > svg:not(.lucide-square-terminal) { transform-origin: 50% 100%; animation: characterSleep 3.6s ease-in-out infinite; }
+  .is-idle > .lucide-square-terminal > path:nth-of-type(2) { animation: terminalBlink 1.2s step-end infinite; }
+}
+@keyframes characterHop { 0%, 100% { transform: scale(1.1, 0.86); } 45% { transform: translateY(-20%) scale(0.95, 1.07); } 80% { transform: none; } }
+@keyframes characterFloat { 0%, 100% { transform: translateY(8%) rotate(-5deg); } 50% { transform: translateY(-14%) rotate(5deg); } }
+@keyframes characterWaddle { 0%, 100% { transform: rotate(-13deg); } 50% { transform: rotate(13deg); } }
+@keyframes characterTwist { 0%, 15% { transform: none; } 85%, 100% { transform: rotate(60deg); } }
+@keyframes characterTwinkle { 0%, 100% { transform: scale(1.08); } 50% { transform: scale(0.62) rotate(45deg); } }
+@keyframes characterFlip { 0%, 20% { transform: none; } 80%, 100% { transform: rotateY(360deg); } }
+@keyframes characterSleep { 0%, 100% { transform: scale(1, 0.9); } 50% { transform: none; } }
+@keyframes critterBob { 50% { transform: translateY(-1.5px); } }
+@keyframes critterStep { 50% { transform: translateY(-2px); } }
+@keyframes critterWave { 50% { transform: translateY(-3.5px); } }
+@keyframes critterBlink { 0% { opacity: 0; } 92% { opacity: 1; } }
+@keyframes terminalNudge { 50% { transform: translateX(1.5px); } }
+@keyframes terminalType { 0% { transform: scaleX(0); } 70%, 100% { transform: none; } }
+@keyframes terminalBlink { 50% { opacity: 0; } }
+/* An idle tile (IdleVeil): it darkens a second after it goes idle, so a
+   short pause between turns does not flash it, and clears under the pointer. */
+.idle-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--opaque-bg, var(--bg)) 74%, transparent);
+  transition: opacity 0.15s ease;
+  animation: idleVeilIn 0.6s ease-out 1s backwards;
+}
+.tile:hover .idle-veil { opacity: 0; }
+.idle-veil .live-icon > svg { opacity: 1; }
+.idle-veil-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; color: #fff; }
+:root[data-appearance="light"] .idle-veil-card { color: #000; }
+.idle-veil-label { font: 600 var(--fs-md) ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.16em; margin-right: -0.16em; }
+.idle-veil-z { position: absolute; left: calc(50% + 22px); top: -6px; font: 600 12px ui-monospace, "SF Mono", Menlo, monospace; }
+.idle-veil-z i { position: absolute; font-style: normal; opacity: 0; }
+.idle-veil-z i:first-child { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .idle-veil-z i { animation: idleZ 3.6s ease-out infinite backwards; }
+  .idle-veil-z i:nth-child(2) { animation-delay: 1.2s; }
+  .idle-veil-z i:nth-child(3) { animation-delay: 2.4s; }
+  .idle-veil-label { animation: idleLabel 3.6s ease-in-out infinite; }
+}
+@keyframes idleVeilIn { from { opacity: 0; } }
+@keyframes idleZ { 0% { opacity: 0; transform: scale(0.7); } 25%, 60% { opacity: 1; } 100% { opacity: 0; transform: translate(12px, -16px) scale(1.3); } }
+@keyframes idleLabel { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
 .tile-title {
   flex: 0 1 auto;
   min-width: 0;

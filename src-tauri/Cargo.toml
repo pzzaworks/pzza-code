@@ -1,6 +1,6 @@
 [package]
 name = "pzzacode"
-version = "0.3.14"
+version = "0.3.15"
 description = "PzzaCode - every terminal, every agent, one grid"
 authors = ["Berke (pzzaworks)"]
 edition = "2021"

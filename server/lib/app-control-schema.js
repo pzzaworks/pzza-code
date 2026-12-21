@@ -93,6 +93,7 @@ export const APP_COMMANDS = {
     cursorBlink: {"type":"boolean"},
     copyOnSelect: {"type":"boolean","description":"Copy terminal text as soon as it is selected with the mouse or Select all."},
     scrollbar: {"type":"boolean","description":"Show a scrollbar on each session for its tmux history."},
+    dimIdleSessions: {"type":"boolean","description":"Darken idle sessions other than the active one, with a sleeping icon on top."},
     osc52Clipboard: {"type":"boolean"},
     semiTransparent: {"type":"boolean"},
     grayscale: {"type":"boolean"},

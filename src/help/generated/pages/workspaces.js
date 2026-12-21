@@ -25,7 +25,7 @@ function _createMdxContent(props) {
         children: "⌥0"
       }), " for ", _jsx(_components.strong, {
         children: "All"
-      }), ", which shows every workspace's sessions at once. A count on a tab means sessions there are waiting on you, and ", _jsx(_components.strong, {
+      }), ", which shows every workspace's sessions at once. A workspace opens on the session that is working there, or the one that worked last, and so does the app when it starts. A count on a tab means sessions there are waiting on you, and ", _jsx(_components.strong, {
         children: "All"
       }), " counts every workspace. Drag a tab to reorder your workspaces."]
     }), "\n", _jsxs(_components.p, {

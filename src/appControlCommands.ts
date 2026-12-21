@@ -9,7 +9,7 @@ export type AppControlStore = Pick<ReturnType<typeof useStore.getState>,
   | "workspaces" | "addWorkspace" | "removeWorkspace" | "renameWorkspace" | "setWorkspaceIcon" | "setWorkspaceColor" | "reorderWorkspace" | "assignSession"
   | "hideTile" | "closeTile" | "reorderTile" | "setTileSpan" | "tileSpan" | "devices" | "activeDevices" | "addDevice" | "removeDevice" | "renameDevice" | "setHost" | "loadSessions"
   | "refreshing"
-  | "themeId" | "setTheme" | "fontSize" | "setFontSize" | "cursorBlink" | "setCursorBlink" | "copyOnSelect" | "setCopyOnSelect" | "terminalScrollbar" | "setTerminalScrollbar" | "osc52Clipboard" | "setOsc52Clipboard"
+  | "themeId" | "setTheme" | "fontSize" | "setFontSize" | "cursorBlink" | "setCursorBlink" | "copyOnSelect" | "setCopyOnSelect" | "terminalScrollbar" | "setTerminalScrollbar" | "idleShade" | "setIdleShade" | "osc52Clipboard" | "setOsc52Clipboard"
   | "semiTransparent" | "setSemiTransparent" | "grayscale" | "setGrayscale" | "animatedBackground" | "setAnimatedBackground" | "transparencyOptions" | "setTransparencyOptions" | "spacing" | "setSpacing"
 >;
 export interface AppControlContext {
@@ -44,7 +44,7 @@ export function appControlSnapshot(context: AppControlContext) {
     runtime: context.readRuntime?.() ?? {},
     workspaces: state.workspaces ?? [],
     devices: state.devices?.map(({ id, name, host, user, disabled }) => ({ id, name, host, user, disabled: !!disabled })) ?? [],
-    appearance: { theme: state.themeId, fontSize: state.fontSize, cursorBlink: state.cursorBlink, copyOnSelect: state.copyOnSelect, scrollbar: state.terminalScrollbar, osc52Clipboard: state.osc52Clipboard, semiTransparent: state.semiTransparent, grayscale: state.grayscale, animatedBackground: state.animatedBackground, spacing: state.spacing, ...state.transparencyOptions },
+    appearance: { theme: state.themeId, fontSize: state.fontSize, cursorBlink: state.cursorBlink, copyOnSelect: state.copyOnSelect, scrollbar: state.terminalScrollbar, dimIdleSessions: state.idleShade, osc52Clipboard: state.osc52Clipboard, semiTransparent: state.semiTransparent, grayscale: state.grayscale, animatedBackground: state.animatedBackground, spacing: state.spacing, ...state.transparencyOptions },
     sessionsRefreshing: state.refreshing ?? false,
     activeId: state.activeId,
     workspaceId: state.activeWorkspaceId,
@@ -134,6 +134,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
       if (args.cursorBlink !== undefined) state.setCursorBlink(args.cursorBlink as boolean);
       if (args.copyOnSelect !== undefined) state.setCopyOnSelect(args.copyOnSelect as boolean);
       if (args.scrollbar !== undefined) state.setTerminalScrollbar(args.scrollbar as boolean);
+      if (args.dimIdleSessions !== undefined) state.setIdleShade(args.dimIdleSessions as boolean);
       if (args.osc52Clipboard !== undefined) state.setOsc52Clipboard(args.osc52Clipboard as boolean);
       if (args.semiTransparent !== undefined) state.setSemiTransparent(args.semiTransparent as boolean);
       if (args.grayscale !== undefined) state.setGrayscale(args.grayscale as boolean);

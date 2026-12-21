@@ -23,6 +23,8 @@ import { createAttachmentRecovery, type AttachmentStatus } from "../state/quickC
 import { readNativeDrop, registerTerminalDropTarget, releaseNativeDrop, shellQuotePaths, validateDroppedFiles, type TerminalDrop } from "./fileDrop";
 import { BROADCAST_APPROVAL_APPEARED, BROADCAST_PENDING_APPROVAL, PendingApprovalError, registerBroadcastTarget } from "./broadcast";
 import { registerSearchTarget } from "./terminalSearch";
+import { noteSessionInput } from "../tasks/outputActivity";
+import { liveOutputReporter } from "./liveOutput";
 import { SESSION_FOLLOWED_EVENT, sessionDisplayName, type TileStatus } from "../sessionMeta";
 import { RENAMED_OSC } from "../../server/lib/session-follow.js";
 import { registerContextMenu, clipboardPaste, readClipboardData } from "../ui/ContextMenu";
@@ -648,6 +650,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       let lastWrite = Promise.resolve();
       let previewDispose: (() => void) | null = null;
       let gotData = false;
+      const liveOutput = liveOutputReporter(host, name, win);
       // Current tiles attach to persistent tmux sessions rather than owning their commands.
       const notificationSignals = createTerminalSignals(tileId, (notification) => {
         // An approval prompt on screen has its own, richer notice.
@@ -794,6 +797,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // Typed input resets what the signals keep, so the next erase captures again.
       const signalInput = (text: string) => {
         eraseCapturedRows = null;
+        noteSessionInput(name, text);
+        liveOutput.input(text);
         notificationSignals.input(text);
       };
       // Cursor blink follows the user's setting alone. tmux shows the cursor
@@ -965,9 +970,11 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       const writeOutput = (bytes: Uint8Array, consumed: () => void) => {
         if (disposed) return;
         markActive();
+        liveOutput.output();
         output.push(bytes, consumed);
       };
       const reportObserved = (visible: boolean) => {
+        liveOutput.setVisible(visible);
         try {
           useStore.getState().setTileObserved(tileId, visible);
         } catch { /* store unavailable in preview */ }
@@ -1617,6 +1624,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         clearTimeout(visibleRefreshTimer);
         hardRefreshRef.current = null;
         clearTimeout(coverSafetyTimer);
+        liveOutput.setVisible(false);
         try {
           useStore.getState().clearTileObserved(tileId);
         } catch { /* store unavailable in preview */ }

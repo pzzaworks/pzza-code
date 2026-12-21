@@ -340,6 +340,8 @@ function TerminalSection() {
   const setCopyOnSelect = useStore((s) => s.setCopyOnSelect);
   const scrollbar = useStore((s) => s.terminalScrollbar);
   const setScrollbar = useStore((s) => s.setTerminalScrollbar);
+  const idleShade = useStore((s) => s.idleShade);
+  const setIdleShade = useStore((s) => s.setIdleShade);
   const osc52 = useStore((s) => s.osc52Clipboard);
   const setOsc52 = useStore((s) => s.setOsc52Clipboard);
   const autoTrust = useStore((s) => s.autoTrustFolders);
@@ -386,6 +388,17 @@ function TerminalSection() {
           role="switch"
           aria-label="Scrollbar"
           aria-checked={scrollbar}
+        >
+          <span className="switch-knob" />
+        </button>
+      </Row>
+      <Row label="Dim idle sessions" hint="Darken a session whose agent or shell is idle, with its icon asleep on top. Point at it to see it clearly; the session you are in stays bright.">
+        <button
+          className={`switch ${idleShade ? "switch-on" : ""}`}
+          onClick={() => setIdleShade(!idleShade)}
+          role="switch"
+          aria-label="Dim idle sessions"
+          aria-checked={idleShade}
         >
           <span className="switch-knob" />
         </button>

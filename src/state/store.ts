@@ -1,3 +1,4 @@
+import { lastWorkedTile } from "./lastWorked";
 import { create } from "zustand";
 import { DEFAULT_THEME_ID, migrateThemeId, themeById } from "../theme/themes";
 import {
@@ -177,6 +178,7 @@ const CURSOR_KEY = "pzza.cursorBlink";
 const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
 const SCROLLBAR_KEY = "pzza.terminalScrollbar";
+const IDLE_SHADE_KEY = "pzza.idleShade";
 const TILE_USAGE_COST_KEY = "pzza.tileUsage.showCost";
 const TILE_USAGE_CONTEXT_KEY = "pzza.tileUsage.showContext";
 const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompact";
@@ -561,6 +563,9 @@ interface ConsoleState {
   // A scrollbar on each session for its tmux history. Off by default.
   terminalScrollbar: boolean;
   setTerminalScrollbar: (v: boolean) => void;
+  // Darken idle sessions you are not in, under a sleeping icon. On by default.
+  idleShade: boolean;
+  setIdleShade: (v: boolean) => void;
   // What a tile's status bar usage button shows: the session cost and a context meter.
   tileUsageShowCost: boolean;
   setTileUsageShowCost: (v: boolean) => void;
@@ -713,6 +718,13 @@ function deviceLists(devices: Device[]): Pick<ConsoleState, "devices" | "activeD
   return { devices, activeDevices: devices.filter((device) => !device.disabled) };
 }
 
+/** The tiles a workspace shows on the canvas, in order. */
+function shownTileIds(state: Pick<ConsoleState, "tiles" | "sessionWs" | "hiddenTiles" | "detachedTiles">, workspaceId: string): string[] {
+  return state.tiles.filter((t) =>
+    (workspaceId === ALL_WORKSPACE_ID || (state.sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === workspaceId) &&
+    !state.hiddenTiles.includes(t.id) && !state.detachedTiles.includes(t.id)).map((t) => t.id);
+}
+
 export const useStore = create<ConsoleState>((set, get) => ({
   // On unless the user turned it off: a saved false is kept.
   semiTransparent: load<unknown>(TRANSPARENCY_KEY, true) !== false,
@@ -774,20 +786,16 @@ export const useStore = create<ConsoleState>((set, get) => ({
   activeWorkspaceId: DEFAULT_WORKSPACE_ID,
   setWorkspace: (id) => {
     set((state) => {
-      // Switching workspaces with nothing focused there feels dead: when the
-      // active tile is not visible in the target workspace, focus its first
-      // visible tile (same visibility rule as the canvas).
-      const visible = state.tiles.filter(
-        (t) =>
-          (id === ALL_WORKSPACE_ID || (state.sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === id) &&
-          !state.hiddenTiles.includes(t.id) &&
-          !state.detachedTiles.includes(t.id),
-      );
-      const first = visible.length ? visible[0] : undefined;
+      // Another workspace opens on the session that worked there last. With
+      // none, the active tile stays when it shows there, else its first tile
+      // is active: nothing focused after a switch feels dead.
+      const visible = shownTileIds(state, id);
+      const worked = id === state.activeWorkspaceId ? undefined : lastWorkedTile(visible);
+      const active = worked ?? (state.activeId !== null && visible.includes(state.activeId) ? state.activeId : visible[0]);
       return {
         activeWorkspaceId: id,
         refreshNonce: state.refreshNonce + 1,
-        ...(first && !visible.some((t) => t.id === state.activeId) ? { activeId: first.id } : {}),
+        ...(active ? { activeId: active } : {}),
       };
     });
   },
@@ -1159,6 +1167,11 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setTerminalScrollbar: (v) => {
     persist(SCROLLBAR_KEY, v);
     set({ terminalScrollbar: v });
+  },
+  idleShade: loadValid(IDLE_SHADE_KEY, bool, true),
+  setIdleShade: (v) => {
+    persist(IDLE_SHADE_KEY, v);
+    set({ idleShade: v });
   },
   osc52Clipboard: loadValid(OSC52_KEY, bool, false),
   setOsc52Clipboard: (v) => {
@@ -1609,3 +1622,10 @@ export const useStore = create<ConsoleState>((set, get) => ({
     /* preview / private mode - defaults apply */
   }
 })();
+
+// The app opens on the session that worked last in the workspace it shows.
+{
+  const state = useStore.getState();
+  const worked = lastWorkedTile(shownTileIds(state, state.activeWorkspaceId));
+  if (state.activeId === null && worked) useStore.setState({ activeId: worked });
+}

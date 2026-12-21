@@ -17,7 +17,13 @@ function _createMdxContent(props) {
         children: "pwd"
       }), " to know where a session stands."]
     }), "\n", _jsx(_components.p, {
-      children: "The status dot at the start of the header is grey while the session is idle, green while it is waiting on you, and red when its terminal closed or could not attach. Next to it, the type icon shows what runs in the terminal right now, in its own color; hover it to see the agent and its model. Then come the title, the shortcut that activates the tile (in tile order) and the device it runs on."
+      children: "The status dot at the start of the header is grey while the session is idle, green while it is waiting on you, and red when its terminal closed or could not attach. Next to it, the type icon shows what runs in the terminal right now, in its own color; hover it to see its state, the agent and its model. It moves with the session: an agent's character is on the go while it works and sleeps while it is idle, and a terminal types or blinks its cursor. Then come the title, the shortcut that activates the tile (in tile order) and the device it runs on."
+    }), "\n", _jsxs(_components.p, {
+      children: ["An idle session you are not in also darkens, with its icon asleep on top, so the busy ones stand out. Point at it to see it clearly. The active tile, one with the editor open and one waiting for an approval stay bright. Turn it off with ", _jsx(_components.strong, {
+        children: "Dim idle sessions"
+      }), " in ", _jsx(_components.strong, {
+        children: "Settings → General → Terminal"
+      }), "."]
     }), "\n", _jsx(_components.p, {
       children: "Click the title to rename the tile. The tmux session (or window) is renamed on its device too, so the old name is free again."
     }), "\n", _jsxs(_components.p, {
