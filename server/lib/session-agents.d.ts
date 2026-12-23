@@ -11,6 +11,8 @@ export interface SessionAgentMode {
   label: string;
   description: string;
   args: readonly string[];
+  /** Other flags that start the same mode, read back but never typed. */
+  sameAs?: readonly (readonly string[])[];
   /** Fixed environment variables the mode is launched with. */
   env?: Readonly<Record<string, string>>;
   approval: SessionAgentApproval;

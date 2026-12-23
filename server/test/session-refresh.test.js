@@ -42,6 +42,14 @@ test("an agent resumes with the conversation it reported, and without one the na
   assert.equal("conversation" in unknown, false);
 });
 
+test("a bypass agent of another account resumes in bypass, and an asking one keeps asking", async (t) => {
+  const { agentsToResume } = await loadRefresh(t);
+  const account = "/Users/dev/.claude-alt";
+  const [bypass, asking] = agentsToResume([claude("one", { mode: "bypass", account }), claude("two", { mode: "default", account })], []);
+  assert.equal(bypass.command, `env CLAUDE_CONFIG_DIR=${account} claude -c --dangerously-skip-permissions`);
+  assert.equal(asking.command, `env CLAUDE_CONFIG_DIR=${account} claude -c --permission-mode manual`);
+});
+
 test("only shells and idle agents leave a session free to refresh", async (t) => {
   const { busySessions } = await loadRefresh(t);
   assert.deepEqual(busySessions([

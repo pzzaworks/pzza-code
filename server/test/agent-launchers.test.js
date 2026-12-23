@@ -71,6 +71,9 @@ test("the launcher an agent was started through is found from its arguments and 
   // Resumed earlier from the catalog line: the launcher naming the same account, or the same mode.
   assert.equal(match(["claude", "--resume", ID, "--dangerously-skip-permissions"], "/Users/me/.claude-alt"), "ca");
   assert.equal(match(["claude", "-c", "--dangerously-skip-permissions"], ""), "cb");
+  // Bypass typed as a permission mode is the launcher's mode too.
+  assert.equal(match(["claude", "--resume", ID, "--permission-mode", "bypassPermissions"], "/Users/me/.claude-alt"), "ca");
+  assert.equal(match(["claude", "--resume", ID, "--permission-mode", "manual"], "/Users/me/.claude-alt"), null, "asking never becomes bypass");
   // Nothing that would start it another way.
   assert.equal(match(["claude"], ""), null, "no launcher passes nothing");
   assert.equal(match(["claude", "--dangerously-skip-permissions", "--chrome"], "/Users/me/.claude-work"), null, "another account");

@@ -87,7 +87,8 @@ export const SESSION_AGENTS = [
       mode("auto", "Auto", "A classifier approves safe actions", ["--permission-mode", "auto"], AUTO),
       // Pre-approved tools can include Bash, and they run without asking.
       mode("dontAsk", "Don't ask", "Runs pre-approved tools without asking and denies the rest", ["--permission-mode", "dontAsk"], AUTO),
-      mode("bypass", "Bypass", "Skips every permission check", ["--dangerously-skip-permissions"], BYPASS),
+      // `--permission-mode bypassPermissions` starts the same mode.
+      { ...mode("bypass", "Bypass", "Skips every permission check", ["--dangerously-skip-permissions"], BYPASS), sameAs: [["--permission-mode", "bypassPermissions"]] },
     ],
     // A config folder other than ~/.claude (a second account) is chosen with
     // CLAUDE_CONFIG_DIR, so a resumed or Quick Chat session keeps using it.
@@ -1132,9 +1133,14 @@ export function matchAgentMode(args, modes) {
   return best ? best.id : null;
 }
 
-/** Plain-data mode rules per agent, safe to serialize into a remote probe script. */
+/**
+ * Plain-data mode rules per agent, safe to serialize into a remote probe
+ * script. A mode with other flags that start it too (`sameAs`) has a rule for
+ * each; only its own `args` are ever typed.
+ */
 export function agentModeRules() {
-  return Object.fromEntries(SESSION_AGENTS.map(agent => [agent.id, agent.modes.map(item => ({ id: item.id, args: [...item.args] }))]));
+  return Object.fromEntries(SESSION_AGENTS.map(agent => [agent.id, agent.modes.flatMap(item =>
+    [item.args, ...(item.sameAs ?? [])].map(args => ({ id: item.id, args: [...args] })))]));
 }
 
 // Returns the shell line typed into the new session, or throws for anything

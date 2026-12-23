@@ -198,6 +198,9 @@ test("resumed agents keep the account folder and mode their process was started 
 test("an agent's mode is read back from the flags its process was started with", () => {
   const claude = agentModeRules().claude;
   assert.equal(matchAgentMode(["claude", "--dangerously-skip-permissions"], claude), "bypass");
+  assert.equal(matchAgentMode(["claude", "--permission-mode", "bypassPermissions"], claude), "bypass");
+  assert.equal(matchAgentMode(["claude", "--permission-mode=bypassPermissions"], claude), "bypass");
+  assert.equal(matchAgentMode(["claude", "--permission-mode", "manual"], claude), "default");
   assert.equal(matchAgentMode(["claude", "-c", "--permission-mode", "plan"], claude), "plan");
   assert.equal(matchAgentMode(["claude", "--permission-mode=acceptEdits"], claude), "acceptEdits");
   assert.equal(matchAgentMode(["node", "/x/cli.js", "--permission-mode", "auto"], claude), "auto");

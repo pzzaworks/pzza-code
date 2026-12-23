@@ -286,8 +286,7 @@ export function matchLauncher(launchers, process, home = os.homedir()) {
     if (!exact) {
       let rest = given;
       for (const run of resumeRuns) rest = withoutRun(rest, run);
-      const mode = modes.find((rule) => rule.id === processMode);
-      if (mode) rest = withoutRun(rest, mode.args);
+      for (const rule of modes) if (rule.id === processMode) rest = withoutRun(rest, rule.args);
       rest = rest.filter((arg) => !launcher.args.includes(arg));
       const names = (chosen !== undefined && !sameFolder(chosen, "")) || (launcherMode !== null && launcherMode === processMode);
       if (rest.length || !names) continue;
