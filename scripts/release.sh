@@ -111,4 +111,18 @@ else
   if [ -n "${NOTES:-}" ]; then NOTE_ARGS=(--notes-file "$NOTES"); else NOTE_ARGS=(--notes "PzzaCode $VERSION"); fi
   gh release create "$TAG" "$DMG" "$TARGZ" "$SIG" /tmp/latest.json -R "$REPO" --title "PzzaCode $VERSION" --latest "${NOTE_ARGS[@]}"
 fi
+# Homebrew installs the version written in the tap, so every release updates it.
+# The release is already public here, so a failure is reported and not fatal.
+echo "==> Updating Homebrew"
+TAP="$(mktemp -d)"
+if gh repo clone pzzaworks/homebrew-tap "$TAP" -- --quiet --depth 1 && (
+  cd "$TAP" && ./update.sh pzzacode "$VERSION" &&
+    { git diff --quiet || { git commit --quiet -am "Update PzzaCode to $VERSION" && git push --quiet; }; }
+); then
+  echo "Homebrew has PzzaCode $VERSION"
+else
+  echo "Homebrew was not updated. In pzzaworks/homebrew-tap run: ./update.sh pzzacode $VERSION, then commit and push."
+fi
+rm -rf "$TAP"
+
 echo "==> Done: https://github.com/$REPO/releases/tag/$TAG"
