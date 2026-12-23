@@ -129,6 +129,12 @@ NODE_MIN_MAJOR=18
 NODE_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/pzzacode/node"
 OS="$(uname -s)"
 
+# Apple Silicon reports this flag even to a shell under Rosetta, where uname says x86_64.
+if [ "$OS" = Darwin ] && [ "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+  err "PzzaCode supports Macs with Apple Silicon only"
+  exit 1
+fi
+
 # A Node.js this installer put in place earlier wins over an older system one,
 # and Homebrew is not on a non-interactive ssh session's PATH on macOS.
 if [ -x "$NODE_ROOT/current/bin/node" ]; then PATH="$NODE_ROOT/current/bin:$PATH"; fi

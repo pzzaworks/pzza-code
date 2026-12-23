@@ -14,7 +14,6 @@ export async function gitProtectionWorker(input) {
   const version = "8.30.1";
   const hashes = {
     darwin_arm64: "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5",
-    darwin_x64: "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709",
     linux_arm64: "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
     linux_x64: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
   };
@@ -235,8 +234,10 @@ async function protect() {
     const missingPrevious = await installHooks();
     return { repaired: true, operation: "repair", path: root, ...(missingPrevious ? { missingPrevious } : {}) };
   }
-  const platform = `${process.platform}_${process.arch}`;
-  if (!hashes[platform]) fail("Git protection supports macOS and Linux on arm64 or x64");
+  // An x64 Node.js under Rosetta still runs on Apple Silicon, which takes the arm64 scanner.
+  const appleSilicon = process.platform === "darwin" && /Apple/.test(os.cpus()[0]?.model ?? "");
+  const platform = `${process.platform}_${appleSilicon ? "arm64" : process.arch}`;
+  if (!hashes[platform]) fail("Git protection supports macOS on Apple Silicon and Linux on arm64 or x64");
   const toolDirectory = path.join(os.homedir(), ".cache", "pzzacode", "git-protection", version, platform);
   await fs.mkdir(toolDirectory, { recursive: true, mode: 0o700 });
   if (await fs.realpath(toolDirectory) !== toolDirectory) fail("Git protection cache must not use symbolic links");

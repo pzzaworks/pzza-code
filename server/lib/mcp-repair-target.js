@@ -72,7 +72,6 @@ def resolve_command(command, cwd=None):
 RAILWAY_VERSION = '5.51.0'
 RAILWAY_ASSETS = {
     ('Darwin', 'arm64'): ('aarch64-apple-darwin', '523ac60fd8589bef4496262a831df518226cab172b3c27645024239c98e2c34f'),
-    ('Darwin', 'x86_64'): ('x86_64-apple-darwin', '79a79e72be45f8f00cb9ded35aed9de90b77e42d5b12824e74154c092bcd0bd3'),
     ('Linux', 'aarch64'): ('aarch64-unknown-linux-musl', '641a21a49ec6eebe39e64ddb859cdcef17e12f5ca25d050f7c23a80edb957c97'),
     ('Linux', 'x86_64'): ('x86_64-unknown-linux-musl', '5185bf60ab9534da42c5f75315abd158d1e942034eee811f46983c7cb08bb553'),
 }

@@ -63,7 +63,7 @@ PzzaCode is an open-source macOS app for running AI coding agents in a grid: Cla
 - **Workspaces** - browser-style tabs group sessions, each with its own grid layout, icon and color; snapshots bring a workspace back after a reboot.
 - **Detached windows** - pop any session out into an app of its own, with its own Dock icon and place in `⌘Tab`, then drag it back onto the grid.
 - **Keyboard-first** - `⌥1-9` switch workspaces, `⌘1-9` jump to a tile, `⌘K` opens the command palette, `⇧⌘F` searches every terminal, `⌘V` pastes an image straight to your agent (even over SSH).
-- **Remote devices** - a small agent serves each machine's terminals, ports and saved state; a setup wizard installs it on a Mac or Linux box over SSH. A remote device's listening ports are forwarded to localhost automatically, and its sessions come back with their agents after it restarts.
+- **Remote devices** - a small agent serves each machine's terminals, ports and saved state; a setup wizard installs it on an Apple Silicon Mac or Linux box over SSH. A remote device's listening ports are forwarded to localhost automatically, and its sessions come back with their agents after it restarts.
 - **Session handoff** - hand a session to another device, agent or account, or all three: its branch, unpushed commits and uncommitted files move along, Claude Code and Codex continue the same conversation under the new account, and any of the 29 agents can pick up another's session from a handoff brief with the request, the conversation so far, the plan and the working tree.
 - **Devices hub** - live CPU, memory, disk and temperature for every device, plus processes, Docker, files and a remote desktop to a Linux (GNOME) device over an SSH-tunneled RDP session.
 - **Project sync** - keep the same git repos on every device: clone what is missing, stash local edits, align to `development` or `main` and carry `.env` files across. Every project and device can opt out.
@@ -93,11 +93,17 @@ PzzaCode runs each agent's own CLI in a terminal; install the agents you want to
 
 ## Getting started
 
-**[Download PzzaCode for macOS (Apple Silicon)](https://code.pzza.works/api/download/macos)** and open it. A short [first-launch setup](https://code.pzza.works/docs/setup) installs Node.js and tmux with Homebrew and asks for the macOS permissions it needs. Older versions are on the [Releases](https://github.com/pzzaworks/pzza-code/releases) page.
+**[Download PzzaCode for macOS (Apple Silicon)](https://code.pzza.works/api/download/macos)** and open it, or install it with Homebrew:
+
+```bash
+brew install --cask pzzaworks/tap/pzzacode
+```
+
+A short [first-launch setup](https://code.pzza.works/docs/setup) installs Node.js and tmux with Homebrew and asks for the macOS permissions it needs. Older versions are on the [Releases](https://github.com/pzzaworks/pzza-code/releases) page.
 
 The app updates itself from GitHub Releases. Release notes for each version are in [`release-notes/`](release-notes) and on the [changelog](https://code.pzza.works/changelogs).
 
-To add another machine, open **Add a device** in the app: it installs the PzzaCode agent on any Mac or Linux box you can SSH into. See [Devices](https://code.pzza.works/docs/devices).
+To add another machine, open **Add a device** in the app: it installs the PzzaCode agent on any Apple Silicon Mac or Linux box you can SSH into. See [Devices](https://code.pzza.works/docs/devices).
 
 ## Build from source
 
