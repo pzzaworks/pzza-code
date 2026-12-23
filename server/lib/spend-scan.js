@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { STATE_DIR } from "./config.js";
 import { usageAdapter, usageRoots } from "./agent-usage/index.js";
-import { bucketCost } from "./agent-usage/pricing.js";
+import { bucketCost, noteEstimatedRate } from "./agent-usage/pricing.js";
 import { COST_SLOT, UNRECORDED_SLOT, hasRecordedCost, localDay, mergeDays, tokenSum } from "./agent-usage/records.js";
 
 const SPEND_WINDOW_DAYS = 30;
@@ -137,7 +137,10 @@ export function addSpend(total, buckets, model, day) {
   } else {
     const cost = bucketCost(buckets, model, day);
     if (cost === null) markUnpriced(total, tokens, model);
-    else total.pricedCost += cost;
+    else {
+      total.pricedCost += cost;
+      noteEstimatedRate(total, model);
+    }
   }
   // A known subtotal is useful, but must never masquerade as a complete total.
   total.cost = total.unpricedTokens ? null : total.pricedCost;

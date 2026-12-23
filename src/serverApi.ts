@@ -1186,12 +1186,18 @@ export async function searchCode(query: CodeSearchQuery, signal?: AbortSignal): 
   };
 }
 
+// A model without rates of its own yet, priced at its family's previous release.
+export interface EstimatedModel {
+  model: string;
+  pricedAs: string;
+}
 export interface SpendWindow {
   cost: number | null; // null when any tokens lack verified rates
   pricedCost: number; // known subtotal, not a complete estimate when cost is null
   tokens: number;
   unpricedTokens: number;
   unpricedModels: string[];
+  estimatedModels?: EstimatedModel[];
 }
 export interface SpendDay extends SpendWindow {
   day: string; // YYYY-MM-DD
@@ -1232,6 +1238,7 @@ export interface SessionCost {
   cost?: number | null;
   pricedCost?: number;
   unpricedModels?: string[];
+  estimatedModels?: EstimatedModel[];
   pricingBasis?: AccountSpend["pricingBasis"];
   /** The latest request of the main conversation against its context window. */
   context?: SessionContext | null;
@@ -2039,9 +2046,10 @@ export interface SessionContext {
   /**
    * Where the window comes from: the agent's own record, Claude Code's
    * default auto-compact window (400K) of a 1M model, the model's documented
-   * window, or the 1M window of a [1m] variant the context already passed 200K of.
+   * window, the 1M window of a [1m] variant the context already passed 200K of,
+   * or assumed for a Claude release this build does not list yet.
    */
-  windowBasis: "agent-recorded" | "auto-compact" | "documented" | "long-context" | null;
+  windowBasis: "agent-recorded" | "auto-compact" | "documented" | "long-context" | "assumed" | null;
   at: number;
 }
 

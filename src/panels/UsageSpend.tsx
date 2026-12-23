@@ -1,6 +1,6 @@
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
-import type { AccountSpend, SpendDay, SpendWindow } from "../serverApi";
+import type { AccountSpend, EstimatedModel, SpendDay, SpendWindow } from "../serverApi";
 
 export function fmtCost(c: number): string {
   if (c >= 1000) return `$${(c / 1000).toFixed(1)}K`;
@@ -20,7 +20,19 @@ export function estimateLabel(w: SpendWindow): string {
   return w.pricedCost > 0 ? `${fmtCost(w.pricedCost)}+ (partial)` : "Unavailable";
 }
 
+// Names the models priced at another release's rates, or null when none were.
+export function estimatedRatesNote(models: EstimatedModel[] | undefined): string | null {
+  if (!models?.length) return null;
+  return `No rate listed yet for ${models.map((entry) => `${entry.model} (priced as ${entry.pricedAs})`).join(", ")}.`;
+}
+
 function estimateDescription(w: SpendWindow, recorded: boolean): string {
+  const estimated = estimatedRatesNote(w.estimatedModels);
+  const description = costDescription(w, recorded);
+  return estimated ? `${description}${w.cost !== null ? "." : ""} ${estimated}` : description;
+}
+
+function costDescription(w: SpendWindow, recorded: boolean): string {
   if (w.cost !== null) return estimateLabel(w);
   const reason = recorded ? "have no cost recorded by the agent" : "have no verified rate";
   return `${estimateLabel(w)}: ${fmtTokens(w.unpricedTokens)} tokens ${reason} (${w.unpricedModels.join(", ")}).`;

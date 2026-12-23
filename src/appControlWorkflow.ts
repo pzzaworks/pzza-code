@@ -77,7 +77,7 @@ export function initWorkflowAppControlHandlers(): () => void {
       if (!folder || !createdAt) throw new Error("This tile's folder or start time is not known yet.");
       const cost = await fetchSessionCost(provider, folder, createdAt, AbortSignal.timeout(15000));
       if (!cost.found) return { found: false };
-      return { found: true, provider: cost.provider, costUsd: cost.cost ?? null, pricedCostUsd: cost.pricedCost ?? null, unpricedModels: cost.unpricedModels ?? [],
+      return { found: true, provider: cost.provider, costUsd: cost.cost ?? null, pricedCostUsd: cost.pricedCost ?? null, unpricedModels: cost.unpricedModels ?? [], estimatedModels: cost.estimatedModels ?? [],
         costBasis: cost.pricingBasis ?? null,
         startedAt: cost.startedAt, lastAt: cost.lastAt, models: cost.models ?? [], subagents: cost.subagents ?? 0, tokens: cost.tokens ?? null };
     },

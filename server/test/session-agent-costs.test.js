@@ -152,12 +152,22 @@ test("context windows come only from the agent's record or the documented model 
   assert.deepEqual(contextWindow("claude", "claude-opus-4-7", { tokens: 150_000 }), { window: 400_000, windowBasis: "auto-compact" });
   assert.deepEqual(contextWindow("claude", "claude-opus-4-7", { tokens: 500_000 }), { window: 1_000_000, windowBasis: "documented" });
   assert.deepEqual(contextWindow("claude", "claude-haiku-4-5-20251001", { tokens: 50_000 }), { window: 200_000, windowBasis: "documented" });
+  for (const model of ["claude-opus-5-6", "claude-opus-5-6[1m]", "claude-sonnet-5-6", "claude-fable-5-2", "claude-mythos-5-2"]) {
+    assert.deepEqual(contextWindow("claude", model, { tokens: 150_000 }), { window: 400_000, windowBasis: "auto-compact" });
+  }
+  // A later release that is not listed yet is assumed to match, and says so.
+  for (const model of ["claude-opus-6-20270101", "claude-sonnet-5-9", "claude-newfamily-7-1"]) {
+    assert.deepEqual(contextWindow("claude", model, { tokens: 150_000 }), { window: 400_000, windowBasis: "assumed" });
+    assert.deepEqual(contextWindow("claude", model, { tokens: 500_000 }), { window: 1_000_000, windowBasis: "assumed" });
+  }
   // Sonnet 4.6 runs at 200K unless it is the [1m] variant, which only a
   // context past 200K proves.
   assert.deepEqual(contextWindow("claude", "claude-sonnet-4-6", { tokens: 150_000 }), { window: 200_000, windowBasis: "documented" });
   assert.deepEqual(contextWindow("claude", "claude-sonnet-4-6", { tokens: 250_000 }), { window: 1_000_000, windowBasis: "long-context" });
   // Unknown models and agents without a source show tokens only.
-  assert.deepEqual(contextWindow("claude", "claude-unknown-9", { tokens: 10 }), { window: null, windowBasis: null });
+  for (const model of ["claude-unknown", "claude-opus-4-1", "claude-opus-4-20250514", "claude-3-5-sonnet-20241022"]) {
+    assert.deepEqual(contextWindow("claude", model, { tokens: 10 }), { window: null, windowBasis: null });
+  }
   assert.deepEqual(contextWindow("gemini", "gemini-2.5-pro", { tokens: 10 }), { window: null, windowBasis: null });
   assert.equal(contextUsage("claude", "claude-opus-4-7", null), null);
   assert.equal(contextUsage("claude", "claude-opus-4-7", { tokens: 0, at }), null);

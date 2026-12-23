@@ -7,14 +7,14 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { USAGE_ADAPTERS, usageAdapter } from "../lib/agent-usage/index.js";
-import { bucketCost } from "../lib/agent-usage/pricing.js";
+import { bucketCost, estimatedRateModel } from "../lib/agent-usage/pricing.js";
 import { codexRolloutLimits, codexRolloutUsage } from "../lib/agent-usage/codex.js";
 import { CLI_LIMITS, jsonOutput, runCliLimit } from "../lib/agent-usage/cli-limits.js";
 import { kimiWorkspaceId } from "../lib/agent-usage/kimi.js";
 import { piSessionFolder } from "../lib/agent-usage/pi.js";
 import { qwenOutputTokens } from "../lib/agent-usage/qwen.js";
 import { gooseTime } from "../lib/agent-usage/goose.js";
-import { parseTranscript } from "../lib/spend-scan.js";
+import { addSpend, parseTranscript } from "../lib/spend-scan.js";
 import { findSessionCost, findSessionModel, sessionCostQuery } from "../lib/session-cost.js";
 import { cliLimitUsage, codexAccountUsage } from "../lib/usage.js";
 import { normalizeEffectiveModel } from "../lib/session-activity.js";
@@ -370,6 +370,30 @@ test("CLI balances run a fixed argv without a shell and keep nothing but the num
   const entries = await cliLimitUsage(true, { binaries: async () => new Map([["kilo", `/opt/kilo-${Math.random()}/kilo`]]), run });
   assert.deepEqual(entries.map((entry) => [entry.provider, entry.label, entry.usage.balances]), [["kilo", "Kilo Code", [{ name: "Balance", amount: 3.5, unit: "usd" }]]]);
   assert.deepEqual(await cliLimitUsage(true, { binaries: async () => new Map(), run }), [], "nothing runs for agents that are not installed");
+});
+
+test("an unlisted Claude release is priced as its family's previous one and named as an estimate", () => {
+  const usage = [1e6, 1e6, 1e6, 0, 0];
+  close(bucketCost(usage, "claude-opus-5-6", "2026-12-23"), 24.2, "listed");
+  close(bucketCost(usage, "claude-sonnet-5-6", "2026-12-23"), 12.1, "listed");
+  close(bucketCost(usage, "claude-fable-5-2", "2026-12-23"), 48.2, "listed");
+  close(bucketCost(usage, "claude-sonnet-5", "2026-12-23"), 12.2, "the increase planned for September 2026 did not happen");
+  assert.equal(estimatedRateModel("claude-opus-5-6"), null);
+  assert.equal(estimatedRateModel("anthropic/claude-opus-6-20270101"), "claude-opus-5-6");
+  close(bucketCost(usage, "claude-opus-6-20270101", "2027-01-02"), 24.2, "falls back");
+  // The newest older release counts, not the newest one.
+  assert.equal(estimatedRateModel("claude-opus-4-9"), "claude-opus-4-8");
+  const total = { cost: 0, pricedCost: 0, tokens: 0, unpricedTokens: 0, unpricedModels: [] };
+  addSpend(total, usage, "claude-opus-5-6", "2027-01-02");
+  assert.equal("estimatedModels" in total, false);
+  addSpend(total, usage, "claude-opus-6", "2027-01-02");
+  addSpend(total, usage, "claude-opus-6", "2027-01-03");
+  assert.deepEqual(total.estimatedModels, [{ model: "claude-opus-6", pricedAs: "claude-opus-5-6" }]);
+  // Older releases, new families and other makers' models are never guessed.
+  for (const model of ["claude-opus-4-1", "claude-newfamily-7", "gpt-9"]) {
+    assert.equal(estimatedRateModel(model), null);
+    assert.equal(bucketCost(usage, model, "2027-01-02"), null);
+  }
 });
 
 test("pricing honors dated rates and refuses cached tokens without a published cache rate", () => {

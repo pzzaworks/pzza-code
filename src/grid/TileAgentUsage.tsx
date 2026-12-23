@@ -8,7 +8,7 @@ import { AsyncButton } from "../ui/AsyncButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { useExclusiveMenu } from "../ui/menuBus";
 import { agentBrand, barColor } from "../panels/UsageMenu";
-import { fmtCost, fmtTokens } from "../panels/UsageSpend";
+import { estimatedRatesNote, fmtCost, fmtTokens } from "../panels/UsageSpend";
 import { hasPendingPermission } from "../state/permissionPrompts";
 import { useStore } from "../state/store";
 import { notify } from "../state/notifications";
@@ -90,6 +90,7 @@ function agentCostTitle(cost: SessionCost): string {
     "Cost of this conversation.",
     cost.pricingBasis === "standard-api-short-context" ? "API estimate (short context), not billed spend." : null,
     cost.cost === null ? `No verified rate for ${(cost.unpricedModels ?? []).join(", ")}; the amount is a lower bound.` : null,
+    estimatedRatesNote(cost.estimatedModels),
   ].filter(Boolean).join(" ");
 }
 
@@ -102,6 +103,7 @@ function windowNote(context: SessionContext): string {
     case "agent-recorded": return "Context window as the agent recorded it.";
     case "auto-compact": return "Claude Code's default auto-compact window. A window changed with /autocompact is not known here.";
     case "long-context": return "The 1M window of the long-context variant: this conversation already passed 200K.";
+    case "assumed": return "This model is newer than this build: its context window is assumed to match current Claude models.";
     case "documented": return "The model's documented context window.";
     default: return "The model's context window is not known.";
   }
@@ -516,12 +518,14 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   const missingFeatures = !data ? null : !canQueue ? "Compact when idle, its input check and auto compact need"
     : !canAuto ? "Auto compact needs" : null;
   // Each agent's own auto compact percent, and its switch and slider: only an
-  // agent with a compact command whose context shows a percent (or that has a
-  // percent set, so the row stays while a compaction empties the context).
+  // agent with a compact command whose context shows a percent, or that has a
+  // percent set. Claude Code has no context reading between a compaction and
+  // its next reply, so its row stays then too.
   const autoAtFor = (entry: SessionAgentUsage) => { const saved = autoSettings[autoCompactKey(host, session, entry.pane, entry.agent)]; return saved === undefined ? null : onAutoStep(saved); };
   const autoFor = (entry: SessionAgentUsage) => {
     const context = priced(entry.usage) && entry.usage.found ? entry.usage.context : null;
-    if (!sessionAgent(entry.agent)?.compact || (contextPercent(context) === null && autoAtFor(entry) === null)) return null;
+    const awaitingReply = entry.agent === "claude" && context === null;
+    if (!sessionAgent(entry.agent)?.compact || (contextPercent(context) === null && !awaitingReply && autoAtFor(entry) === null)) return null;
     const key = autoCompactKey(host, session, entry.pane, entry.agent);
     return {
       blocked: canAuto ? null : "Update this device's PzzaCode agent to auto compact its agents.",

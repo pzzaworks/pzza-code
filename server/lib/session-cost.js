@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SESSION_USAGE_AGENTS, usageAdapter, usageRoots } from "./agent-usage/index.js";
 import { contextUsage } from "./agent-usage/context-windows.js";
-import { bucketCost } from "./agent-usage/pricing.js";
+import { bucketCost, noteEstimatedRate } from "./agent-usage/pricing.js";
 import { COST_SLOT, UNRECORDED_SLOT, hasRecordedCost, tokenSum } from "./agent-usage/records.js";
 import { parseTranscript } from "./spend-scan.js";
 
@@ -122,7 +122,10 @@ function addEntry(totals, entry) {
       }
       const cost = bucketCost(buckets, model, day);
       if (cost === null) unpriced(sum);
-      else totals.pricedCost += cost;
+      else {
+        totals.pricedCost += cost;
+        noteEstimatedRate(totals, model);
+      }
     }
   }
 }
@@ -161,6 +164,7 @@ export async function findSessionCost({ provider, cwd, since, conversation, now 
     cost: totals.unpricedTokens ? null : totals.pricedCost,
     pricedCost: totals.pricedCost,
     unpricedModels: totals.unpricedModels,
+    ...(totals.estimatedModels ? { estimatedModels: totals.estimatedModels } : {}),
     pricingBasis: adapter.pricingBasis,
     // The main conversation's latest request against its context window.
     context: contextUsage(provider, session.lastModel, session.context),

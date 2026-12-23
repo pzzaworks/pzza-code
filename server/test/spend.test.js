@@ -154,10 +154,10 @@ test("current Claude model ids are priced with their published cache-read rates"
     assert.equal(result.today.tokens, 13400000);
     // Fable 5.1: 10 + 5 + 2M * $0.25 + 100K * $10 * 1.25 = 16.75
     // Opus 5.5: 4 + 2 + 2M * $0.20 = 6.4
-    // Sonnet 5.5: 2 + 1 + 1M * $0.20 = 3.2
+    // Sonnet 5.5: 2 + 1 + 1M * $0.10 = 3.1
     // Haiku 5.5: 0.1 + 0.5 + 1M * $0.01 = 0.61
     // Opus 5 (no published override): 5 + 1M * $0.50 = 5.5
-    assert.ok(Math.abs(result.today.cost - 32.46) < 1e-9, String(result.today.cost));
+    assert.ok(Math.abs(result.today.cost - 32.36) < 1e-9, String(result.today.cost));
     assert.equal(result.today.pricedCost, result.today.cost);
     process.stdout.write('ok');
   `);

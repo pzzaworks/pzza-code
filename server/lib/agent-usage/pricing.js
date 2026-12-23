@@ -1,23 +1,31 @@
 // Per-model token rates for agents whose transcripts carry tokens but no cost.
 // Every rate comes from the model maker's public pricing page (cited per
-// block); a model without a verified rate stays unpriced rather than guessed.
+// block). A Claude release not listed yet is priced at its family's previous
+// release and named as an estimate; any other model without a verified rate
+// stays unpriced rather than guessed.
+import { previousClaudeRelease } from "./claude-models.js";
 
 // USD per million (input, output[, cache read]) tokens. The optional third
 // rate overrides the default 10%-of-input cache-read price for models that
 // publish their own cache-read rate.
 export const PRICING = {
+  // Verified 2026-12-23: https://platform.claude.com/docs/en/about-claude/pricing
+  "claude-fable-5-2": [8.0, 40.0, 0.2],
+  "claude-mythos-5-2": [8.0, 40.0, 0.2],
   "claude-fable-5-1": [10.0, 50.0, 0.25],
   "claude-mythos-5-1": [10.0, 50.0, 0.25],
   "claude-fable-5": [10.0, 50.0],
   "claude-mythos-5": [10.0, 50.0],
+  "claude-opus-5-6": [4.0, 20.0, 0.2],
   "claude-opus-5-5": [4.0, 20.0, 0.2],
   "claude-opus-5": [5.0, 25.0],
   "claude-opus-4-8": [5.0, 25.0],
   "claude-opus-4-7": [5.0, 25.0],
   "claude-opus-4-6": [5.0, 25.0],
   "claude-opus-4-5": [5.0, 25.0],
-  "claude-sonnet-5-5": [2.0, 10.0, 0.2],
-  "claude-sonnet-5": [3.0, 15.0],
+  "claude-sonnet-5-6": [2.0, 10.0, 0.1],
+  "claude-sonnet-5-5": [2.0, 10.0, 0.1],
+  "claude-sonnet-5": [2.0, 10.0],
   "claude-sonnet-4-6": [3.0, 15.0],
   "claude-sonnet-4-5": [3.0, 15.0],
   "claude-haiku-5-5": [0.1, 0.5],
@@ -82,7 +90,6 @@ export const PRICING = {
 // Rates that hold until a published date (inclusive) before the list rate
 // above applies.
 const PROMO_PRICING = {
-  "claude-sonnet-5": [[2.0, 10.0], "2026-08-31"],
   "gemini-3.8-flash": [[0.75, 3.75, 0.075], "2026-12-31"],
   "gemini-3.6-flash": [[0.75, 3.75, 0.075], "2026-12-31"],
 };
@@ -99,19 +106,36 @@ function bareModel(model) {
   return slash === -1 ? name : name.slice(slash + 1);
 }
 
-export function modelRates(model, day) {
+// The listed model whose rates price `model`, or null. `estimated` marks a
+// Claude release not listed yet, priced as its family's previous release.
+function rateSource(model) {
   const name = bareModel(model);
-  const candidates = [name];
-  const parts = name.split("-");
-  if (parts.length >= 2 && /^\d{8}$/.test(parts[parts.length - 1])) {
-    candidates.push(parts.slice(0, -1).join("-"));
+  const undated = name.replace(/-\d{8}$/, "");
+  for (const id of [name, undated]) {
+    if (Object.hasOwn(PRICING, id)) return { id, estimated: false };
   }
-  for (const c of candidates) {
-    const promo = PROMO_PRICING[c];
-    if (promo && day <= promo[1]) return promo[0];
-    if (Object.hasOwn(PRICING, c)) return PRICING[c];
-  }
-  return null;
+  const previous = previousClaudeRelease(undated, Object.keys(PRICING));
+  return previous ? { id: previous, estimated: true } : null;
+}
+
+export function modelRates(model, day) {
+  const source = rateSource(model);
+  if (!source) return null;
+  const promo = PROMO_PRICING[source.id];
+  return promo && day <= promo[1] ? promo[0] : PRICING[source.id];
+}
+
+/** The listed model an unlisted release is priced as, or null when its own rates are known (or it has none). */
+export function estimatedRateModel(model) {
+  const source = rateSource(model);
+  return source?.estimated ? source.id : null;
+}
+
+/** Records on `total` that `model` was priced as another; the field exists only then. */
+export function noteEstimatedRate(total, model) {
+  const pricedAs = estimatedRateModel(model);
+  if (!pricedAs || total.estimatedModels?.some((entry) => entry.model === model)) return;
+  total.estimatedModels = [...(total.estimatedModels ?? []), { model, pricedAs }];
 }
 
 // Cost of one token bucket ([input, output, cacheRead, cacheWrite5m,
