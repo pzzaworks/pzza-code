@@ -58,6 +58,7 @@
 .settings-hub-content .dv-tile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .settings-hub-content .dv-tile-actions .btn { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 3px 9px; font-size: var(--fs-sm); }
 .settings-hub-content .dv-meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; transition: opacity 0.2s ease; }
+.settings-hub-content .dv-meters.has-gpu { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
 .settings-hub-content .dv-meters.is-stale { opacity: 0.45; }
 
 .settings-hub-content .dv-tile-add { border-style: dashed; background: transparent; }

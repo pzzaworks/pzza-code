@@ -387,7 +387,7 @@ export function paneOutputActivity(host) {
 // Local agent sessions: the model the agent's newest reply actually used,
 // read from its own transcript, is reported evidence and beats a configured
 // guess (settings often name an alias such as "opus", or nothing at all).
-// Lookups are cached per agent and folder briefly so the 1 s activity poll
+// Lookups are cached per agent, folder and conversation briefly so the 1 s activity poll
 // does not walk transcript folders each time.
 const REPORTED_MODEL_TTL_MS = 15_000;
 const reportedModels = new Map();
@@ -401,11 +401,13 @@ function paneFolders(panes) {
   return folders;
 }
 
-async function reportedModel(provider, cwd, since) {
-  const key = `${provider}\t${cwd}`;
+async function reportedModel(provider, { cwd, since }, launch) {
+  const conversation = typeof launch?.conversation === "string" ? launch.conversation : undefined;
+  const accountFolder = launch && !launch.accountUnusable ? launch.account ?? null : undefined;
+  const key = `${provider}\t${cwd}\t${conversation ?? ""}\t${accountFolder ?? ""}`;
   const cached = reportedModels.get(key);
   if (cached && Date.now() - cached.at < REPORTED_MODEL_TTL_MS) return cached.model;
-  const model = normalizeEffectiveModel(await findSessionModel({ provider, cwd, since }).catch(() => null), provider);
+  const model = normalizeEffectiveModel(await findSessionModel({ provider, cwd, since, conversation, accountFolder }).catch(() => null), provider);
   const found = model && model.provider === provider ? model.model : null;
   reportedModels.set(key, { at: Date.now(), model: found });
   if (reportedModels.size > 256) reportedModels.delete(reportedModels.keys().next().value);
@@ -421,7 +423,7 @@ export async function withReportedModels(rows, panes) {
     if (!REPORTING_AGENTS.has(row.command)) return row;
     const pane = folders.get(`${row.session}\t${row.window}`);
     if (!pane) return row;
-    const model = await reportedModel(row.command, pane.cwd, pane.since);
+    const model = await reportedModel(row.command, pane, row.launch);
     return model ? { ...row, effectiveModel: model, effectiveProvider: row.command, effectiveModelEvidence: "reported" } : row;
   }));
 }

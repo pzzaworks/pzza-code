@@ -3,7 +3,7 @@ import { useStore } from "./state/store";
 import { deviceHost } from "./devices";
 import { fetchAccounts, type HandoffCarry } from "./serverApi";
 import {
-  carryChoices, checkHandoff, defaultCarry, defaultTargetAccount, notifyHandoff, runHandoff, waitUntilReady,
+  carryChoices, checkHandoff, defaultCarry, defaultTargetAccount, notifyHandoff, refreshPlan, runHandoff, waitUntilReady,
   type HandoffCheck, type HandoffTarget,
 } from "./sessionMove";
 import { sessionAgent, sessionAgentMode, type SessionAgentId } from "../server/lib/session-agents.js";
@@ -23,6 +23,7 @@ interface HandoffRecord {
   carry: HandoffCarry;
   status: HandoffStatus;
   newTileId?: string;
+  agentStarted?: boolean;
   originalStopped?: boolean;
   error?: string;
 }
@@ -118,11 +119,11 @@ export function initSessionMoveAppControlHandlers(): () => void {
         try {
           const ready = first.plan.wait ? await waitUntilReady(tileId, controller.signal) : first;
           if (!ready.ok) throw new Error(ready.reason);
-          const plan = { ...ready.plan, conversation: first.plan.conversation };
+          const plan = refreshPlan(first.plan, ready.plan);
           update(handoffId, { status: "running" });
           const outcome = await runHandoff(plan, target, undefined, controller.signal);
           notifyHandoff(plan, target, outcome);
-          update(handoffId, { status: "done", newTileId: outcome.tileId, originalStopped: outcome.stopped });
+          update(handoffId, { status: "done", newTileId: outcome.tileId, agentStarted: outcome.started, originalStopped: outcome.stopped });
         } catch (error) {
           update(handoffId, controller.signal.aborted ? { status: "cancelled" } : { status: "failed", error: error instanceof Error ? error.message : "Could not hand the session over." });
         } finally {

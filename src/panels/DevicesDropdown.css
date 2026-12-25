@@ -28,7 +28,8 @@
 .devices-status.is-wait > i { animation: devices-status-pulse 1.2s ease-in-out infinite; }
 @keyframes devices-status-pulse { 50% { opacity: 0.2; } }
 
-.devices-meters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; transition: opacity 0.2s ease; }
+.devices-meters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; transition: opacity 0.2s ease; }
+.devices-meters .chart-meter-row { gap: 4px; }
 .devices-meters.is-stale { opacity: 0.45; }
 
 .devices-card-actions { display: flex; align-items: center; gap: 2px; margin: 0 -4px; }

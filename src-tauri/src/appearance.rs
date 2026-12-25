@@ -59,18 +59,34 @@ mod macos {
                     "Native window corner clipping is unavailable on this macOS version".into(),
                 );
             }
-            let _: () = objc2::msg_send![native, _setCornerRadius: corner_radius];
+            // This runs on every focus, move and resize: set only the corners
+            // that differ, so re-applying the blur does not rebuild them.
+            let has_radius: bool =
+                objc2::msg_send![native, respondsToSelector: objc2::sel!(_cornerRadius)];
+            let window_radius: Option<f64> = if has_radius {
+                Some(objc2::msg_send![native, _cornerRadius])
+            } else {
+                None
+            };
+            if window_radius != Some(corner_radius) {
+                let _: () = objc2::msg_send![native, _setCornerRadius: corner_radius];
+            }
             let mut view: *mut objc2::runtime::AnyObject = objc2::msg_send![native, contentView];
             while !view.is_null() {
                 let current = &*view;
                 let _: () = objc2::msg_send![current, setWantsLayer: true];
                 let layer: *mut objc2::runtime::AnyObject = objc2::msg_send![current, layer];
                 if !layer.is_null() {
-                    let _: () = objc2::msg_send![&*layer, setCornerRadius: corner_radius];
-                    let _: () = objc2::msg_send![&*layer, setMasksToBounds: true];
+                    let layer_radius: f64 = objc2::msg_send![&*layer, cornerRadius];
+                    let masked: bool = objc2::msg_send![&*layer, masksToBounds];
+                    if layer_radius != corner_radius || !masked {
+                        let _: () = objc2::msg_send![&*layer, setCornerRadius: corner_radius];
+                        let _: () = objc2::msg_send![&*layer, setMasksToBounds: true];
+                    }
                 }
                 view = objc2::msg_send![current, superview];
             }
+            // Always: the shadow of a clear window follows its size too.
             let _: () = objc2::msg_send![native, invalidateShadow];
             objc2::msg_send![native, windowNumber]
         };

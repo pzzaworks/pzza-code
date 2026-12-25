@@ -4,7 +4,7 @@ import { configureRemoteDesktop, openSaved } from "../panels/RdpMenu";
 import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
 import { useDeviceHub } from "../state/deviceHub";
 import { HAS_TAURI } from "../tauriEnv";
-import { reconcileSelectedForwarding, releaseForwardingQueued, useForwardConfig } from "../panels/PortsMenu";
+import { applyForwarding, forwardingHost, useForwardConfig, withForwardsReleased } from "../state/forwarding";
 import { reconnectDevice } from "../serverApi";
 import { useStore } from "../state/store";
 
@@ -64,11 +64,7 @@ export function openLiveStatsSettings(): void {
 /** Whether this app receives port forwards from the device right now (Port manager settings). */
 export function forwardsFrom(device: Device): boolean {
   if (!HAS_TAURI || device.id === THIS_MAC.id) return false;
-  const config = useForwardConfig.getState();
-  if (!config.enabled || config.clientId !== THIS_MAC.id) return false;
-  // An empty source means the first enabled remote device, as the Port manager reads it.
-  const source = config.serverId || useStore.getState().activeDevices.find(item => item.id !== THIS_MAC.id)?.id;
-  return source === device.id;
+  return forwardingHost(useForwardConfig.getState(), useStore.getState().activeDevices) === deviceHost(device);
 }
 
 export interface ReconnectOutcome { closed: boolean; forwardsError: string | null }
@@ -76,18 +72,17 @@ export interface ReconnectOutcome { closed: boolean; forwardsError: string | nul
 /**
  * Retires the shared SSH connection to the device so the next request signs in
  * again (e.g. to pick up new docker group membership). Forwards ride on that
- * connection, so when it closed and this app forwards from the device, they
- * are released and set up again on a fresh one.
+ * connection, so when this app forwards from the device, they are let go
+ * first and set up again on a fresh one.
  */
 export async function reconnectDeviceSession(device: Device): Promise<ReconnectOutcome> {
   const host = deviceHost(device);
-  const result = await reconnectDevice(host);
-  if (!result.closed || !forwardsFrom(device)) return { closed: result.closed, forwardsError: null };
+  if (!forwardsFrom(device)) return { closed: (await reconnectDevice(host)).closed, forwardsError: null };
+  const { closed } = await withForwardsReleased(() => reconnectDevice(host));
   try {
-    await releaseForwardingQueued(host);
-    await reconcileSelectedForwarding(host, true);
-    return { closed: true, forwardsError: null };
+    const { masterUp } = await applyForwarding();
+    return { closed, forwardsError: masterUp ? null : "The device did not answer yet. They come back on their own once it does." };
   } catch (error) {
-    return { closed: true, forwardsError: error instanceof Error ? error.message : String(error) };
+    return { closed, forwardsError: error instanceof Error ? error.message : String(error) };
   }
 }

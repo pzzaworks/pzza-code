@@ -21,6 +21,8 @@
 //                                               state.session (records.js)
 //     sessionFiles(root, cwd, since, now)    -> [{ file, mtimeMs }] candidates
 //                                               for the session in `cwd`
+//     conversationFile?(root, id, cwd)       the file of one conversation by its
+//                                               id, whatever folder it is under
 //     subagentFiles?(file, entry)            extra files belonging to a session
 //   A database (cheap aggregate queries, no file cache needed):
 //     records(root, horizon)                 -> days, or null when unreadable

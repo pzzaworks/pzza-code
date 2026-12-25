@@ -163,6 +163,53 @@ export function temperatureList(readings) {
   });
 }
 
+// `lspci -Dmm`: each PCI slot's device name.
+export function parseLspci(text) {
+  const names = {};
+  for (const line of String(text).split("\n")) {
+    const match = line.match(/^(\S+) "[^"]*" "[^"]*" "([^"]*)"/);
+    if (match) names[match[1].toLowerCase()] = match[2];
+  }
+  return names;
+}
+
+// A Radeon's product name. lspci has it in brackets for a graphics card
+// ("Navi 31 [Radeon RX 7900 XT]"), but only the chip's code name for graphics
+// built into a processor, whose own name then ends with it ("w/ Radeon 780M").
+export function radeonName(device, cpuModel) {
+  const product = String(device || "").match(/\[([^\]]+)\]/)?.[1] || String(cpuModel || "").match(/\bw\/ (Radeon.*)$/i)?.[1];
+  return product ? product.replace(/ Graphics$/i, "").trim() : device ? `AMD ${device}` : "AMD GPU";
+}
+
+// `nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total
+// --format=csv,noheader,nounits`: percent and MiB, "[N/A]" where a card does
+// not report a figure.
+export function parseNvidiaSmi(text) {
+  const gpus = [];
+  for (const line of String(text).split("\n")) {
+    const fields = line.split(",").map((field) => field.trim());
+    if (fields.length !== 4 || !fields[0]) continue;
+    const [usage, used, total] = fields.slice(1).map((field) => /^\d+(\.\d+)?$/.test(field) ? Number(field) : null);
+    gpus.push({ name: fields[0], usage, memoryUsed: used === null ? null : used * 1048576, memoryTotal: total === null ? null : total * 1048576, cores: null });
+  }
+  return gpus;
+}
+
+// macOS `ioreg -r -c IOAccelerator -d 1 -w0`: each GPU's current use. Its
+// memory is the machine's own, so there is no total of its own to report.
+export function parseAccelerators(text) {
+  return String(text).split(/^\+-o /m).slice(1).flatMap((entry) => {
+    const statistics = entry.match(/"PerformanceStatistics" = \{(.*)\}/)?.[1] || "";
+    const figure = (source, pattern) => { const value = source.match(pattern)?.[1]; return value === undefined ? null : Number(value); };
+    const usage = figure(statistics, /"Device Utilization %"=(\d+)/);
+    if (usage === null) return [];
+    return [{
+      name: entry.match(/"model" = "([^"]+)"/)?.[1] || "GPU", usage,
+      memoryUsed: figure(statistics, /"In use system memory"=(\d+)/), memoryTotal: null, cores: figure(entry, /"gpu-core-count" = (\d+)/),
+    }];
+  });
+}
+
 // macOS `vm_stat`, using Activity Monitor's definitions: used memory is app
 // memory (anonymous minus purgeable) plus wired plus compressed; cached files
 // are file-backed plus purgeable pages.
@@ -276,6 +323,7 @@ export function parseDf(text) {
 export const STATS_HELPERS = Object.freeze({
   parseProcStat, parseMeminfo, parseNetDev, parseDiskstats, parseMounts, parseCpuinfo, temperatureList,
   parseVmStat, parseSwapUsage, parseNetstat, parseMacMounts, parseIoreg, parseDf,
+  parseLspci, radeonName, parseNvidiaSmi, parseAccelerators,
 });
 
 // The device-side probe: one raw sample. Read-only; it never reads process
@@ -332,6 +380,7 @@ export async function collectStatsSample(_options, helpers) {
   let disks = [];
   let network = [];
   let temperatures = [];
+  let gpus = [];
   let processCount = 0;
 
   if (platform === "linux") {
@@ -387,11 +436,34 @@ export async function collectStatsSample(_options, helpers) {
     // The directory scan finishes in any order; sort back to the device's own.
     readings.sort((a, b) => a.order.localeCompare(b.order, "en", { numeric: true }));
     temperatures = helpers.temperatureList(readings);
+
+    // GPUs by the kernel driver that runs them. The AMD driver publishes its
+    // figures as files, NVIDIA's only through its own tool. A card the system
+    // powered down is idle, and is not woken up to be asked.
+    const slots = async (driver) => (await list(`/sys/bus/pci/drivers/${driver}`)).filter((entry) => /^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]$/i.test(entry)).sort().slice(0, 8);
+    const [radeons, geforces] = await Promise.all([slots("amdgpu"), slots("nvidia")]);
+    if (radeons.length || geforces.length) {
+      const device = (slot, file) => read(`/sys/bus/pci/devices/${slot}/${file}`);
+      const asleep = async (slot) => (await device(slot, "power/runtime_status")).trim() === "suspended";
+      const idle = (name) => ({ name, usage: 0, memoryUsed: null, memoryTotal: null, cores: null });
+      const names = helpers.parseLspci(await run("lspci", ["-Dmm"]));
+      gpus = await Promise.all(radeons.map(async (slot) => {
+        const name = helpers.radeonName(names[slot.toLowerCase()], model);
+        if (await asleep(slot)) return idle(name);
+        const [usage, used, total] = await Promise.all(["gpu_busy_percent", "mem_info_vram_used", "mem_info_vram_total"].map((file) => device(slot, file)));
+        return { name, usage: number(usage), memoryUsed: number(used), memoryTotal: number(total), cores: null };
+      }));
+      const sleeping = await Promise.all(geforces.map(asleep));
+      if (sleeping.includes(false)) gpus.push(...helpers.parseNvidiaSmi(await run("nvidia-smi", ["--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"])));
+      else gpus.push(...geforces.map((slot) => idle(names[slot.toLowerCase()]?.match(/\[([^\]]+)\]/)?.[1] || "NVIDIA GPU")));
+    }
   } else {
-    const [vmStat, swap, netstat, mountTable, ioreg, ps] = await Promise.all([
+    const [vmStat, swap, netstat, mountTable, ioreg, ps, accelerators] = await Promise.all([
       run("vm_stat", []), run("sysctl", ["-n", "vm.swapusage"]), run("netstat", ["-ibn"]), run("mount", []),
       run("ioreg", ["-r", "-c", "IOBlockStorageDriver", "-w0", "-l"]), run("ps", ["-A", "-o", "pid="]),
+      run("ioreg", ["-r", "-c", "IOAccelerator", "-d", "1", "-w0"]),
     ]);
+    gpus = helpers.parseAccelerators(accelerators);
     times = cpus.map(({ times: t }) => [t.idle, t.user + t.nice + t.sys + t.idle + t.irq]);
     const total = helpers.totalmem || os.totalmem();
     memory = { total, ...helpers.parseVmStat(vmStat, total), ...helpers.parseSwapUsage(swap) };
@@ -418,7 +490,7 @@ export async function collectStatsSample(_options, helpers) {
 
   return {
     at, os: platform === "darwin" ? "macos" : "linux", hostname: helpers.hostname || os.hostname(), uptime: helpers.uptime ?? os.uptime(),
-    cpu: { model, frequency, load: helpers.loadavg || os.loadavg(), times }, memory, disks, network, temperatures, processCount,
+    cpu: { model, frequency, load: helpers.loadavg || os.loadavg(), times }, gpus, memory, disks, network, temperatures, processCount,
   };
 }
 
@@ -446,6 +518,11 @@ export function normalizeSample(raw) {
       load: [amount(load[0]), amount(load[1]), amount(load[2])],
       times: raw.cpu.times.slice(0, 1024).map((core) => Array.isArray(core) ? [amount(core[0]), amount(core[1])] : [0, 0]),
     },
+    // One that reports neither its use nor its memory has nothing to show.
+    gpus: list(raw.gpus, 16).map((gpu) => ({
+      name: text(gpu.name) || "GPU", usage: counter(gpu.usage) === null ? null : Math.min(100, gpu.usage),
+      memoryUsed: counter(gpu.memoryUsed), memoryTotal: counter(gpu.memoryTotal) || null, cores: counter(gpu.cores),
+    })).filter((gpu) => gpu.usage !== null || gpu.memoryUsed !== null),
     memory: {
       total: amount(raw.memory.total), used: amount(raw.memory.used), available: amount(raw.memory.available),
       cached: amount(raw.memory.cached), swapTotal: amount(raw.memory.swapTotal), swapUsed: amount(raw.memory.swapUsed),
@@ -501,6 +578,7 @@ export function computeStats(sample, previous) {
     hostname: sample.hostname,
     uptime: sample.uptime,
     cpu: { model: sample.cpu.model, total: totalSum > 0 ? percent(busySum, totalSum) : null, cores, load: sample.cpu.load, frequency: sample.cpu.frequency },
+    gpus: sample.gpus,
     memory: sample.memory,
     disks: sample.disks.map(({ read, write, ...disk }) => {
       const before = disksBefore.get(`${disk.device}\n${disk.mount}`);

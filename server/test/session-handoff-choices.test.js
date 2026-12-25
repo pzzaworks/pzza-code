@@ -70,6 +70,30 @@ test("every catalog agent can take over another agent's session from a brief", a
   }
 });
 
+test("the original is given up only for an agent seen in the right conversation", async (t) => {
+  const { takenOver } = await loadHandoff(t);
+  const row = (command, launch) => ({ session: "api-2", window: 0, command, active: true, ...(launch ? { launch: { mode: null, account: null, ...launch } } : {}) });
+  assert.equal(takenOver(undefined, "claude", UUID), false, "no session");
+  assert.equal(takenOver(row("zsh"), "claude", UUID), false, "still a shell: the command failed");
+  assert.equal(takenOver(row("claude"), "claude", UUID), false, "at a startup question it reports no conversation");
+  assert.equal(takenOver(row("claude", { conversation: "00000000-0000-4000-8000-000000000000" }), "claude", UUID), false, "another conversation");
+  assert.equal(takenOver(row("claude", { conversation: UUID }), "claude", UUID), true);
+  assert.equal(takenOver(row("claude", { conversation: UUID }), "claude", null), true, "a brief starts a new conversation");
+  assert.equal(takenOver(row("codex"), "codex", null), true, "other agents report nothing more");
+});
+
+test("a handoff runs with the session as it is when it starts", async (t) => {
+  const { refreshPlan } = await loadHandoff(t);
+  const other = "1f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+  const talk = (id) => ({ id, title: "", lastAt: 0, account: null });
+  // Claude Code moved on to another conversation while the handoff waited.
+  assert.equal(refreshPlan(plan("claude"), plan("claude", { conversation: talk(other), statusSince: 5 })).conversation.id, other);
+  // For an agent that does not report one, the user's pick stays.
+  const seen = plan("codex", { conversation: talk(other), conversations: [talk(UUID), talk(other)] });
+  assert.equal(refreshPlan(seen, plan("codex", { conversations: [talk(UUID), talk(other)] })).conversation.id, other);
+  assert.throws(() => refreshPlan(plan("claude"), plan(null)), /Something else runs/);
+});
+
 test("a shell moves with only its work, and only to another device", async (t) => {
   const { carryChoices, defaultCarry } = await loadHandoff(t);
   assert.equal(defaultCarry(plan(null), { device: mini, agent: null, mode: null, account: null }), "none");

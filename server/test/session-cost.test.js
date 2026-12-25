@@ -299,8 +299,44 @@ test("a compaction empties the context until the conversation's next request", a
   assert.equal(compacted.found, true);
   assert.equal(compacted.tokens.cacheRead, 299_000);
   assert.equal(compacted.context, null);
+  assert.equal(compacted.compactedAt, at("2026-09-10T09:02:00Z"));
   // The next request reports the compacted conversation's context.
   await appendFile(file, claudeLine(2, "2026-09-10T09:03:00Z", cwd, { input_tokens: 2000, output_tokens: 50, cache_creation_input_tokens: 18_000 }) + "\n");
   const next = await findSessionCost(query);
   assert.deepEqual(next.context, { tokens: 20_000, window: 400_000, windowBasis: "auto-compact", at: at("2026-09-10T09:03:00Z") });
+  assert.equal(next.compactedAt, undefined);
+});
+
+test("a running conversation is found by its id wherever the agent or its pane moved, in its own account only", async (t) => {
+  const root = await fixture(t);
+  const home = "/home/dev";
+  const repo = "/home/dev/projects/app";
+  const conversation = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const work = path.join(root, ".claude-work");
+  const other = path.join(root, ".claude-other");
+  // Started in the home folder; every reply came after the agent moved into a repository.
+  const lines = (output) => [
+    JSON.stringify({ type: "user", timestamp: "2026-09-10T09:00:00Z", cwd: home, message: { role: "user", content: "go" } }),
+    claudeLine(1, "2026-09-10T09:01:00Z", repo, { input_tokens: 1000, output_tokens: output }),
+  ].join("\n") + "\n";
+  for (const [dir, output] of [[work, 100], [other, 999]]) {
+    const project = path.join(dir, "projects", claudeProjectSlug(home));
+    await mkdir(project, { recursive: true });
+    await writeFile(path.join(project, `${conversation}.jsonl`), lines(output));
+    await touch(path.join(project, `${conversation}.jsonl`), "2026-09-10T09:01:00Z");
+  }
+  const accounts = [{ provider: "claude", dir: other }, { provider: "claude", dir: work }];
+  const query = { provider: "claude", since: at("2026-09-10T08:55:00Z"), now: at("2026-09-10T10:00:00Z"), accounts, accountFolder: work };
+  // The pane still in the folder it started in, and one that followed the agent.
+  for (const cwd of [home, repo]) {
+    const found = await findSessionCost({ ...query, cwd, conversation });
+    assert.equal(found.found, true, cwd);
+    assert.equal(found.tokens.output, 100, "a copy handed to another account is not this one");
+    assert.equal(await findSessionModel({ ...query, cwd, conversation }), "claude-opus-4-7");
+  }
+  // Without an id the folder it started in still finds it.
+  assert.equal((await findSessionCost({ ...query, cwd: home })).found, true);
+  // A conversation with no reply yet has no usage: never another one's.
+  assert.deepEqual(await findSessionCost({ ...query, cwd: home, conversation: "00000000-0000-4000-8000-000000000000" }), { found: false, provider: "claude" });
+  assert.deepEqual(await findSessionCost({ ...query, cwd: home, conversation: "../../escape" }), { found: false, provider: "claude" });
 });

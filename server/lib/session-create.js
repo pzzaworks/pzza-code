@@ -79,6 +79,27 @@ function startSessionAgent(host, name, command, tmuxOptions, run) {
 
 const SSH_OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--"];
 
+// Whether an agent's account folder is a signed-in account of the device's
+// user, checked before the session is created: an agent started with a missing
+// one would open a new, empty account. $1 is the folder; the last test is the
+// same one account discovery uses (accounts.js).
+export const ACCOUNT_CHECK_SCRIPT = String.raw`[ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || exit 3
+[ -f "$1/.credentials.json" ] || [ -d "$1/projects" ] || [ -f "$1/auth.json" ] || exit 3`;
+
+function checkAgentAccount(host, account, run) {
+  const [file, args] = host
+    ? ["ssh", [...SSH_OPTIONS, host, ["sh", "-c", ACCOUNT_CHECK_SCRIPT, "pzza-account", account].map(shQuote).join(" ")]]
+    : ["/bin/sh", ["-c", ACCOUNT_CHECK_SCRIPT, "pzza-account", account]];
+  return new Promise((resolve, reject) => {
+    run(file, args, { timeout: 8000, maxBuffer: 16384, env: deviceEnv(host) }, error => {
+      if (!error) return resolve();
+      const [message, status] = error.code === 3 ? ["The selected account is not configured on this device.", 400]
+        : ["Cannot reach the selected device to check the account.", 503];
+      reject(Object.assign(new Error(message), { status }));
+    });
+  });
+}
+
 // Gives a session its own git worktree next to the repository
 // (<repo>.worktrees/<slug>) on a new branch pzza/<slug>, so parallel agents in
 // one repository never edit the same checkout. Paths and the slug are
@@ -187,6 +208,7 @@ export async function createDeviceSession(body, run = execFile, approvals = {}) 
   if (body.deviceSetup === AGENT_INSTALL_SETUP && host) return invalid("The agent install runs on this device.");
   const slug = body.worktree ? worktreeSlug(name) : "";
   if (body.worktree && !slug) return invalid("Use letters or numbers in the session name to name its worktree.");
+  if (body.agent?.account !== undefined) await checkAgentAccount(host, body.agent.account, run);
   const worktree = body.worktree ? await createWorktree(host, body.cwd, slug, body.base, run) : null;
   const cwd = worktree ? worktree.dir : body.cwd;
   const setup = worktree ? await prepareWorktree(host, worktree.dir, worktree.setup, run, approvals) : null;

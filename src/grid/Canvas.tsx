@@ -1679,9 +1679,11 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
         layout={visible && !effFull ? "position" : false}
         layoutDependency={layoutDependency}
         // Fullscreen fades in without scaling: zooming the tile stretches the
-        // terminal text and always reads as broken. Opacity alone is smooth.
-        initial={isFull ? { opacity: 0 } : false}
-        animate={isFull ? { opacity: 1 } : {}}
+        // terminal text and always reads as broken. The fade goes to the glass
+        // and the content each (--tile-enter, global.css), never to the tile:
+        // opacity there would leave its glass without blur until the end.
+        initial={{ "--tile-enter": isFull ? 0 : 1 }}
+        animate={{ "--tile-enter": 1 }}
         transition={TILE_SPRING}
         onPointerDownCapture={(event) => {
           pointerIntent.current = {

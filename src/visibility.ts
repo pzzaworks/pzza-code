@@ -1,7 +1,7 @@
 // Timers for polling that only matters while the window is visible. While it
 // is hidden they do not fire at all (no wake-ups), and work skipped meanwhile
 // runs as soon as the window shows again. Polling whose result matters while
-// hidden (notifications, forwarding) keeps plain timers.
+// hidden (notifications) keeps plain timers.
 
 const hidden = () => document.visibilityState === "hidden";
 

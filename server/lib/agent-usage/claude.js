@@ -11,6 +11,7 @@ import { addUsage, epochMs, isJsonl, localDay, noteCompacted, noteContext, noteS
 // resume ever needs; a cold parse still dedups the whole file.
 const SEEN_KEEP = 200;
 const MAX_SIDECHAINS = 200;
+const CONVERSATION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Claude Code stores a folder's sessions under projects/<folder with every
 // character other than a letter or digit replaced by "-">.
@@ -26,6 +27,12 @@ async function parse(file, start, days, state) {
   const seen = new Set(state && Array.isArray(state.seen) ? state.seen : []);
   const session = sessionState(state);
   const parsedBytes = await readLines(file, start, (line) => {
+    // The folder the session started in is on its first records, before any
+    // reply: a reply's own folder is wherever the agent had moved to by then.
+    if (session.cwd === null && line.includes('"cwd"')) {
+      const cwd = parseJson(line)?.cwd;
+      if (typeof cwd === "string" && cwd) session.cwd = cwd;
+    }
     // A compaction ({"type":"system","subtype":"compact_boundary"}) carries no
     // usage; only the record itself counts, not a message that quotes it.
     if (line.includes('"compact_boundary"')) {
@@ -71,6 +78,29 @@ export const claudeAdapter = {
   parse,
   async sessionFiles(root, cwd, since) {
     return recentFiles(path.join(root.dir, "projects", claudeProjectSlug(cwd)), since, isJsonl);
+  },
+  // The transcript of one conversation, by its id: the folder's own project
+  // first, then every other one, since the pane's folder can be another by now.
+  async conversationFile(root, id, cwd) {
+    if (!CONVERSATION_ID.test(id)) return null;
+    const projects = path.join(root.dir, "projects");
+    let folders;
+    try {
+      folders = (await fs.promises.readdir(projects, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    } catch {
+      return null;
+    }
+    const own = claudeProjectSlug(cwd);
+    folders.sort((a, b) => Number(b === own) - Number(a === own));
+    for (const folder of folders) {
+      const file = path.join(projects, folder, `${id.toLowerCase()}.jsonl`);
+      try {
+        if ((await fs.promises.stat(file)).isFile()) return file;
+      } catch {
+        /* not in this project */
+      }
+    }
+    return null;
   },
   // Subagents of a session log to <session id>/subagents/*.jsonl.
   async subagentFiles(file) {

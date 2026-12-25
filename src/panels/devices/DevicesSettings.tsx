@@ -20,8 +20,9 @@ import { openUrl } from "../../forward";
 import { HAS_TAURI } from "../../tauriEnv";
 import { SetupHealth } from "../../tour/SetupSteps";
 import { openNewSessionOn, openPortManager, openRemoteDesktopOn } from "../../hub/hubActions";
+import { busiestGpu } from "../../hub/hubFormat";
 import { configureForwarding } from "../../appControlDevice";
-import { forwardingSourceId, useForwardConfig, useForwardedPorts, useForwardingStatus } from "../PortsMenu";
+import { forwardingSourceId, useForwardConfig, useForwardedPorts, useForwardingStatus } from "../../state/forwarding";
 import { RemoteDesktopRequirements, configureRemoteDesktop, useDesktopOpen, useRdpConnection } from "../RdpMenu";
 import { openDeviceAccessSetup, updateProjectSyncPreferences, useProjectSyncPreferences, useProjectSyncView } from "../../state/projectSync";
 import { deviceAccessNotice } from "../../projectSettings";
@@ -91,11 +92,13 @@ function MiniMeters({ stats }: { stats: LiveDeviceStats }) {
   const latest = stats.latest;
   const disk = latest ? mainDisk(latest.disks) : undefined;
   const cpu = latest?.cpu.total ?? null;
+  const gpu = busiestGpu(latest?.gpus ?? []);
   const memory = latest ? percentOf(latest.memory.used, latest.memory.total) : null;
   const diskPercent = disk ? percentOf(disk.used, disk.total) : null;
   const text = (value: number | null) => (value === null ? "-" : `${Math.round(value)}%`);
-  return <div className={`dv-meters ${stats.error ? "is-stale" : ""}`}>
+  return <div className={`dv-meters ${gpu ? "has-gpu" : ""} ${stats.error ? "is-stale" : ""}`}>
     <Meter value={cpu} label="CPU" valueText={text(cpu)} />
+    {gpu ? <Meter value={gpu.usage} label={gpu.name} title="GPU" valueText={text(gpu.usage)} /> : null}
     <Meter value={memory} label="Memory" title="RAM" valueText={text(memory)} />
     <Meter value={diskPercent} label={disk ? `Disk ${disk.label || disk.mount}` : "Disk"} title="Disk" valueText={text(diskPercent)} />
   </div>;

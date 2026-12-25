@@ -292,7 +292,7 @@ test("a compact asked for while the agent works waits on the device, shows as qu
   const read = await sessionAgentCosts({ session: "work" }, { now: NOW, probe: busy.probe, run: busy.run, find: async ({ provider }) => ({ found: false, provider }), fresh: true, accounts: () => [] });
   assert.equal(read.agents.find((entry) => entry.pane === "%1").compactQueued, true);
   // The answer says what this device can do, so the app can offer an older one an update.
-  assert.equal(read.protocol, 3);
+  assert.equal(read.protocol, 4);
   assert.equal(read.agents.find((entry) => entry.pane === "%2").compactQueued, undefined);
   // Only "it is working" waits: a pane that is not the active one is refused at once.
   const inactive = fixture({ claudeStatus: "busy" });

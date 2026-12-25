@@ -93,8 +93,8 @@ async function probeAgents(scope, now, probe, run) {
       since: Number.isFinite(pane.created) && pane.created > 0 ? pane.created * 1000 : 0,
       conversation: typeof row.launch?.conversation === "string" ? row.launch.conversation : undefined,
       // Its config folder: a chosen one, else the default (null); unknown
-      // (undefined) when the launch could not be read at all.
-      accountFolder: row.launch ? (typeof row.launch.account === "string" ? row.launch.account : null) : undefined,
+      // (undefined) when the launch, or the folder it chose, could not be read.
+      accountFolder: row.launch && !row.launch.accountUnusable ? (typeof row.launch.account === "string" ? row.launch.account : null) : undefined,
     });
   });
   return agents.slice(0, SESSION_AGENT_LIMIT);
@@ -168,9 +168,9 @@ async function lookUp(agents, now, find, accounts) {
     if (!PRICED.has(entry.agent)) {
       usage = { tracked: false };
     } else if (typeof cwd === "string" && cwd.startsWith("/")) {
-      const key = `${entry.agent}\n${cwd}\n${since}\n${conversation ?? ""}`;
+      const key = `${entry.agent}\n${cwd}\n${since}\n${conversation ?? ""}\n${accountFolder ?? ""}`;
       if (!answers.has(key)) {
-        answers.set(key, await find({ provider: entry.agent, cwd, since, conversation, now }).catch(() => ({ found: false, provider: entry.agent, error: true })));
+        answers.set(key, await find({ provider: entry.agent, cwd, since, conversation, accountFolder, now }).catch(() => ({ found: false, provider: entry.agent, error: true })));
       }
       usage = answers.get(key);
     } else {

@@ -7,7 +7,7 @@ import os from "node:os";
 import test from "node:test";
 import {
   STATS_HELPERS, collectStatsSample, computeStats, createDeviceStats, normalizeSample,
-  parseIoreg, parseMacMounts, parseNetstat, parseSwapUsage, parseVmStat, temperatureList,
+  parseIoreg, parseMacMounts, parseNetstat, parseSwapUsage, parseVmStat, radeonName, temperatureList,
 } from "../lib/device-stats.js";
 import { DeviceHubError, SSH_MUX_OPTIONS, hubHost, probeScript, reconnectDevice, runDeviceProbe, runDeviceShell } from "../lib/device-remote.js";
 
@@ -107,6 +107,63 @@ test("linux probe reads real filesystems, labels, up interfaces and friendly sen
   ]);
 });
 
+// A processor with built-in graphics, a graphics card, and two NVIDIA cards.
+const LSPCI = `0000:01:00.0 "3D controller" "NVIDIA Corporation" "AD107M [GeForce RTX 4060 Max-Q / Mobile]" -ra1 -p00 "" ""
+0000:03:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Navi 31 [Radeon RX 7900 XT]" -rc8 -p00 "" ""
+0000:65:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "HawkPoint1" -rba -p00 "" ""
+`;
+const gpuProbe = async ({ files, amdgpu = [], nvidia = [], outputs = {} }) => {
+  const ran = [];
+  const base = linuxHelpers(linuxFiles(files));
+  const sample = await collectStatsSample({}, {
+    ...base,
+    list: async (directory) => ({ "/sys/bus/pci/drivers/amdgpu": amdgpu, "/sys/bus/pci/drivers/nvidia": nvidia })[directory] ?? base.list(directory),
+    run: async (command) => { ran.push(command); return { lspci: LSPCI, ...outputs }[command] ?? ""; },
+  });
+  return { gpus: normalizeSample(sample).gpus, ran };
+};
+const pci = (slot, values) => Object.fromEntries(Object.entries(values).map(([file, value]) => [`/sys/bus/pci/devices/${slot}/${file}`, `${value}\n`]));
+
+test("Radeon use and memory come from the driver, and a card that is powered down is not woken", async () => {
+  const { gpus, ran } = await gpuProbe({
+    amdgpu: ["0000:65:00.0", "module", "0000:03:00.0", "bind"],
+    files: {
+      ...pci("0000:65:00.0", { "power/runtime_status": "active", gpu_busy_percent: 37, mem_info_vram_used: 300, mem_info_vram_total: 3000 }),
+      ...pci("0000:03:00.0", { "power/runtime_status": "suspended", gpu_busy_percent: 99, mem_info_vram_used: 1, mem_info_vram_total: 2 }),
+    },
+  });
+  assert.deepEqual(gpus, [
+    { name: "Radeon RX 7900 XT", usage: 0, memoryUsed: null, memoryTotal: null, cores: null },
+    { name: "AMD HawkPoint1", usage: 37, memoryUsed: 300, memoryTotal: 3000, cores: null },
+  ]);
+  assert.deepEqual(ran, ["lspci"]);
+  assert.equal(radeonName("HawkPoint1", "AMD Ryzen 7 H 255 w/ Radeon 780M Graphics"), "Radeon 780M");
+  assert.equal(radeonName("Navi 31 [Radeon RX 7900 XT]", "AMD Ryzen 7 H 255 w/ Radeon 780M Graphics"), "Radeon RX 7900 XT");
+  assert.equal(radeonName(undefined, "Fixture CPU"), "AMD GPU");
+});
+
+test("NVIDIA cards are read through nvidia-smi, unless all of them are powered down", async () => {
+  const status = (value) => ({ files: pci("0000:01:00.0", { "power/runtime_status": value }), nvidia: ["0000:01:00.0", "new_id"] });
+  const outputs = { "nvidia-smi": "NVIDIA GeForce RTX 4060, 83, 2048, 8192\nTesla K80, [N/A], 11, 11441\nNVIDIA-SMI has failed\n" };
+  const awake = await gpuProbe({ ...status("active"), outputs });
+  assert.deepEqual(awake.gpus, [
+    { name: "NVIDIA GeForce RTX 4060", usage: 83, memoryUsed: 2048 * 1024 ** 2, memoryTotal: 8192 * 1024 ** 2, cores: null },
+    { name: "Tesla K80", usage: null, memoryUsed: 11 * 1024 ** 2, memoryTotal: 11441 * 1024 ** 2, cores: null },
+  ]);
+  const asleep = await gpuProbe({ ...status("suspended"), outputs });
+  assert.deepEqual(asleep.gpus, [{ name: "GeForce RTX 4060 Max-Q / Mobile", usage: 0, memoryUsed: null, memoryTotal: null, cores: null }]);
+  assert.ok(!asleep.ran.includes("nvidia-smi"));
+});
+
+test("a device with no readable GPU reports none, and asks no tool about it", async () => {
+  const { gpus, ran } = await gpuProbe({});
+  assert.deepEqual([gpus, ran], [[], []]);
+  // A driver that publishes nothing for its card: no empty gauge.
+  assert.deepEqual((await gpuProbe({ amdgpu: ["0000:03:00.0"] })).gpus, []);
+  const odd = normalizeSample({ at: 1, cpu: { times: [] }, memory: {}, gpus: [{ name: "a\x07", usage: 140, memoryUsed: "x", memoryTotal: 0 }, null, { name: "b", usage: -1 }] });
+  assert.deepEqual(odd.gpus, [{ name: "a", usage: 100, memoryUsed: null, memoryTotal: null, cores: null }]);
+});
+
 test("hwmon labels are friendly, deduplicated, ranked and capped at eight", () => {
   const readings = [
     { chip: "coretemp", label: "Core 0", input: 50000 }, { chip: "coretemp", label: "Package id 0", input: 61000, max: 100000, crit: 100000 },
@@ -146,7 +203,7 @@ test("cpu, disk and network deltas turn into percentages and rates", async () =>
   assert.equal(stats.network[0].rxRate, 100000);
   assert.equal(stats.network[0].txRate, 0);
   assert.equal(stats.network[0].rxTotal, 1200000);
-  assert.deepEqual(Object.keys(stats).sort(), ["at", "cpu", "disks", "hostname", "interval", "memory", "network", "os", "processCount", "temperatures", "uptime"]);
+  assert.deepEqual(Object.keys(stats).sort(), ["at", "cpu", "disks", "gpus", "hostname", "interval", "memory", "network", "os", "processCount", "temperatures", "uptime"]);
 
   // A stale previous sample, a clock going back, a changed core count or a
   // reset counter never produce a made-up rate.
@@ -242,12 +299,21 @@ test("macOS parsers follow Activity Monitor memory and keep only browsable local
   assert.equal(io.disk7s2.read, 30007574528);
 });
 
+const ACCELERATOR = `+-o AGXAcceleratorG17X  <class AGXAcceleratorG17X, id 0x100000a11, registered, matched, active, busy 0 (0 ms), retain 145>
+    {
+      "IOClass" = "AGXAcceleratorG17X"
+      "PerformanceStatistics" = {"In use system memory (driver)"=7,"Alloc system memory"=57622396928,"Tiler Utilization %"=13,"Renderer Utilization %"=31,"Device Utilization %"=33,"In use system memory"=740311040}
+      "model" = "Fixture M GPU"
+      "gpu-core-count" = 16
+    }
+`;
+
 test("macOS probe assembles memory, volumes, drive counters once per drive and addressed interfaces", async () => {
-  const outputs = { vm_stat: VM_STAT, sysctl: "total = 1024.00M  used = 0.00M  free = 1024.00M", netstat: NETSTAT, mount: MOUNT, ioreg: IOREG, ps: "  1\n  2\n 30\n" };
+  const outputs = { vm_stat: VM_STAT, sysctl: "total = 1024.00M  used = 0.00M  free = 1024.00M", netstat: NETSTAT, mount: MOUNT, ps: "  1\n  2\n 30\n" };
   const sample = await collectStatsSample({}, {
     ...STATS_HELPERS, platform: "darwin", hostname: "mac", uptime: 5, loadavg: [1, 1, 1], totalmem: 64000 * 16384,
     cpus: [{ model: "Fixture M", speed: 0, times: { user: 10, nice: 0, sys: 5, idle: 85, irq: 0 } }],
-    run: async (command) => outputs[command] ?? "",
+    run: async (command, args) => command === "ioreg" ? (args.includes("IOAccelerator") ? ACCELERATOR : IOREG) : outputs[command] ?? "",
     sizes: async (mounts) => mounts.map(() => ({ total: 10, used: 4 })),
     interfaces: { en0: [{ address: "192.0.2.10", family: "IPv4", internal: false }], lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }] },
   });
@@ -256,6 +322,8 @@ test("macOS probe assembles memory, volumes, drive counters once per drive and a
   assert.deepEqual(sample.cpu.times, [[85, 100]]);
   assert.equal(sample.processCount, 3);
   assert.equal(sample.memory.swapTotal, 1024 ** 3);
+  // "In use system memory", not the driver's own figure of nearly the same name.
+  assert.deepEqual(sample.gpus, [{ name: "Fixture M GPU", usage: 33, memoryUsed: 740311040, memoryTotal: null, cores: 16 }]);
   assert.deepEqual(sample.disks.map(({ mount, label, read }) => [mount, label, read]), [
     ["/", "", 1353536495616], ["/Volumes/Fixture (Data)", "Fixture (Data)", 30007574528], ["/Volumes/Second Volume", "Second Volume", null],
   ]);

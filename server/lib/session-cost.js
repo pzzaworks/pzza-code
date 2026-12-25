@@ -1,15 +1,18 @@
 // Token cost and run time of the agent session behind one tile, read from the
 // agent's own local data with the same usage adapters and prices as the spend
-// estimate (spend-scan.js). A tile is matched to a session by its working
-// folder and start time, best effort: the newest session for that folder
-// active since the tile's session started. Two agents in one folder at the
-// same time therefore both resolve to whichever wrote last.
+// estimate (spend-scan.js). An agent that reports its conversation (Claude
+// Code) is matched by that id alone. Any other tile is matched to a session by
+// its working folder and start time, best effort: the newest session for that
+// folder active since the tile's session started. Two such agents in one
+// folder at the same time therefore both resolve to whichever wrote last.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { SESSION_USAGE_AGENTS, usageAdapter, usageRoots } from "./agent-usage/index.js";
 import { contextUsage } from "./agent-usage/context-windows.js";
 import { bucketCost, noteEstimatedRate } from "./agent-usage/pricing.js";
 import { COST_SLOT, UNRECORDED_SLOT, hasRecordedCost, tokenSum } from "./agent-usage/records.js";
+import { sessionAgent } from "./session-agents.js";
 import { parseTranscript } from "./spend-scan.js";
 
 const PROVIDERS = new Set(SESSION_USAGE_AGENTS);
@@ -68,9 +71,9 @@ function sameFolder(session, cwd) {
 // The session entry for `cwd` since `since` across the agent's data roots:
 // the newest matching transcript (with its subagent files) or the database's
 // newest matching session. `conversation` (optional) is the conversation id
-// the running process reported (Claude Code names each transcript
-// <id>.jsonl): that transcript is taken first, so two agents in one folder
-// each find their own.
+// the running process reported: where the agent's transcripts can be found by
+// it, only that one is taken. It is the right one wherever the agent or its
+// pane has moved since, and no other conversation ever stands in for it.
 async function sessionMatch(adapter, roots, cwd, since, now, conversation) {
   if (adapter.sessionEntry) {
     let best = null;
@@ -80,21 +83,32 @@ async function sessionMatch(adapter, roots, cwd, since, now, conversation) {
     }
     return best ? { entries: [best], subagents: best.subagents ?? 0 } : null;
   }
+  if (conversation !== undefined && adapter.conversationFile) {
+    for (const root of roots) {
+      const file = await adapter.conversationFile(root, conversation, cwd);
+      const entry = file ? await parsed(adapter.id, file) : null;
+      if (entry?.state?.session?.firstAt != null) return withSubagents(adapter, file, entry);
+    }
+    return null;
+  }
   const candidates = [];
   for (const root of roots) candidates.push(...await adapter.sessionFiles(root, cwd, since, now));
-  const own = (file) => conversation !== undefined && path.basename(file) === `${conversation}.jsonl`;
-  candidates.sort((a, b) => Number(own(b.file)) - Number(own(a.file)) || b.mtimeMs - a.mtimeMs);
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
   for (const { file } of candidates.slice(0, MAX_CANDIDATES)) {
     const entry = await parsed(adapter.id, file);
     if (!entry || !sameFolder(entry.state?.session, cwd) || entry.state?.session?.firstAt == null) continue;
-    const entries = [entry];
-    for (const extra of adapter.subagentFiles ? await adapter.subagentFiles(file, entry) : []) {
-      const sub = await parsed(adapter.id, extra);
-      if (sub) entries.push(sub);
-    }
-    return { entries, subagents: entries.length - 1 };
+    return withSubagents(adapter, file, entry);
   }
   return null;
+}
+
+async function withSubagents(adapter, file, entry) {
+  const entries = [entry];
+  for (const extra of adapter.subagentFiles ? await adapter.subagentFiles(file, entry) : []) {
+    const sub = await parsed(adapter.id, extra);
+    if (sub) entries.push(sub);
+  }
+  return { entries, subagents: entries.length - 1 };
 }
 
 function emptyTotals() {
@@ -130,16 +144,23 @@ function addEntry(totals, entry) {
   }
 }
 
-function rootsFor(provider, accounts) {
-  return accounts.filter((account) => account.provider === provider);
+// The data roots to look in. `accountFolder` is the config folder the running
+// process was started with (null: the agent's default one): a conversation
+// handed to another account exists in both, and only one of them is live.
+function rootsFor(provider, accounts, accountFolder) {
+  const roots = accounts.filter((account) => account.provider === provider);
+  const fallback = sessionAgent(provider)?.account?.folder;
+  if (accountFolder === undefined || !fallback) return roots;
+  const dir = path.resolve(accountFolder ?? path.join(os.homedir(), fallback));
+  return roots.filter((root) => path.resolve(root.dir) === dir);
 }
 
 // Finds the session for `cwd` that ran since `since` and returns its cost and
 // time span, or { found: false }. `accounts` defaults to this device's agent
 // data roots. File paths and transcript text are never returned.
-export async function findSessionCost({ provider, cwd, since, conversation, now = Date.now(), accounts = usageRoots() }) {
+export async function findSessionCost({ provider, cwd, since, conversation, accountFolder, now = Date.now(), accounts = usageRoots() }) {
   const adapter = usageAdapter(provider);
-  const match = adapter ? await sessionMatch(adapter, rootsFor(provider, accounts), cwd, since, now, conversation) : null;
+  const match = adapter ? await sessionMatch(adapter, rootsFor(provider, accounts, accountFolder), cwd, since, now, conversation) : null;
   if (!match) return { found: false, provider };
   const totals = emptyTotals();
   const session = match.entries[0].state.session;
@@ -168,6 +189,8 @@ export async function findSessionCost({ provider, cwd, since, conversation, now 
     pricingBasis: adapter.pricingBasis,
     // The main conversation's latest request against its context window.
     context: contextUsage(provider, session.lastModel, session.context),
+    // Compacted since its last request: the fill is not known until the next one.
+    ...(session.context?.tokens === 0 ? { compactedAt: session.context.at } : {}),
   };
 }
 
@@ -283,9 +306,9 @@ export async function sessionCostRouter(req, res, url, json) {
 // The model an agent session in `cwd` is actually running: the model of the
 // newest reply in that folder's newest session active since `since`. Null when
 // no session matches (a session that has not replied yet).
-export async function findSessionModel({ provider, cwd, since, now = Date.now(), accounts = usageRoots() }) {
+export async function findSessionModel({ provider, cwd, since, conversation, accountFolder, now = Date.now(), accounts = usageRoots() }) {
   if (!PROVIDERS.has(provider) || typeof cwd !== "string" || !cwd.startsWith("/") || cwd.length > MAX_CWD_LENGTH) return null;
-  const match = await sessionMatch(usageAdapter(provider), rootsFor(provider, accounts), cwd, since, now);
+  const match = await sessionMatch(usageAdapter(provider), rootsFor(provider, accounts, accountFolder), cwd, since, now, conversation);
   const model = match?.entries[0].state?.session?.lastModel;
   return typeof model === "string" && model ? model : null;
 }

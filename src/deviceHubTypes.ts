@@ -21,12 +21,25 @@ export interface DeviceStats {
     /** MHz, when the device reports it. */
     frequency: number | null;
   };
+  /** In the device's own order; empty when it has none that reports its use. */
+  gpus: DeviceGpu[];
   memory: { total: number; used: number; available: number; cached: number; swapTotal: number; swapUsed: number };
   disks: DeviceDisk[];
   network: DeviceNetwork[];
   temperatures: DeviceTemperature[];
   /** Number of processes on the device (the process list itself is fetched separately). */
   processCount: number;
+}
+
+export interface DeviceGpu {
+  name: string;
+  /** 0..100; null when the driver does not say. */
+  usage: number | null;
+  /** Bytes; null when unknown. */
+  memoryUsed: number | null;
+  /** Bytes of the GPU's own memory; null when it shares the device's (a Mac) or it is unknown. */
+  memoryTotal: number | null;
+  cores: number | null;
 }
 
 export interface DeviceDisk {

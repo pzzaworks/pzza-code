@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { isSessionTile, sessionTileById, useStore, type Session } from "./state/store";
 import { deviceForHost, deviceHost } from "./devices";
 import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
-import { SessionRenameRefused, createSession, fetchPreviousNames, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
+import { SessionRenameRefused, createSession, fetchPreviousNames, fetchSessionActivity, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
 import { notify, retargetNotifications } from "./state/notifications";
 import { moveSessionAgents, rememberSessionAgent, useSessionAgents } from "./state/sessionAgents";
 import { moveRecentFiles } from "./code/recentFiles";
@@ -17,20 +17,17 @@ import { normalizeSessionName } from "../server/lib/session-name.js";
 import { currentSessionName } from "../server/lib/session-follow.js";
 import { sessionAgent, type SessionAgentChoice } from "../server/lib/session-agents.js";
 
-// An agent started with another account binds that account for the whole
-// session too (CLAUDE_CONFIG_DIR / CODEX_HOME in its tmux environment), so the
-// agent reopened in it later (a restore, Continue, a by-hand restart) keeps it.
-function agentSessionAccount(agent: SessionAgentChoice | undefined): SessionCreationInput["account"] {
-  if (!agent?.account || (agent.id !== "claude" && agent.id !== "codex")) return undefined;
-  return { provider: agent.id, dir: agent.account };
-}
-
 export interface SessionCreationInput {
   name: string;
   deviceId: string;
   workspaceId?: string;
   cwd?: string;
+  // Binds the whole terminal to an account (app control only): every agent
+  // started in it by hand uses that account.
   account?: { provider: "claude" | "codex"; dir: string };
+  // An agent's own account goes on its command line only. A restore reads it
+  // back from the running process, and anything typed into the terminal later
+  // keeps the account the user's own shell gives it.
   agent?: SessionAgentChoice;
   // Create a git worktree on a new branch for this session (requires cwd in a repository).
   worktree?: boolean;
@@ -111,7 +108,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
   useSessionCreation.setState({ operation, error: null });
   return (async () => {
     try {
-      const result = await createSession(name, input.cwd, input.account ?? agentSessionAccount(input.agent), host, input.agent, input.worktree, input.worktree ? input.base : undefined, input.deviceSetup);
+      const result = await createSession(name, input.cwd, input.account, host, input.agent, input.worktree, input.worktree ? input.base : undefined, input.deviceSetup);
       const cwd = result.cwd ?? input.cwd;
       const current = useStore.getState();
       const destination = current.workspaces.some(item => item.id === workspaceId) ? workspaceId : DEFAULT_WORKSPACE_ID;
@@ -166,9 +163,16 @@ export async function moveAgentToWorktree(input: { tileId: string; session: stri
   if (!source || !definition) throw new Error("This tile has no coding agent to move.");
   const device = deviceForHost(state.activeDevices, input.host);
   if (!device) throw new Error("This tile's device is not configured or is turned off.");
-  // Keep the mode the session was started with when it is the same agent.
+  // The new session keeps the running agent's account and mode, read from its
+  // process; the mode falls back to the one the session was started with.
+  const windowIndex = isSessionTile(source) ? source.window : undefined;
+  const row = (await fetchSessionActivity(deviceHost(device))).find(item => item.session === input.session && (windowIndex === undefined ? item.active : item.window === windowIndex));
+  if (row?.launch?.accountUnusable) throw new Error(`${definition.label} runs with an account folder PzzaCode cannot pass on.`);
+  const account = row?.launch?.account ?? undefined;
+  const knownMode = (id: string | null | undefined): id is string => !!id && definition.modes.some(item => item.id === id);
   const remembered = useSessionAgents.getState().agents[input.tileId];
-  const mode = remembered?.id === definition.id && definition.modes.some(item => item.id === remembered.mode) ? remembered.mode : definition.defaultMode;
+  const mode = knownMode(row?.launch?.mode) ? row.launch.mode
+    : remembered?.id === definition.id && knownMode(remembered.mode) ? remembered.mode : definition.defaultMode;
   const modeLabel = definition.modes.find(item => item.id === mode)?.label ?? mode;
   const accepted = await confirmAction({
     title: "Move this session to its own worktree?",
@@ -187,7 +191,7 @@ export async function moveAgentToWorktree(input: { tileId: string; session: stri
     if (taken.has(name)) continue;
     tried++;
     try {
-      const tileId = await createSessionInApp({ name, deviceId: device.id, workspaceId, cwd: input.cwd, worktree: true, agent: { id: definition.id, mode } });
+      const tileId = await createSessionInApp({ name, deviceId: device.id, workspaceId, cwd: input.cwd, worktree: true, agent: { id: definition.id, mode, ...(account ? { account } : {}) } });
       placeAfter(tileId, input.tileId);
       return tileId;
     } catch (error) {

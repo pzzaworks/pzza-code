@@ -6045,13 +6045,20 @@ html[data-transparency="on"][data-native="false"] body {
 /* A tile's glass is a layer behind its content, not the tile itself: a
    backdrop-filter on the tile would make it the backdrop root of everything in
    it, and WebKit then paints no blur at all for glass inside a tile. The
-   tile is a stacking context (its
-   container query contains layout), so the layer stays under its content. */
+   tile must always be a stacking context (isolation) to keep the layer under
+   its content: its container query no longer makes it one, and without it the
+   layer fell behind the canvas, sharp at rest and blurred only while a glide
+   (transform) or a z-index made the tile one. */
 html[data-transparency="on"] .tile {
+  isolation: isolate;
   background: transparent;
 }
+/* A tile that opens maximized fades in through its parts (Canvas.tsx). No
+   specificity, so a part's own opacity always wins. */
+:where(.tile) > :where(*) { opacity: var(--tile-enter, 1); }
 html[data-transparency="on"] .tile::before {
   content: "";
+  opacity: var(--tile-enter, 1);
   position: absolute;
   inset: 0;
   z-index: -1;

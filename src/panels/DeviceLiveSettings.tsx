@@ -47,7 +47,7 @@ export function DeviceLiveSettings() {
     </header>
     <section className="dv-card" aria-label="What to fetch">
       <header className="dv-card-head"><h3><Activity size={14} aria-hidden="true" />What to fetch</h3></header>
-      <Row label="Live stats" hint="CPU, memory, disks and temperatures. Off stops every live feed.">
+      <Row label="Live stats" hint="CPU, GPU, memory, disks and temperatures. Off stops every live feed.">
         <Toggle on={liveStats} label="Live stats" onToggle={() => update({ liveStats: !liveStats })} />
       </Row>
       <Row label="Meters in the Devices menu" hint="Small meters on each device card in the top bar.">

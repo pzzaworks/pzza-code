@@ -10,7 +10,7 @@ import {
 } from "./settingsSections";
 import { refreshDefaultEditor, useDefaultEditor } from "../state/defaultEditor";
 import { QuickChatSettings } from "./QuickChat";
-import { forwardingSourceId, useForwardConfig } from "./PortsMenu";
+import { forwardingSourceId, useForwardConfig } from "../state/forwarding";
 import { useRdpConnection } from "./RdpMenu";
 import { useStore } from "../state/store";
 import { THIS_MAC, type Device } from "../devices";

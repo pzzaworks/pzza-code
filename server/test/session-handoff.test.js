@@ -98,6 +98,7 @@ test("the brief has the request, working tree, plan and conversation, with secre
   assert.match(brief, /ran in Claude Code in `\/Users\/dev\/Projects\/Personal\/example-app\/packages\/api`/, "long paths stay readable");
   assert.match(brief, new RegExp(`Previous conversation id: \`${UUID}\``), "ids stay readable");
   assert.match(brief, /## Original request\n\nAdd rate limiting to the API/);
+  assert.match(brief, /## Latest request\n\n\[REDACTED\]/, "where the session had got to, with its secrets masked");
   assert.match(brief, /Branch: `feature\/limits` \(tracking `origin\/feature\/limits`\)/);
   assert.match(brief, /Uncommitted changes \(2 files\)/);
   assert.match(brief, /- \[x\] Add middleware\n- \[ \] Document it/);

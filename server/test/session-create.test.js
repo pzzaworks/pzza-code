@@ -141,6 +141,32 @@ test("a created session types the agent command into its own tmux target, locall
   } finally { if (prior === undefined) delete process.env.PZZA_TMUX_SOCKET; else process.env.PZZA_TMUX_SOCKET = prior; }
 });
 
+test("an agent's account goes on its command line only, checked on the device before anything is created", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "pzza-agent-account-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const account = path.join(home, ".claude-work");
+  const calls = [];
+  const requests = [];
+  const run = (command, args, options, callback) => {
+    calls.push(args);
+    // The account check runs for real; creating the session does not.
+    if (command === "/bin/sh") return execFile(command, args, options, callback);
+    if (command === "python3") return { stdin: { on() {}, end(text) { requests.push(JSON.parse(text)); callback(null, JSON.stringify({ ok: true })); } } };
+    callback(null, "");
+    return { stdin: null };
+  };
+  const create = () => createDeviceSession({ name: "work", cwd: "/tmp", agent: { id: "claude", mode: "plan", account } }, run);
+  await assert.rejects(create(), { status: 400, message: "The selected account is not configured on this device." });
+  await fs.mkdir(account);
+  await assert.rejects(create(), { status: 400 }, "an empty folder is not an account");
+  assert.equal(requests.length, 0);
+  await fs.mkdir(path.join(account, "projects"));
+  assert.equal((await create()).agentStarted, true);
+  // Nothing is bound to the session, so what is typed into it later keeps its own account.
+  assert.equal(requests[0].account, undefined);
+  assert.ok(calls.at(-1).includes(`env CLAUDE_CONFIG_DIR=${account} claude --permission-mode plan`));
+});
+
 test("agent commands add resume flags and a single quoted starting prompt", () => {
   assert.equal(sessionAgentCommand({ id: "claude", mode: "plan", resume: true, prompt: "fix the login bug" }), "claude -c --permission-mode plan 'fix the login bug'");
   assert.equal(sessionAgentCommand({ id: "codex", mode: "readOnly", resume: true }), "codex resume --last --sandbox read-only --ask-for-approval on-request");

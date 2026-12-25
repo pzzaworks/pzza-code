@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleStop, Cpu, Eye, EyeOff, ExternalLink, Globe, LoaderCircle, Search, Server, Settings, SquareTerminal } from "lucide-react";
-import { create } from "zustand";
 import { AsyncButton } from "../ui/AsyncButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { useScrollEdges } from "../ui/useScrollEdges";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { useStore } from "../state/store";
-import { THIS_MAC, deviceHost, hasRemoteDevice, type Device } from "../devices";
+import { THIS_MAC, deviceHost, hasRemoteDevice } from "../devices";
 import { HAS_TAURI } from "../tauriEnv";
 import {
   fetchCapabilities,
@@ -22,13 +21,9 @@ import {
 import {
   DEFAULT_MIN_PORT,
   DEFAULT_SKIP,
-  forwardLiveCount,
-  forwardScan,
-  forwardRelease,
-  forwardReconcile,
   openUrl,
-  type ForwardStatus,
 } from "../forward";
+import { forwardingSourceId, useForwardConfig, useForwardedPorts, useForwardingStatus } from "../state/forwarding";
 import { visibleInterval, visibleTimeout } from "../visibility";
 
 const POLL_MS = 4000;
@@ -42,79 +37,11 @@ const PROTECTED_PORTS = [22, 53, 631, 3389, 5190];
 
 type PortView = "forwarded" | "local";
 
-// Port-forwarding settings. Forwarding is automatic for every port at
-// once; the global enable/disable is a client-side control.
-function fwdLoad(key: string, fallback: string) {
-  try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-function fwdSave(key: string, v: string) {
-  try {
-    localStorage.setItem(key, v);
-  } catch {
-    /* ignore */
-  }
-}
-
-export const useForwardConfig = create<{ serverId: string; clientId: string; enabled: boolean }>(() => ({
-  serverId: fwdLoad("pzza.fwd.serverDev", ""),
-  clientId: fwdLoad("pzza.fwd.clientDev", "this-mac"),
-  enabled: fwdLoad("pzza.fwd.enabled", "1") !== "0",
-}));
-
-export function updateForwardConfig(patch: Partial<ReturnType<typeof useForwardConfig.getState>>): void {
-  const next = { ...useForwardConfig.getState(), ...patch };
-  fwdSave("pzza.fwd.serverDev", next.serverId); fwdSave("pzza.fwd.clientDev", next.clientId); fwdSave("pzza.fwd.enabled", next.enabled ? "1" : "0");
-  useForwardConfig.setState(next);
-}
-// A disabled source falls back to the next enabled remote (the empty default),
-// and a disabled receiver falls back to this device. Forwards already open from
-// a disabled source are cancelled too, whether it was chosen explicitly or was
-// the implicit default, so disabling a device really stops its tunnels.
-export function releaseDisabledForwardDevices(devices: Device[]): void {
-  const off = (id: string) => devices.some(device => device.id === id && device.disabled);
-  const { serverId, clientId } = useForwardConfig.getState();
-  if (off(serverId) || off(clientId)) updateForwardConfig({ serverId: off(serverId) ? "" : serverId, clientId: off(clientId) ? THIS_MAC.id : clientId });
-  const host = forwardingHost;
-  if (host && devices.some(device => device.disabled && deviceHost(device) === host)) {
-    forwardingHost = "";
-    queueForwarding(() => forwardRelease(host)).then(() => useForwardedPorts.setState({ count: 0 })).catch(() => undefined);
-  }
-}
-// How many ports are forwarded right now, for the top bar chip; null until the
-// first observation. Native builds publish it from every forwarding reconcile
-// (the panel's polling and app control both go through it), since they own the
-// tunnels and a background scan would open SSH connections on its own. The
-// agent build reads the agent's in-memory forward state (see useForwardedCount).
-export const useForwardedPorts = create<{ count: number | null }>(() => ({ count: null }));
 const FORWARD_COUNT_POLL_MS = 60_000;
+// The top bar chip's count. The native keeper publishes its own (see
+// state/forwarding); the browser build reads the agent's in-memory forward state.
 export function useForwardedCount(enabled: boolean): number | null {
   const count = useForwardedPorts(state => state.count);
-  const forwarding = useForwardConfig(state => state.enabled);
-  // Native builds: every reconcile publishes the count, but nothing reconciles
-  // while no forwarding view is open, so a tunnel that died meanwhile (its
-  // remote port stopped, its connection closed) would keep its count. A local
-  // check of the app's own forwards keeps it true without opening SSH.
-  useEffect(() => {
-    if (!HAS_TAURI || !enabled) return;
-    if (!forwarding) { useForwardedPorts.setState({ count: 0 }); return; }
-    let alive = true;
-    const tick = () => {
-      void forwardLiveCount().then(live => { if (alive) useForwardedPorts.setState({ count: live }); }).catch(() => undefined);
-    };
-    const onVisibility = () => { if (document.visibilityState === "visible") tick(); };
-    tick();
-    const stop = visibleInterval(tick, FORWARD_COUNT_POLL_MS, { catchUp: false });
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      alive = false;
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [enabled, forwarding]);
   useEffect(() => {
     if (HAS_TAURI || !enabled) return;
     let alive = true;
@@ -144,77 +71,6 @@ export function useForwardedCount(enabled: boolean): number | null {
   }, [enabled]);
   return count;
 }
-let forwardingQueue: Promise<unknown> = Promise.resolve();
-// The host whose ports this app is currently forwarding, if any.
-let forwardingHost = "";
-function queueForwarding<T>(task: () => Promise<T>): Promise<T> {
-  const operation = forwardingQueue.catch(() => undefined).then(task);
-  forwardingQueue = operation;
-  return operation;
-}
-/** Releases a device's forwards in turn with every other forwarding change (e.g. after its SSH connection was replaced). */
-export const releaseForwardingQueued = (host: string): Promise<void> => queueForwarding(() => forwardRelease(host));
-export function reconcileSelectedForwarding(host: string, enabled: boolean, isActive: () => boolean = () => true): Promise<ForwardStatus> {
-  return queueForwarding(async () => {
-    const check = () => { if (!isActive()) throw new Error("Forwarding view changed."); };
-    check();
-    if (enabled) forwardingHost = host;
-    else if (forwardingHost === host) forwardingHost = "";
-    // On: one native reconcile adds every wanted port and cancels this app's
-    // forwards the device no longer wants (a port that closed, or one that is
-    // not worth mirroring). Off: every forward this app added is cancelled.
-    if (!enabled) { await forwardRelease(host); check(); }
-    const status = enabled
-      ? await forwardReconcile(host, DEFAULT_SKIP, DEFAULT_MIN_PORT)
-      : await forwardScan(host, DEFAULT_SKIP, DEFAULT_MIN_PORT);
-    check();
-    // Same number the panel shows: nothing counts as forwarded while disabled.
-    useForwardedPorts.setState({ count: enabled ? status.forwarded.length : 0 });
-    return status;
-  });
-}
-
-// Keeps the selected source's forwards in step with the saved switch while a
-// view shows them (the Port manager, a device's Settings page), and reports
-// what is forwarded. Native builds only: they own the SSH tunnels.
-export function useForwardingStatus(host: string | null, active: boolean, refreshToken = 0) {
-  const enabled = useForwardConfig((state) => state.enabled);
-  const [status, setStatus] = useState<ForwardStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const scanQueue = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => { setStatus(null); }, [host]);
-  useEffect(() => {
-    if (!host || !active) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    setLoading(true); setError("");
-    const tick = () => {
-      const task = scanQueue.current.then(async () => {
-        if (!alive) return;
-        try {
-          const next = await reconcileSelectedForwarding(host, enabled, () => alive);
-          if (alive) { setStatus(next); setError(""); }
-        } catch {
-          if (alive) setError("Could not update forwarding. Check the source device and SSH connection. Retrying…");
-        } finally {
-          if (alive) { setLoading(false); timer = setTimeout(tick, POLL_MS); }
-        }
-      });
-      scanQueue.current = task;
-      return task;
-    };
-    void tick();
-    return () => { alive = false; clearTimeout(timer); };
-  }, [host, enabled, active, refreshToken]);
-  return { status, loading, error, enabled };
-}
-
-/** The device whose ports are forwarded here: the saved source, else the first enabled remote device. */
-export function forwardingSourceId(serverId: string, devices: readonly Device[]): string {
-  return serverId && devices.some((device) => device.id === serverId) ? serverId : devices.find((device) => device.id !== THIS_MAC.id)?.id ?? "";
-}
-
 // The Port manager: the forwarded services of the saved source device, or this
 // device's own listeners. Which device forwards is chosen on its Settings page.
 export function PortsMenu({ active = true, onLoadingChange, onOpenSettings, heading = true }: {
@@ -726,7 +582,7 @@ function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoad
       {route ? <span className="ports-route-inline">{route}</span> : null}
       <span className={`dot ${up && enabled ? "dot-up" : "dot-down"}`} />
       <span className="small muted ports-status-text" role="status">
-        {!status ? (showLoading ? "Checking ports…" : "\u00a0") : !up ? "SSH connection unavailable" : enabled ? `forwarding ${forwarded.length} ports` : "forwarding off"}
+        {!enabled ? "forwarding off" : !status || (loading && !up) ? (showLoading ? "Checking ports…" : "\u00a0") : !up ? "SSH connection unavailable" : `forwarding ${forwarded.length} ports`}
       </span>
       <div className="ports-status-spacer" />
     </div>
@@ -735,7 +591,7 @@ function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoad
     {unavailable ? <p className="small muted pad">Could not refresh service details. Showing last known names.</p> : null}
     {forwarded.length === 0 ? <div className="ports-box">
       <p className="settings-empty">
-        {!status && loading ? (showLoading ? "Checking ports…" : "\u00a0") : !enabled ? "Forwarding is off." : up ? "No ports to forward." : "Waiting for the source device."}
+        {!enabled ? "Forwarding is off." : loading && !up ? (showLoading ? "Checking ports…" : "\u00a0") : up ? "No ports to forward." : "Waiting for the source device."}
       </p>
     </div> : <PortList
       entries={forwarded.map(port => details.find(detail => detail.port === port) ?? { port, processes: [] })}

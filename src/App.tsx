@@ -42,6 +42,7 @@ import { Modal } from "./ui/Modal";
 import { ConfirmationHost } from "./ui/ConfirmDialog";
 import { SessionRefreshHost } from "./ui/SessionRefreshHost";
 import { AppIntro, AsciiBackdrop } from "./ui/AsciiBackdrop";
+import { startForwarding } from "./state/forwarding";
 import { startTileWindows } from "./tileWindows";
 import { WindowDropOverlay } from "./tileWindow/WindowDropOverlay";
 import { confirmUnsavedWork, hasUnsavedWork, protectUnsavedUnload } from "./state/unsavedWork";
@@ -79,6 +80,7 @@ export default function App() {
   useEffect(() => { void initializeDictation().catch(() => {}); }, []);
   useEffect(() => initializePushToTalk(), []);
   useEffect(() => initializePower(), []);
+  useEffect(() => startForwarding(), []);
   // Detached session windows: reopened for tiles still detached, kept in step (see tileWindows).
   useEffect(() => startTileWindows(), []);
   const loadSessions = useStore((s) => s.loadSessions);

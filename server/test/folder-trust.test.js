@@ -15,54 +15,56 @@ const UP = "\x1b[A";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const screen = (rows, height = 30) => ({ rows: [...rows, ...Array(Math.max(0, height - rows.length)).fill("")], cols: 100 });
 
-// Claude Code 2.1.327's folder trust dialog as tmux drew it in a 100-column
+// Claude Code 2.1.358's folder trust dialog as tmux drew it in a 100-column
 // pane (the folder path swapped for a neutral one), decline highlighted as
 // the dialog opens.
 const CLAUDE_TRUST = [
   "",
   "─".repeat(100),
-  " Accessing workspace:",
+  " Trust this folder?",
   "",
-  " /Users/dev/projects/example-org/a-rather-long-repository-name-that-wraps/and-keeps-going-past-the-",
-  " edge/project",
+  " /Users/dev/projects/example-org/project",
   "",
-  " Quick safety check: Is this a project you created or one you trust? (Like your own code, a",
-  " well-known open source project, or work from your team). If not, take a moment to review what's in",
-  " this folder first.",
-  "",
-  " Claude Code'll be able to read, edit, and execute files here.",
-  "",
-  " Security guide",
+  " Files here can run code without asking. Learn more",
   "",
   " ❯ No, exit",
   "   Yes, I trust this folder",
   "",
-  " Enter to confirm · Esc to cancel",
+  " enter to confirm · esc to cancel",
 ];
-const FOLDER = "/Users/dev/projects/example-org/a-rather-long-repository-name-that-wraps/and-keeps-going-past-the-edge/project";
-// The home folder variant in a 62-column pane.
+const FOLDER = "/Users/dev/projects/example-org/project";
+// A path too long for a 50-column pane.
+const CLAUDE_WRAPPED_TRUST = [
+  "",
+  "─".repeat(50),
+  " Trust this folder?",
+  "",
+  " │ /Users/dev/projects/example-org/a-rather-long-r",
+  " │ epository-name",
+  "",
+  " Files here can run code without asking.",
+  " Learn more",
+  "",
+  " ❯ No, exit",
+  "   Yes, I trust this folder",
+  "",
+  " enter to confirm · esc to cancel",
+];
+// The home folder variant.
 const CLAUDE_HOME_TRUST = [
   "",
-  "─".repeat(62),
-  " Accessing workspace:",
+  "─".repeat(100),
+  " Trust this folder?",
   "",
   " /Users/dev",
   "",
-  " Quick safety check: Is this a project you created or one you",
-  " trust? (Like your own code, a well-known open source",
-  " project, or work from your team). If not, take a moment to",
-  " review what's in this folder first.",
-  "",
-  " Claude Code'll be able to read, edit, and execute files",
-  " here. This is your home folder, so Yes lasts for this",
-  " session only.",
-  "",
-  " Security guide",
+  " This is your home folder, so Yes lasts for this session only.",
+  " Files here can run code without asking. Learn more",
   "",
   " ❯ No, exit",
   "   Yes, I trust this folder",
   "",
-  " Enter to confirm · Esc to cancel",
+  " enter to confirm · esc to cancel",
 ];
 const onTrust = (rows) => rows.map((row) => row === " ❯ No, exit" ? "   No, exit" : row === "   Yes, I trust this folder" ? " ❯ Yes, I trust this folder" : row);
 const CLAUDE_UI = ["", " ▐▛███▛█   Claude Code", "", "─".repeat(100), "❯ ", "─".repeat(100), "  ? for shortcuts"];
@@ -94,34 +96,36 @@ test("Claude Code's folder trust prompt is read with its folder, choices and hig
   const home = detectFolderTrustPrompt(screen(CLAUDE_HOME_TRUST));
   assert.equal(home?.folder, "/Users/dev");
   assert.equal(home?.selected, 0);
-  // Highlighted trust choice, as older releases opened it.
+  assert.equal(detectFolderTrustPrompt(screen(CLAUDE_WRAPPED_TRUST))?.folder, "/Users/dev/projects/example-org/a-rather-long-repository-name");
   assert.equal(detectFolderTrustPrompt(screen(onTrust(CLAUDE_TRUST)))?.selected, 1);
-  // The decline label used when the folder's settings pre-approve tools,
-  // with the warnings those settings add above the choices.
-  const permissive = CLAUDE_TRUST.flatMap((row) => row === " Security guide"
-    ? [" ⚠ This folder pre-approves 2 tool permissions in .claude/settings.json:", "   Bash(npm test), Read", " These will apply without asking. Only proceed if you trust this configuration.", "", row]
-    : row === " ❯ No, exit" ? [" ❯ No, continue without these permissions"] : [row]);
-  assert.deepEqual(detectFolderTrustPrompt(screen(permissive))?.options, ["No, continue without these permissions", "Yes, I trust this folder"]);
+  // The heading, the warning and the decline choice change between releases
+  // and folders; the dialog is still the same question.
+  const reworded = CLAUDE_TRUST.flatMap((row) => row === " Trust this folder?" ? [" Accessing workspace:"]
+    : row.startsWith(" Files here") ? [" Quick safety check: Is this a project you created or one you trust?", "", " This folder pre-approves 2 tool permissions."]
+      : row === " ❯ No, exit" ? [" ❯ No, continue without these permissions"]
+        : row.startsWith(" enter to") ? [" Enter to confirm · Esc to cancel"] : [row]);
+  const prompt2 = detectFolderTrustPrompt(screen(reworded));
+  assert.equal(prompt2?.folder, FOLDER);
+  assert.deepEqual(prompt2?.options, ["No, continue without these permissions", "Yes, I trust this folder"]);
 });
 
 test("ordinary output, partial dialogs and other prompts are not folder trust prompts", () => {
   const not = (rows, why) => assert.equal(detectFolderTrustPrompt(screen(rows)), null, why);
   not(CLAUDE_PERMISSION, "an approval prompt");
   not(CLAUDE_TRUST.slice(0, -2), "no key hint yet (half drawn)");
-  not(CLAUDE_TRUST.filter((row) => row !== " Accessing workspace:"), "no heading");
+  not(CLAUDE_TRUST.filter((row) => row !== " Trust this folder?"), "no heading");
   not(CLAUDE_TRUST.filter((row) => !row.startsWith("─")), "no divider above the heading");
-  not(CLAUDE_TRUST.filter((row) => !row.includes("Claude Code'll")), "no warning");
+  not(CLAUDE_TRUST.filter((row) => row !== ` ${FOLDER}`), "no folder");
   not(CLAUDE_TRUST.filter((row) => row !== "   Yes, I trust this folder"), "only the No choice");
   not(CLAUDE_TRUST.map((row) => row === " ❯ No, exit" ? "   No, exit" : row), "nothing highlighted");
   not(CLAUDE_TRUST.map((row) => row === "   Yes, I trust this folder" ? " ❯ Yes, I trust this folder" : row), "two highlights");
-  not(CLAUDE_TRUST.map((row) => row === " Enter to confirm · Esc to cancel" ? " Press Esc again to exit" : row), "the user is leaving");
+  not(CLAUDE_TRUST.map((row) => row === " enter to confirm · esc to cancel" ? " Press Esc again to exit" : row), "the user is leaving");
   // The same text printed by a shell (or in scrollback), with more below it.
   not([...CLAUDE_TRUST, "", "dev@host project % "], "output with a shell prompt after it");
   not([...CLAUDE_TRUST, "", ...CLAUDE_UI], "scrollback under the agent's own screen");
   not(CLAUDE_TRUST.map((row) => row.replace("Yes, I trust this folder", "Yes, I trust this folder and more")), "a different choice");
   // Claude Code's mid-session "move to a new directory" question is not a startup trust prompt.
-  not(["─".repeat(100), " Moving to a new directory:", "", " /Users/dev/other", "", " This session hasn't worked here before. Is this a directory you created or one you trust?",
-    " Claude Code'll be able to read, edit, and execute files here.", "", " ❯ No, exit", "   Yes, move here", "", " Enter to confirm · Esc to cancel"], "a directory move");
+  not(["─".repeat(100), " Moving to a new directory:", "", " /Users/dev/other", "", " This session hasn't worked here before. Is this a directory you created or one you trust?", "", " ❯ No, exit", "   Yes, move here", "", " enter to confirm · esc to cancel"], "a directory move");
   // The approval detector never takes the trust dialog for an approval prompt.
   assert.equal(detectPermissionPrompt(screen(CLAUDE_TRUST)), null);
   assert.equal(detectPermissionPrompt(screen(onTrust(CLAUDE_TRUST))), null);

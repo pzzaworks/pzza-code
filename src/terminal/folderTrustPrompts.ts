@@ -2,14 +2,15 @@ import type { SessionAgentId } from "../../server/lib/session-agents.js";
 import type { Screen } from "./permissionPrompts";
 
 // Folder trust prompts: the question a coding agent asks when it starts in a
-// folder it has not been told to trust ("Is this a project you created or one
-// you trust?"). They are read from the visible screen like approval prompts,
-// but kept apart from them: only these may ever be answered automatically,
-// never a tool or command approval. Detection is strict: the dialog's
-// heading, its question and warning, exactly its two choices and its key hint
-// must all be on screen, with the hint as the last row, so the same words in
-// ordinary output or scrollback never match. Only prompts verified against
-// the agent's own CLI are listed.
+// folder it has not been told to trust ("Trust this folder?"). They are read
+// from the visible screen like approval prompts, but kept apart from them:
+// only these may ever be answered automatically, never a tool or command
+// approval. Detection goes by the dialog's structure and its two choices, not
+// by its heading or warning, which agents reword between releases: the exact
+// trust choice, one decline choice, the folder under the heading, the divider
+// above it and the key hint as the last row must all be on screen, so the
+// same words in ordinary output or scrollback never match. Only prompts
+// verified against the agent's own CLI are listed.
 
 export interface FolderTrustPrompt {
   agent: SessionAgentId;
@@ -54,46 +55,34 @@ function lastContentRow(rows: readonly string[]): number {
   return index;
 }
 
-function compact(text: string): string {
-  return text.replace(/\s+/gu, " ").trim();
-}
-
-// Claude Code (verified on 2.1.327): under a full-width divider,
+// Claude Code (verified on 2.1.358): under a full-width divider,
 //
-//   Accessing workspace:
+//   Trust this folder?
 //
 //   /path/to/folder
 //
-//   Quick safety check: Is this a project you created or one you trust? (…)
-//
-//   Claude Code'll be able to read, edit, and execute files here.[ This is
-//   your home folder, so Yes lasts for this session only.]
-//
-//   Security guide
+//   [This is your home folder, so Yes lasts for this session only.]
+//   Files here can run code without asking. Learn more
 //
 //   ❯ No, exit
 //     Yes, I trust this folder
 //
-//   Enter to confirm · Esc to cancel
+//   enter to confirm · esc to cancel
 //
-// The decline choice comes first and is highlighted when the dialog opens
-// ("No, continue without these permissions" when the folder's settings
-// pre-approve tools); the arrows move the highlight and Enter takes it.
-// Settings warnings may sit between the text and the choices. Keys sent the
-// moment the dialog opens are ignored, so the highlight is checked before
-// Enter goes out.
-const CLAUDE_HEADING = "Accessing workspace:";
-const CLAUDE_QUESTION = "Quick safety check: Is this a project you created or one you trust?";
-const CLAUDE_WARNING = "Claude Code'll be able to read, edit, and execute files here.";
+// The decline choice comes first and is highlighted when the dialog opens;
+// the arrows move the highlight and Enter takes it. A path too long for the
+// pane wraps, each of its rows behind a "│". Keys sent the moment the dialog
+// opens are ignored, so the highlight is checked before Enter goes out.
 const CLAUDE_TRUST = "Yes, I trust this folder";
-const CLAUDE_DECLINE = new Set(["No, exit", "No, continue without these permissions"]);
-const CLAUDE_FOOTER = "Enter to confirm · Esc to cancel";
+const CLAUDE_DECLINE = /^No, \S/u;
+const CLAUDE_FOOTER = /^enter to confirm · esc to cancel$/iu;
 const CLAUDE_OPTION = /^\s*(?:(❯)\s+)?(\S.*)$/u;
+const WRAPPED_ROW = /^\s*(?:│ ?)?/u;
 
 function readClaude(screen: Screen): FolderTrustPrompt | null {
   const rows = screen.rows.map(row => row.replace(/\s+$/u, ""));
   const footer = lastContentRow(rows);
-  if (footer < 8 || rows[footer].trim() !== CLAUDE_FOOTER) return null;
+  if (footer < 0 || !CLAUDE_FOOTER.test(rows[footer].trim())) return null;
   let end = footer - 1;
   while (end >= 0 && !rows[end].trim()) end--;
   // Exactly two choice rows right above the hint: one trusts, one declines.
@@ -101,30 +90,27 @@ function readClaude(screen: Screen): FolderTrustPrompt | null {
   let start = end;
   for (; start >= 0 && rows[start].trim(); start--) {
     const match = CLAUDE_OPTION.exec(rows[start]);
-    if (!match || (match[2] !== CLAUDE_TRUST && !CLAUDE_DECLINE.has(match[2]))) break;
+    if (!match || (match[2] !== CLAUDE_TRUST && !CLAUDE_DECLINE.test(match[2]))) return null;
     choices.unshift({ label: match[2], marked: !!match[1] });
   }
-  start++;
-  if (choices.length !== 2 || (start > 0 && rows[start - 1].trim())) return null;
+  if (choices.length !== 2 || choices.filter(choice => choice.marked).length !== 1) return null;
   const trust = choices.findIndex(choice => choice.label === CLAUDE_TRUST);
-  const decline = choices.findIndex(choice => CLAUDE_DECLINE.has(choice.label));
-  const selected = choices.findIndex(choice => choice.marked);
-  if (trust < 0 || decline < 0 || selected < 0 || choices.filter(choice => choice.marked).length !== 1) return null;
-  // The heading, right under the divider, a bounded way above the choices.
-  let heading = -1;
-  for (let index = start - 1; index >= Math.max(1, start - MAX_DIALOG_ROWS); index--) {
-    if (rows[index].trim() === CLAUDE_HEADING) { heading = index; break; }
+  if (trust < 0 || choices[1 - trust].label === CLAUDE_TRUST) return null;
+  // The divider a bounded way above the choices, the heading right under it.
+  let divider = -1;
+  for (let index = start; index >= Math.max(0, start - MAX_DIALOG_ROWS); index--) {
+    if (SOLID_DIVIDER.test(rows[index])) { divider = index; break; }
   }
-  if (heading < 0 || !SOLID_DIVIDER.test(rows[heading - 1])) return null;
-  // The folder: the rows from the heading to the question, which a narrow
-  // pane wraps mid-path, so they join without spaces.
-  const body = rows.slice(heading + 1, start);
-  const question = body.findIndex(row => row.trim().startsWith("Quick safety check:"));
-  if (question < 1) return null;
-  const folder = body.slice(0, question).map(row => row.trim()).join("");
-  const text = compact(body.slice(question).join(" "));
-  if (!folder || !text.startsWith(CLAUDE_QUESTION) || !text.includes(CLAUDE_WARNING)) return null;
-  return { agent: "claude", folder, options: choices.map(choice => choice.label), selected, trust, signature: `claude\n${folder}` };
+  if (divider < 0 || !rows[divider + 1].trim()) return null;
+  // The folder: the first rows under the heading, which a narrow pane wraps
+  // mid-path, so they join without spaces.
+  let from = divider + 2;
+  while (from < start && !rows[from].trim()) from++;
+  let to = from;
+  while (to < start && rows[to].trim()) to++;
+  const folder = rows.slice(from, to).map(row => row.replace(WRAPPED_ROW, "")).join("");
+  if (from === divider + 2 || !folder.startsWith("/")) return null;
+  return { agent: "claude", folder, options: choices.map(choice => choice.label), selected: choices.findIndex(choice => choice.marked), trust, signature: `claude\n${folder}` };
 }
 
 const claude: TrustSpec = { agent: "claude", detect: readClaude };

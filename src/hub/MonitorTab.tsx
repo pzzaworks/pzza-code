@@ -1,12 +1,12 @@
 import { useMemo } from "react";
-import { Cpu, HardDrive, MemoryStick, Network, Thermometer } from "lucide-react";
+import { CircuitBoard, Cpu, HardDrive, MemoryStick, Network, Thermometer } from "lucide-react";
 import type { DeviceStats } from "../deviceHubTypes";
 import type { Device } from "../devices";
 import { STATS_HISTORY, type LiveDeviceStats } from "../state/deviceStats";
 import { CoreGrid, Meter, Sparkline } from "../ui/charts";
 import { HubLoading, LiveOff } from "./HubStates";
 import { diskName, formatBytes, formatPercent, formatRate, mainInterfaces, memoryPercent, swapPercent, temperatureTone } from "./hubFormat";
-import { Card, percentText, rateText, StatsError } from "./OverviewTab";
+import { Card, GpuMemory, percentText, rateText, StatsError } from "./OverviewTab";
 
 // A btop-style live view in the app's own look: history for every resource,
 // every core, every disk and interface. It shares the device's feed with the
@@ -36,11 +36,12 @@ function Monitor({ stats, history }: { stats: DeviceStats; history: readonly Dev
       history.map(sample => sample.temperatures.find(item => item.label === sensor.label)?.celsius ?? null)]));
     return {
       cpu: history.map(sample => sample.cpu.total),
+      gpus: stats.gpus.map((_, index) => history.map(sample => sample.gpus[index]?.usage ?? null)),
       memory: history.map(memoryPercent),
       swap: history.map(swapPercent),
       byDisk, byInterface, bySensor,
     };
-  }, [history, stats.disks, stats.temperatures, interfaces]);
+  }, [history, stats.disks, stats.gpus, stats.temperatures, interfaces]);
   const memory = memoryPercent(stats);
 
   return <div className="dh-monitor">
@@ -50,6 +51,15 @@ function Monitor({ stats, history }: { stats: DeviceStats; history: readonly Dev
       </Series>
       <CoreGrid cores={stats.cpu.cores} />
     </Card>
+
+    {stats.gpus.length ? <Card icon={CircuitBoard} title="GPU" className="dh-card-wide">
+      {stats.gpus.map((gpu, index) => <div key={index} className="dh-gpu">
+        <Series label={gpu.name} value={formatPercent(gpu.usage)}>
+          <Sparkline values={series.gpus[index]} capacity={STATS_HISTORY} max={100} height={72} label={`${gpu.name} usage history`} format={percentText} />
+        </Series>
+        <GpuMemory gpu={gpu} />
+      </div>)}
+    </Card> : null}
 
     <Card icon={MemoryStick} title="Memory" meta={`${formatBytes(stats.memory.used)} of ${formatBytes(stats.memory.total)}`}>
       <Series label="Used" value={formatPercent(memory)}>

@@ -2,7 +2,7 @@ import { registerAppControlHandler, registerAppControlState } from "./appControl
 import { useStore } from "./state/store";
 import { THIS_MAC, deviceHost } from "./devices";
 import { useProjectSyncPreferences, updateProjectSyncPreferences, projectSyncSnapshot, startProjectOperation, cancelProjectOperation } from "./state/projectSync";
-import { useForwardConfig, updateForwardConfig, reconcileSelectedForwarding } from "./panels/PortsMenu";
+import { applyForwarding, checkForwarding, forwardingSourceId, updateForwardConfig, useForwardConfig, useForwardStatus } from "./state/forwarding";
 import { configureRemoteDesktop, openSaved, useRdpConnection } from "./panels/RdpMenu";
 import { setupPhaseFor, useRdpRequirements } from "./state/rdpRequirements";
 import { useSetup } from "./state/setup";
@@ -10,7 +10,6 @@ import { useQuickChatPreferences, useQuickChatView } from "./panels/QuickChat";
 import { sessionAgent, validAgentAccount } from "../server/lib/session-agents.js";
 import { useUpdates } from "./state/updates";
 import { POWER_SUPPORTED, usePower, type KeepAwake } from "./state/power";
-import { DEFAULT_MIN_PORT, DEFAULT_SKIP, forwardScan } from "./forward";
 import { fetchForwardState, setForwardEnabled, type DeviceClonePolicy, type RepoSyncOptions, type SyncOptions } from "./serverApi";
 import { projectSettings } from "./projectSettings";
 import { HAS_TAURI } from "./tauriEnv";
@@ -57,18 +56,16 @@ function configureSync(args: Readonly<Record<string, unknown>>) {
 }
 function forwardingConfig() {
   const config = useForwardConfig.getState();
-  const serverId = config.serverId || useStore.getState().activeDevices.find(value => value.id !== THIS_MAC.id)?.id || THIS_MAC.id;
-  return { ...config, serverId };
+  return { ...config, serverId: forwardingSourceId(config.serverId, useStore.getState().activeDevices) || THIS_MAC.id };
 }
-async function forwarding(reconcile = false) {
+async function forwarding(check = false) {
   const config = forwardingConfig();
   if (!HAS_TAURI) return { ...config, operation: tasks.get("forwarding"), status: await fetchForwardState() };
   if (config.clientId !== THIS_MAC.id) throw new Error("Forwarding can only be received by this app's device.");
-  const host = deviceHost(device(config.serverId));
-  if (!host) return { ...config, operation: tasks.get("forwarding"), status: null };
-  return { ...config, operation: tasks.get("forwarding"), status: reconcile ? await reconcileSelectedForwarding(host, config.enabled) : await forwardScan(host, DEFAULT_SKIP, DEFAULT_MIN_PORT) };
+  if (!deviceHost(device(config.serverId))) return { ...config, operation: tasks.get("forwarding"), status: null };
+  return { ...config, operation: tasks.get("forwarding"), status: check ? await checkForwarding() : useForwardStatus.getState() };
 }
-/** Sets the forwarding source, receiver and switch, moving real forwards over (the Settings device pages use it too). */
+/** Sets the forwarding source, receiver and switch; the keeper moves the real forwards over (the Settings device pages use it too). */
 export async function configureForwarding(args: Readonly<Record<string, unknown>>) {
   const previous = forwardingConfig();
   const next = { ...previous, ...args } as typeof previous;
@@ -78,21 +75,12 @@ export async function configureForwarding(args: Readonly<Record<string, unknown>
     if (next.serverId !== previous.serverId || next.clientId !== previous.clientId) throw new Error("Choose forwarding devices in the desktop app.");
     await setForwardEnabled(next.enabled);
   } else {
-    let oldHost = "";
-    if (previous.serverId !== next.serverId && previous.clientId === THIS_MAC.id) {
-      const oldDevice = useStore.getState().devices.find(value => value.id === previous.serverId);
-      oldHost = oldDevice ? deviceHost(oldDevice) : "";
-      if (oldHost) await reconcileSelectedForwarding(oldHost, false);
-    }
+    const saved = useForwardConfig.getState();
+    updateForwardConfig(next);
     try {
-      const status = await reconcileSelectedForwarding(deviceHost(device(next.serverId)), next.enabled);
-      updateForwardConfig(next);
-      return { ...next, status };
+      return { ...next, status: await applyForwarding() };
     } catch (error) {
-      if (oldHost && previous.enabled) {
-        try { await reconcileSelectedForwarding(oldHost, true); }
-        catch { throw new Error("The new forwarding source failed and the previous connection could not be restored. Reconcile forwarding after checking SSH access."); }
-      }
+      updateForwardConfig(saved);
       throw error;
     }
   }

@@ -1242,6 +1242,8 @@ export interface SessionCost {
   pricingBasis?: AccountSpend["pricingBasis"];
   /** The latest request of the main conversation against its context window. */
   context?: SessionContext | null;
+  /** When the conversation was compacted (epoch ms) with no request since: its context is not known until the next one. */
+  compactedAt?: number;
 }
 export async function fetchSessionCost(provider: SessionAgentId, cwd: string, since: number, signal?: AbortSignal): Promise<SessionCost> {
   const params = new URLSearchParams({ provider, cwd, since: String(Math.max(0, Math.floor(since))) });

@@ -6,13 +6,14 @@ import { DeviceIcon } from "../ui/DeviceIcon";
 import { Select } from "../ui/Select";
 import { AgentIcon } from "../icons/AgentIcon";
 import { useStore } from "../state/store";
+import { notify } from "../state/notifications";
 import { deviceHost, deviceNameFor } from "../devices";
 import { type HandoffCarry } from "../serverApi";
 import { accountAgent, accountName, accountsForAgent, isDefaultAccount, useDeviceAccounts } from "../agentAccounts";
 import { AccountSelect } from "../ui/AccountSelect";
 import { agentSelectOptions } from "../agentChoices";
 import {
-  carryChoices, checkHandoff, defaultCarry, defaultTargetAccount, handoffDevices, notifyHandoff, runHandoff, waitUntilReady,
+  carryChoices, checkHandoff, defaultCarry, defaultTargetAccount, handoffDevices, notifyHandoff, refreshPlan, runHandoff, waitUntilReady,
   type HandoffCheck, type HandoffPhase, type HandoffPlan,
 } from "../sessionMove";
 import { agentTakesPrompt, sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
@@ -20,6 +21,7 @@ import { agentTakesPrompt, sessionAgent, sessionAgentMode, type SessionAgentId }
 const PHASES: Record<HandoffPhase, string> = {
   work: "Carrying the work and the conversation…",
   start: "Starting the new session…",
+  verify: "Checking that the agent took over…",
   prompt: "Pointing the agent at its handoff…",
   stop: "Stopping the original session…",
 };
@@ -109,22 +111,30 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
     const abort = new AbortController();
     controller.current = abort;
     setError(null);
+    // The new tile is open: the dialog gets out of its way (the agent may ask
+    // something there first) and the rest finishes behind it.
+    let opened = false;
     try {
-      let ready: HandoffCheck = { ok: true, plan };
-      if (plan.wait) {
-        setWaiting(true);
-        ready = await waitUntilReady(tileId, abort.signal, setCheck);
-        setWaiting(false);
-        if (!ready.ok) { setCheck(ready); return; }
-        ready = { ok: true, plan: { ...ready.plan, conversation: plan.conversation } };
-      }
+      // Read again, however short ago the dialog opened: the agent may have
+      // started a turn or another conversation since.
+      setWaiting(true);
+      const ready = await waitUntilReady(tileId, abort.signal, (next) => { if (next.ok && next.plan.wait) setCheck(next); });
+      setWaiting(false);
+      if (!ready.ok) { setCheck(ready); return; }
+      const current = refreshPlan(plan, ready.plan);
       const full = { ...target, carry: chosenCarry };
-      const outcome = await runHandoff(ready.plan, full, setPhase, abort.signal);
-      notifyHandoff(ready.plan, full, outcome);
-      onClose();
+      const outcome = await runHandoff(current, full, (next) => {
+        if (opened) return;
+        opened = next === "verify";
+        if (opened) onClose();
+        else setPhase(next);
+      }, abort.signal);
+      notifyHandoff(current, full, outcome);
     } catch (failure) {
       if (abort.signal.aborted) return;
-      setError(failure instanceof Error ? failure.message : "Could not hand the session over.");
+      const message = failure instanceof Error ? failure.message : "Could not hand the session over.";
+      if (opened) notify({ category: "app", title: "Handoff needs a look", body: message });
+      else setError(message);
     } finally {
       setWaiting(false);
       setPhase(null);
@@ -140,6 +150,12 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
 
   const from = plan ? deviceNameFor(devices, plan.host || undefined) : "";
   const moving = !!plan && host !== null && host !== plan.host;
+  // An account agent is not started before the target's accounts are read: it
+  // would silently get the default one.
+  const readingAccounts = hasAccounts && accounts === null;
+  // The account the session runs under, when the target device does not have it.
+  const missingAccount = plan && accounts && accountDir === undefined && agent === plan.agent && plan.conversation?.account && !fallbackAccount
+    ? `~/${plan.conversation.account.slice(plan.conversation.account.lastIndexOf("/") + 1)}` : null;
   const sameEverything = !!plan && !!target && !moving && agent === plan.agent && (account?.dir ?? null) === (plan.conversation?.account ?? null) && chosenCarry !== "brief";
   const action = !plan || !device ? "" : plan.wait ? "Hand over when idle"
     : moving && agent === plan.agent && chosenCarry !== "brief" ? `Move to ${device.name}` : agent ? `Hand over to ${label(agent)}` : `Move to ${device.name}`;
@@ -217,6 +233,7 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
                   </label>
                 ) : null}
               </div>
+              {missingAccount ? <p className="set-note" role="note">{device?.name} has no {missingAccount} account, so {label(agent)} starts with the default one there. Pick another above, or sign that account in on {device?.name} first.</p> : null}
               {mode?.approval === "bypass" ? <p className="set-note" role="note">{mode.label} runs every command without asking.</p> : null}
             </section>
 
@@ -242,7 +259,7 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
               {choices?.conversation && agent === plan.agent && plan.agent && chosenCarry !== "conversation" ? <p className="set-note">{choices.conversation}</p> : null}
               {sameEverything ? <p className="set-note">Choose another device, agent or account to hand the session to.</p> : null}
               <p className="set-note">
-                The original session stops once the new one runs, unless it was used meanwhile.
+                The original session stops only once {agent ? `${label(agent)} is seen running in the new one` : "the new one is open"}, unless it was used meanwhile.
                 {plan.agent ? ` Background commands ${label(plan.agent)} started in it stop with it.` : ""}
                 {plan.agent && !plan.idleKnown ? ` PzzaCode cannot tell whether ${label(plan.agent)} is mid-turn: let it finish first.` : ""}
               </p>
@@ -259,7 +276,7 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
         <div className="modal-actions">
           <button type="button" className="btn" disabled={phase !== null} onClick={cancel}>{waiting ? "Stop waiting" : "Cancel"}</button>
           {plan && device ? (
-            <AsyncButton className="btn btn-accent" loading={busy} disabled={busy || !chosenCarry || sameEverything} icon={ArrowRightLeft} onClick={() => void run()}>
+            <AsyncButton className="btn btn-accent" loading={busy} disabled={busy || readingAccounts || !chosenCarry || sameEverything} icon={ArrowRightLeft} onClick={() => void run()}>
               {action}
             </AsyncButton>
           ) : null}

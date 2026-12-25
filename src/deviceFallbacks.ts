@@ -1,7 +1,7 @@
 import { useStore } from "./state/store";
 import type { Device } from "./devices";
 import { releaseDisabledQuickChatDevice } from "./panels/QuickChat";
-import { releaseDisabledForwardDevices } from "./panels/PortsMenu";
+import { releaseDisabledForwardDevices } from "./state/forwarding";
 import { releaseDisabledRdpServer } from "./panels/RdpMenu";
 
 // Saved device choices (Quick Chat, forwarding, remote desktop) must never keep

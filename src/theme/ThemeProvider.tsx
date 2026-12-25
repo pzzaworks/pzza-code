@@ -24,15 +24,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let timer: number;
+    const applyNow = () => {
+      window.clearTimeout(timer);
+      void setNativeTransparency(transparent, nativeBlurRadius).then((result) => {
+        if (alive) useStore.getState().setTransparencyNotice(result.reason ?? null);
+      }).catch(() => {
+        if (alive) useStore.getState().setTransparencyNotice("Desktop blur is unavailable. Translucent app surfaces are still enabled.");
+      });
+    };
     const apply = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        void setNativeTransparency(transparent, nativeBlurRadius).then((result) => {
-          if (alive) useStore.getState().setTransparencyNotice(result.reason ?? null);
-        }).catch(() => {
-          if (alive) useStore.getState().setTransparencyNotice("Desktop blur is unavailable. Translucent app surfaces are still enabled.");
-        });
-      }, 80);
+      timer = window.setTimeout(applyNow, 80);
     };
     apply();
     // A full-screen transition changes native corner clipping as well as size.
@@ -41,16 +43,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     // The compositor keeps the background blur on the window's current
     // surface only: activation, Space or display changes and being ordered
     // back in can drop it silently, leaving windows behind sharp through the
-    // glass. Re-apply on those transitions (the timer above coalesces bursts).
-    const reapplyWhenVisible = () => { if (document.visibilityState === "visible") apply(); };
+    // glass. Re-apply on those transitions: at once when the window comes back,
+    // so a dropped blur is not left visible, and coalesced (the timer above)
+    // while it moves or resizes.
+    const reapplyWhenVisible = () => { if (document.visibilityState === "visible") applyNow(); };
     const unlisteners: Promise<() => void>[] = [];
     if (isMac && nativeBlurRadius > 0) {
       document.addEventListener("visibilitychange", reapplyWhenVisible);
       unlisteners.push(import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
         const native = getCurrentWindow();
         return Promise.all([
-          native.onFocusChanged(({ payload: focused }) => { if (focused) apply(); }),
-          native.onScaleChanged(apply),
+          native.onFocusChanged(({ payload: focused }) => { if (focused) applyNow(); }),
+          native.onScaleChanged(applyNow),
           native.onMoved(apply),
         ]).then((stops) => () => stops.forEach((stop) => stop()));
       }).catch(() => () => undefined));

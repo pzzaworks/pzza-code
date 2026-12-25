@@ -18,8 +18,9 @@ async function applyTransparency(enabled: boolean, radius: number): Promise<Nati
     const platform = navigator.platform || navigator.userAgent;
     const os = /mac/i.test(platform) ? "macos" : /win/i.test(platform) ? "windows" : "linux";
     if (os === "macos") {
-      await window.setBackgroundColor("#00000000");
-      await window.clearEffects();
+      // Only the blur: windows are created with a clear background and never get
+      // an effect here, and setting the background again redraws the whole
+      // window on every re-apply (focus, move, resize).
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("set_desktop_blur", { radius: enabled ? radius : 0 });
       return { blur: enabled && radius > 0 };

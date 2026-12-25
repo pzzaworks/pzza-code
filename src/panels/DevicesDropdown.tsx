@@ -16,6 +16,7 @@ import { registerAppControlMenu } from "../appControlRuntime";
 import { Segmented } from "../ui/Segmented";
 import { Meter } from "../ui/charts";
 import { openNewSessionOn, openRemoteDesktopOn } from "../hub/hubActions";
+import { busiestGpu } from "../hub/hubFormat";
 import { notify } from "../state/notifications";
 import { PortsMenu, useForwardedCount } from "./PortsMenu";
 import { openSaved, useRdpConnection } from "./RdpMenu";
@@ -68,7 +69,7 @@ export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings,
   const forwardedLabel = forwarded ? `${forwarded} forwarded port${forwarded === 1 ? "" : "s"}` : null;
   const label = [syncing ? "Sync in progress" : null, forwardedLabel].filter(Boolean).join(", ");
   return <div className="toolbar-action-status">
-    <Dropdown icon={HardDrive} title="Devices" controlId="devices" tourId="devices" width={380} align="end" panelClassName="devices-menu-panel"
+    <Dropdown icon={HardDrive} title="Devices" controlId="devices" tourId="devices" width={420} align="end" panelClassName="devices-menu-panel"
       loading={rdpBusy || (view === "ports" && portsLoading)} controlledOpen={open} onOpenChange={changeOpen} onWarm={warmDeviceMeters}
       badgeLabel={label ? `Devices: ${label}` : undefined}>
       {(close, isOpen) => {
@@ -171,6 +172,7 @@ interface MeterValue { label: string; title: string; percent: number | null; tex
 
 function meters(stats: DeviceStats | null): MeterValue[] {
   const cpu = stats?.cpu.total ?? null;
+  const gpu = busiestGpu(stats?.gpus ?? []);
   const memory = stats && stats.memory.total > 0 ? (stats.memory.used / stats.memory.total) * 100 : null;
   const disk = stats ? mainDisk(stats.disks) : undefined;
   const diskPercent = disk ? (disk.used / disk.total) * 100 : null;
@@ -181,6 +183,7 @@ function meters(stats: DeviceStats | null): MeterValue[] {
   const percentText = (value: number | null) => (value === null ? "-" : `${Math.round(value)}%`);
   return [
     { label: "CPU", title: cpu === null ? "CPU: measuring" : `CPU: ${Math.round(cpu)}%`, percent: cpu, text: percentText(cpu) },
+    ...(gpu ? [{ label: "GPU", title: gpu.usage === null ? gpu.name : `${gpu.name}: ${Math.round(gpu.usage)}%`, percent: gpu.usage, text: percentText(gpu.usage) }] : []),
     { label: "RAM", title: memory === null ? "Memory" : `Memory: ${Math.round(memory)}% used`, percent: memory, text: percentText(memory) },
     { label: "Disk", title: disk ? `Disk ${disk.label || disk.mount}: ${Math.round(diskPercent ?? 0)}% used` : "Disk", percent: diskPercent, text: percentText(diskPercent) },
     { label: "Temp", title: hottest ? `Hottest sensor: ${hottest.label}, ${Math.round(hottest.celsius)}°C` : "No temperature sensors", percent: tempPercent,

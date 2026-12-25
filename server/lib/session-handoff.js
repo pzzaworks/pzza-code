@@ -241,6 +241,9 @@ export function renderBrief({ sourceLabel, conversationId, folder: where, git, c
   if (conversationId) meta.push(`- Previous conversation id: \`${conversationId}\``);
   parts.push(`## Where it came from\n\n${meta.join("\n")}`);
   if (conversation?.request) parts.push(`## Original request\n\n${clip(conversation.request, HANDOFF_LIMITS.requestChars)}`);
+  // A long session has often moved on from what it was opened for.
+  const latest = conversation?.turns.findLast((turn) => turn.role === "user" && turn.text?.trim())?.text;
+  if (latest && latest.trim() !== conversation.request?.trim()) parts.push(`## Latest request\n\n${clip(latest, HANDOFF_LIMITS.requestChars)}`);
   parts.push(`## Working tree\n\n${gitSection(git)}`);
   if (conversation?.plan?.length) {
     parts.push(`## Plan when it stopped\n\n${conversation.plan.map((item) => `- ${PLAN_MARK[item.status] ?? "[ ]"} ${oneLine(item.step, 300)}`).join("\n")}`);
@@ -258,7 +261,7 @@ export function renderBrief({ sourceLabel, conversationId, folder: where, git, c
 
 /** The one-line starting prompt that points the new agent at its handoff file. */
 export function handoffPrompt(sourceLabel, path) {
-  const prompt = `Continue a session handed over from ${sourceLabel}. Read the handoff file ${path} first: it has the original request, the conversation so far and the state of the working tree. Then check the working tree, tell me in a few lines where things stand and what you would do next, and wait for my go-ahead before changing anything.`;
+  const prompt = `Continue a session handed over from ${sourceLabel}. Read the handoff file ${path} first: it has the original and latest requests, the conversation so far and the state of the working tree. Then check the working tree, tell me in a few lines where things stand and what you would do next, and wait for my go-ahead before changing anything.`;
   const error = sessionPromptError(prompt);
   if (error) throw new SessionMoveError("The handoff file's path cannot be passed to the agent.", 502);
   return prompt;

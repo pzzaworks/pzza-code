@@ -13,6 +13,7 @@ import { tileGitTarget } from "./tileGit";
 import { rowAgent } from "./ui/LiveSessionIcon";
 import { notify } from "./state/notifications";
 import { sendPromptToTile } from "./terminal/broadcast";
+import { tileTitle } from "./sessionMeta";
 import { agentTakesPrompt, sessionAgent, sessionAgentMode, type SessionAgentChoice, type SessionAgentId } from "../server/lib/session-agents.js";
 import { CARRY_AGENT_IDS, FOLDER_AGENT_IDS, READABLE_AGENT_IDS } from "../server/lib/handoff-agents.js";
 import { launchAccount } from "./agentAccounts";
@@ -207,6 +208,20 @@ export async function waitUntilReady(tileId: string, signal: AbortSignal, onChec
   }
 }
 
+/**
+ * What a handoff runs with after the session was read again: the fresh plan,
+ * with the conversation the user picked. An agent that reports its own
+ * conversation is always handed over with the one it is in now (it can start
+ * another while the handoff waits). Throws when something else runs there by
+ * then, since every choice was made for `seen`.
+ */
+export function refreshPlan(seen: HandoffPlan, fresh: HandoffPlan): HandoffPlan {
+  if (fresh.agent !== seen.agent) throw new Error("Something else runs in this session now. Close this and hand it over again.");
+  if (fresh.reported || !seen.conversation) return fresh;
+  const picked = seen.conversation;
+  return { ...fresh, conversation: fresh.conversations.find((item) => item.id === picked.id) ?? picked };
+}
+
 /** The account folder name, as the target's account list must have it to keep the same account. */
 const folderName = (dir: string | null) => (dir ? dir.slice(dir.lastIndexOf("/") + 1) : "");
 
@@ -240,12 +255,15 @@ export function defaultCarry(plan: HandoffPlan, target: Omit<HandoffTarget, "car
   return (["conversation", "brief", "none"] as const).find((carry) => choices[carry] === null) ?? null;
 }
 
-export type HandoffPhase = "work" | "start" | "prompt" | "stop";
+/** `verify` starts once the new tile is open: nothing after it needs the user to wait. */
+export type HandoffPhase = "work" | "start" | "verify" | "prompt" | "stop";
 
 export interface HandoffOutcome {
   tileId: string;
   result: HandoffResult;
-  /** False when the original session was used during the handoff and so was left running. */
+  /** False when the agent was not seen running in the new session: the original is then left alone. */
+  started: boolean;
+  /** False when the original session was left running: the new one is not under way, or the original was used meanwhile. */
   stopped: boolean;
   /** False when the handoff prompt could not be typed into an agent that takes no starting prompt. */
   prompted: boolean;
@@ -262,33 +280,56 @@ async function screenOf(plan: HandoffPlan): Promise<string | null> {
   }
 }
 
-// An agent that takes no starting prompt is given the handoff prompt once it
-// runs in its terminal: typed and submitted like a broadcast.
-async function promptWhenRunning(tileId: string, host: string, session: string, agent: SessionAgentId, prompt: string, signal?: AbortSignal): Promise<boolean> {
-  const deadline = Date.now() + 90_000;
-  while (Date.now() < deadline) {
-    if (signal?.aborted) return false;
+// How long the new session's agent may take to come up: it can stop at a
+// question of its own first (folder trust, a sign-in) that the user answers.
+const TAKEOVER_MS = 3 * 60_000;
+const TAKEOVER_POLL_MS = 1500;
+
+/**
+ * Whether one reading of the new session shows its agent has taken over:
+ * Claude Code once it reports the conversation it is in (the carried one,
+ * when one was carried), which it does only past its startup questions; any
+ * other agent, which reports nothing, once it runs.
+ */
+export function takenOver(row: SessionActivity | undefined, agent: SessionAgentId, conversation: string | null): boolean {
+  if (!row || rowAgent(row) !== agent) return false;
+  if (agent !== "claude") return true;
+  const reported = row.launch?.conversation;
+  return !!reported && (conversation === null || reported.toLowerCase() === conversation.toLowerCase());
+}
+
+// Waits until the new session's agent has taken over. Two readings in a row
+// must say so: a CLI that starts and exits at once never counts.
+async function waitForTakeover(host: string, session: string, agent: SessionAgentId, conversation: string | null, signal?: AbortSignal): Promise<boolean> {
+  const deadline = Date.now() + TAKEOVER_MS;
+  let seen = 0;
+  while (Date.now() < deadline && !signal?.aborted) {
     try {
       const row = (await fetchSessionActivity(host)).find((entry) => entry.session === session);
-      if (row && rowAgent(row) === agent) {
-        // Give its interface a moment to draw its input box.
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        await sendPromptToTile(tileId, prompt);
-        return true;
-      }
+      seen = takenOver(row, agent, conversation) ? seen + 1 : 0;
+      if (seen >= 2) return true;
     } catch {
       /* the next poll tries again */
     }
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, TAKEOVER_POLL_MS));
   }
   return false;
+}
+
+// An agent that takes no starting prompt is given the handoff prompt once it
+// runs in its terminal: typed and submitted like a broadcast.
+async function promptRunning(tileId: string, prompt: string): Promise<boolean> {
+  // Give its interface a moment to draw its input box.
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  return sendPromptToTile(tileId, prompt).then(() => true, () => false);
 }
 
 /**
  * Hands a session that checkHandoff found ready over to `target`: its work,
  * conversation or brief, then a new session there, placed right after the
- * original tile in the same workspace with the same title, then the original
- * is stopped. Resolves to the new tile.
+ * original tile in the same workspace with the same title. The original is
+ * stopped only once the new session's agent is seen running, so a handoff
+ * whose agent does not start never loses the session. Resolves to the new tile.
  */
 export async function runHandoff(plan: HandoffPlan, target: HandoffTarget, onPhase?: (phase: HandoffPhase) => void, signal?: AbortSignal): Promise<HandoffOutcome> {
   if (plan.wait) throw new Error(plan.wait);
@@ -335,15 +376,20 @@ export async function runHandoff(plan: HandoffPlan, target: HandoffTarget, onPha
   const title = useStore.getState().tileTitles[plan.tileId];
   if (title) useStore.getState().renameTile(tileId, title);
 
+  onPhase?.("verify");
+  const started = !agent || await waitForTakeover(to, name, agent.id, target.carry === "conversation" ? result.conversation?.id ?? null : null, signal);
   let prompted = true;
   if (agent && result.brief && !agentTakesPrompt(agent)) {
     onPhase?.("prompt");
-    prompted = await promptWhenRunning(tileId, to, name, agent.id, result.brief.prompt, signal);
+    prompted = started && await promptRunning(tileId, result.brief.prompt);
   }
+  if (!started || !prompted) return { tileId, result, started, stopped: false, prompted };
 
   onPhase?.("stop");
   const stopped = await stopIfUnused(plan, before);
-  return { tileId, result, stopped, prompted };
+  // The new session's own name can carry a number while the original held it.
+  if (stopped && !title && name !== plan.session) useStore.getState().renameTile(tileId, tileTitle(plan.session));
+  return { tileId, result, started, stopped, prompted };
 }
 
 // The original session is stopped only when it still sits where the handoff
@@ -367,7 +413,12 @@ async function stopIfUnused(plan: HandoffPlan, screen: string | null): Promise<b
   else if (plan.idleKnown) unchanged = row.launch?.conversation === plan.conversation?.id && row.launch?.status === "idle" && (row.launch?.statusSince ?? null) === plan.statusSince;
   else unchanged = rowAgent(row) === plan.agent && screen !== null && (await screenOf(plan)) === screen;
   if (!unchanged || hasPendingPermission(plan.tileId)) return false;
-  await killSession(plan.session, undefined, plan.host);
+  try {
+    await killSession(plan.session, undefined, plan.host);
+  } catch {
+    // Its device did not answer: the session stays, and the notice says so.
+    return false;
+  }
   useStore.getState().closeTile(plan.tileId);
   return true;
 }
@@ -396,7 +447,14 @@ export function notifyHandoff(plan: HandoffPlan, target: HandoffTarget, outcome:
   if (work?.skipped) parts.push(`${work.skipped} untracked ${work.skipped === 1 ? "file was" : "files were"} too large to carry and stayed on ${from}.`);
   if (work?.backup) parts.push(`What the checkout on ${target.device.name} had of its own is saved as checkpoint ${work.backup}.`);
   if (work?.replaced) parts.push(`Its local ${work.branch} branch was replaced; the old one is kept at refs/pzzacode/move-replaced.`);
-  if (!outcome.prompted) parts.push(`${targetLabel} did not start in time, so its handoff prompt was not typed. Point it at ${result.brief?.path}.`);
-  if (!outcome.stopped) parts.push(`The original session was used meanwhile, so it is still running on ${from}.`);
+  if (!outcome.prompted) parts.push(`Its handoff prompt was not typed. Point it at ${result.brief?.path}.`);
+  if (!outcome.started) {
+    notify({
+      category: "app", title: "Handoff needs a look", target: { tileId: outcome.tileId },
+      body: `${targetLabel} was not seen running in the new session yet, so the original is still running on ${from}. Check the new tile, then close the one you don't need. ${parts.slice(1).join(" ")}`.trim(),
+    });
+    return;
+  }
+  if (!outcome.stopped) parts.push(outcome.prompted ? `The original session was used meanwhile or could not be stopped, so it is still running on ${from}.` : `The original session is still running on ${from}.`);
   notify({ category: "app", title: target.carry === "none" || (target.agent === plan.agent && moved && !target.account) ? "Session moved" : "Session handed over", body: parts.join(" "), target: { tileId: outcome.tileId } });
 }
