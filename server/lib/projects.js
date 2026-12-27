@@ -108,6 +108,9 @@ async function githubRepository(fullName, fresh = false) {
   return entry.result;
 }
 
+const GITHUB_ORIGIN_RE = /^github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/;
+const GITHUB_FULL_NAME_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
 export async function reconcileGithubOrigins(scan, resolveRepository = githubRepository) {
   const lookups = new Map();
   const lookup = (name) => {
@@ -116,22 +119,58 @@ export async function reconcileGithubOrigins(scan, resolveRepository = githubRep
     return lookups.get(key);
   };
   const repos = scan.devices.flatMap((device) => device.repos);
-  // Only resolve an ownership alias when both names actually occur in the
-  // scan. Unrelated repositories need no network request to identify them.
-  const candidates = new Set(repos.map(repo => originKey(repo.origin)?.match(/^github\.com\/pzzaworks\/([^/]+)$/)?.[1]).filter(Boolean));
-  await mapConcurrent(repos, REPO_CONCURRENCY, async (repo) => {
-    const match = originKey(repo.origin)?.match(/^github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
-    if (!match) return;
+  // Group GitHub origins by repository name and only query the API when the
+  // same name appears under more than one owner in the scan (transfers).
+  // Renames (different names under the same owner) are intentionally not
+  // probed here to avoid extra GitHub API calls on unambiguous scans.
+  const entries = [];
+  const originsByName = new Map();
+  for (const repo of repos) {
+    const key = originKey(repo.origin);
+    const match = key?.match(GITHUB_ORIGIN_RE);
+    if (!match) continue;
     const [, owner, name] = match;
-    if (owner.toLowerCase() === "pzzaworks" || !candidates.has(name.toLowerCase())) return;
-    const [original, candidate] = await Promise.all([lookup(`${owner}/${name}`), lookup(`pzzaworks/${name}`)]);
-    if (!original || !candidate || !Number.isSafeInteger(original.id) || original.id !== candidate.id ||
-        !/^pzzaworks\/[A-Za-z0-9_.-]+$/i.test(candidate.fullName)) return;
-    // Preserve the transport used by this checkout, but only after identity proof.
-    repo.originalProjectId = `origin:${originKey(repo.origin)}`;
-    repo.canonicalOrigin = repo.origin.startsWith("https://") || repo.origin.startsWith("http://")
-      ? `https://github.com/${candidate.fullName}.git` : `git@github.com:${candidate.fullName}.git`;
+    const fullName = `${owner}/${name}`;
+    const nameKey = name.toLowerCase();
+    let names = originsByName.get(nameKey);
+    if (!names) originsByName.set(nameKey, (names = new Set()));
+    names.add(fullName.toLowerCase());
+    entries.push({ repo, key, fullName, nameKey });
+  }
+  const toResolve = [...new Set(
+    entries.filter((entry) => originsByName.get(entry.nameKey).size > 1).map((entry) => entry.fullName.toLowerCase()),
+  )];
+  const resolved = new Map();
+  await mapConcurrent(toResolve, REPO_CONCURRENCY, async (fullName) => {
+    const info = await lookup(fullName);
+    if (!info || !Number.isSafeInteger(info.id) || typeof info.fullName !== "string" || !GITHUB_FULL_NAME_RE.test(info.fullName)) return;
+    resolved.set(fullName, info);
   });
+  // Only rewrite origins when at least two distinct scanned origins resolve to
+  // the same numeric repository id and agree on the canonical full name.
+  const originsById = new Map();
+  for (const [fullName, info] of resolved) {
+    let group = originsById.get(info.id);
+    if (!group) originsById.set(info.id, (group = []));
+    group.push({ fullName, info });
+  }
+  const canonicalByOrigin = new Map();
+  for (const group of originsById.values()) {
+    if (group.length < 2) continue;
+    const canonicalName = group[0].info.fullName;
+    if (!group.every((item) => item.info.fullName.toLowerCase() === canonicalName.toLowerCase())) continue;
+    for (const item of group) {
+      if (item.fullName !== canonicalName.toLowerCase()) canonicalByOrigin.set(item.fullName, canonicalName);
+    }
+  }
+  for (const { repo, key, fullName } of entries) {
+    const canonicalName = canonicalByOrigin.get(fullName.toLowerCase());
+    if (!canonicalName) continue;
+    // Preserve the transport used by this checkout, but only after identity proof.
+    repo.originalProjectId = `origin:${key}`;
+    repo.canonicalOrigin = repo.origin.startsWith("https://") || repo.origin.startsWith("http://")
+      ? `https://github.com/${canonicalName}.git` : `git@github.com:${canonicalName}.git`;
+  }
   for (const device of scan.devices) for (const repo of device.repos) repo.projectId = projectIdFor(device.id, repo);
   return scan;
 }

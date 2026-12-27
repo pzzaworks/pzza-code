@@ -1015,19 +1015,21 @@ test("behind-only selected baselines fast-forward without a recovery ref", async
 test("transferred GitHub origins reconcile only with immutable identity proof and retain exclusions", async () => {
   const makeScan = () => ({ devices: [
     deviceMetadata("a", [repoMetadata("same", "git@github.com:old-owner/app.git")]),
-    deviceMetadata("b", [repoMetadata("same", "https://github.com/pzzaworks/app.git")]),
+    deviceMetadata("b", [repoMetadata("same", "https://github.com/example-org/app.git")]),
   ] });
   const scan = makeScan();
   const oldId = projectIdFor("a", scan.devices[0].repos[0]);
-  await reconcileGithubOrigins(scan, async () => ({ id: 123, fullName: "pzzaworks/app" }));
+  await reconcileGithubOrigins(scan, async () => ({ id: 123, fullName: "example-org/app" }));
   assert.equal(scan.devices[0].repos[0].originalProjectId, oldId);
-  assert.equal(originKey("git@github.com:PzzaWorks/App.git"), "github.com/pzzaworks/app");
+  assert.equal(scan.devices[0].repos[0].canonicalOrigin, "git@github.com:example-org/app.git");
+  assert.equal(scan.devices[1].repos[0].originalProjectId, undefined);
+  assert.equal(originKey("git@github.com:Example-Org/App.git"), "github.com/example-org/app");
   assert.equal(groupProjects(scan).length, 1);
   assert.ok(planSync(scan).every((device) => device.plan.length === 1 && device.skipped.length === 0));
   const migrated = migrateProjectOptions({ repos: { [oldId]: { enabled: false, env: false } } }, scan);
   assert.deepEqual(migrated.repos[scan.devices[0].repos[0].projectId], { enabled: false, env: false });
   for (const resolver of [
-    async (name) => ({ id: name.startsWith("old-owner") ? 123 : 456, fullName: "pzzaworks/app" }),
+    async (name) => ({ id: name.startsWith("old-owner") ? 123 : 456, fullName: name }),
     async () => null,
     async () => { throw new Error("unavailable"); },
   ]) {
@@ -1037,6 +1039,26 @@ test("transferred GitHub origins reconcile only with immutable identity proof an
     assert.ok(unverifiedPlans.every((device) => device.plan.length === 2 && device.skipped.length === 0));
     assert.ok(unverifiedPlans.every((device) => device.plan.some((step) => step.rel === "same-2" && step.action === "clone")));
   }
+});
+
+test("transferred GitHub origins keep distinct repositories with the same name separate", async () => {
+  const scan = { devices: [
+    deviceMetadata("a", [repoMetadata("app-old", "git@github.com:old-owner/app.git")]),
+    deviceMetadata("b", [repoMetadata("app-new", "https://github.com/example-org/app.git")]),
+    deviceMetadata("c", [repoMetadata("app-other", "https://github.com/other-org/app.git")]),
+  ] };
+  const calls = [];
+  await reconcileGithubOrigins(scan, async (name) => {
+    calls.push(name);
+    if (name.startsWith("other-org/")) return { id: 999, fullName: "other-org/app" };
+    return { id: 123, fullName: "example-org/app" };
+  });
+  assert.deepEqual(calls.sort(), ["example-org/app", "old-owner/app", "other-org/app"]);
+  const groups = groupProjects(scan);
+  assert.equal(groups.length, 2);
+  assert.equal(scan.devices[0].repos[0].projectId, scan.devices[1].repos[0].projectId);
+  assert.notEqual(scan.devices[2].repos[0].projectId, scan.devices[1].repos[0].projectId);
+  assert.equal(scan.devices[2].repos[0].originalProjectId, undefined);
 });
 
 
@@ -1223,7 +1245,7 @@ test("sync batches independent repositories in the actual service and stops retr
 
 test("unambiguous GitHub projects do not perform speculative identity lookups", async () => {
   let lookups = 0;
-  const scan = { devices: [deviceMetadata("local", [repoMetadata("one", "https://github.com/owner/one.git"), repoMetadata("two", "https://github.com/pzzaworks/two.git")])] };
+  const scan = { devices: [deviceMetadata("local", [repoMetadata("one", "https://github.com/owner/one.git"), repoMetadata("two", "https://github.com/example-org/two.git")])] };
   await reconcileGithubOrigins(scan, async () => { lookups++; return null; });
   assert.equal(lookups, 0);
   assert.equal(groupProjects(scan).length, 2);
@@ -1272,7 +1294,7 @@ test("GitHub ownership checks share in-flight requests and cache verified identi
   let changedOwner = false;
   const probe = t.mock.method(childProcess, "execFile", (command, args, _options, callback) => {
     if (command === "ssh") {
-      const rows = ["old-owner", "pzzaworks"].map(owner => [owner, `https://github.com/${owner}/cached-fixture.git`, "main", "main", "1234567", 0, 0, "0 0", 0, 1, ""].join("\t"));
+      const rows = ["old-owner", "example-org"].map(owner => [owner, `https://github.com/${owner}/cached-fixture.git`, "main", "main", "1234567", 0, 0, "0 0", 0, 1, ""].join("\t"));
       queueMicrotask(() => callback(null, `PZZA_ROOT\t/home/test/projects\n${rows.join("\n")}\n`, ""));
       return;
     }
@@ -1280,12 +1302,12 @@ test("GitHub ownership checks share in-flight requests and cache verified identi
     assert.equal(command, "gh");
     assert.ok(args.at(-1).endsWith("/cached-fixture"));
     const replaced = changedOwner && args.at(-1).includes("old-owner/");
-    setTimeout(() => callback(null, JSON.stringify({ id: replaced ? 123456 : 987654, full_name: replaced ? "old-owner/cached-fixture" : "pzzaworks/cached-fixture" }), ""), 5);
+    setTimeout(() => callback(null, JSON.stringify({ id: replaced ? 123456 : 987654, full_name: replaced ? "old-owner/cached-fixture" : "example-org/cached-fixture" }), ""), 5);
   });
   syncBuiltinESMExports();
   const makeScan = () => ({ devices: [deviceMetadata("local", [
     repoMetadata("one", "https://github.com/old-owner/cached-fixture.git"),
-    repoMetadata("two", "https://github.com/pzzaworks/cached-fixture.git"),
+    repoMetadata("two", "https://github.com/example-org/cached-fixture.git"),
   ])] });
   try {
     const scans = await Promise.all(Array.from({ length: 4 }, () => reconcileGithubOrigins(makeScan())));
