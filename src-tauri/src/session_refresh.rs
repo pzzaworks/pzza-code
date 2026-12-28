@@ -2566,12 +2566,13 @@ pub async fn local_tmux_record_sessions(app: tauri::AppHandle, agents: Option<Ve
         .map_err(|error| error.to_string())?
 }
 
-/// Whether the local terminals still run on the app version that was
-/// installed before this one (see local_tmux::helper_outdated): the app's
-/// privacy grants reach them again only after Refresh sessions.
+/// Which run of the terminal helper the local terminals live under, and
+/// whether that is still an app version installed before this one (see
+/// local_tmux::helper_state): the app's privacy grants reach them again only
+/// after Refresh sessions.
 #[tauri::command]
-pub async fn local_tmux_outdated() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(crate::local_tmux::helper_outdated)
+pub async fn local_tmux_helper() -> Result<crate::local_tmux::HelperState, String> {
+    tauri::async_runtime::spawn_blocking(crate::local_tmux::helper_state)
         .await
         .map_err(|error| error.to_string())
 }

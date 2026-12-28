@@ -108,6 +108,59 @@ test("with several app windows open, kill_session needs the window to ask in", {
   assert.deepEqual(direct, []);
 });
 
+test("an app command goes to the only window open, and asks which one when there are several", { timeout: 15000 }, async t => {
+  const { broker, client } = await harness(t);
+  const none = await client.callTool({ name: "app_focus_tile", arguments: { tileId: "api" } });
+  assert.match(errorOf(none), /Allow app window control/);
+  broker.register("only-window", "Disposable window");
+  t.after(() => { broker.remove("only-window"); broker.remove("other-window"); });
+  const waiting = broker.poll("only-window");
+  const pending = client.callTool({ name: "app_focus_tile", arguments: { tileId: "api" } });
+  const { command } = await waiting;
+  assert.equal(command.action, "focus_tile");
+  assert.deepEqual(command.args, { tileId: "api" });
+  broker.result("only-window", command.id, { focused: true });
+  assert.ok(!(await pending).isError);
+  broker.register("other-window", "Another disposable window");
+  const several = await client.callTool({ name: "app_focus_tile", arguments: { tileId: "api" } });
+  assert.match(errorOf(several), /Pass clientId from app_list_clients/);
+});
+
+test("an agent is told what PzzaCode is for before it looks at any tool", { timeout: 15000 }, async t => {
+  const { client } = await harness(t);
+  const instructions = client.getInstructions();
+  // Codex is sure to read the first 512 characters; Claude Code cuts the text at 4,096.
+  const opening = instructions.slice(0, 512);
+  for (const word of ["session", "terminal", "tile", "workspace", "tmux", "git_protect"]) assert.ok(opening.includes(word), word);
+  assert.ok(instructions.length <= 4096);
+  const { tools } = await client.listTools();
+  const names = new Set(tools.map(tool => tool.name));
+  for (const [name] of instructions.matchAll(/\b(?:app|git|list|create|current)_[a-z_]+[a-z]\b/g)) assert.ok(names.has(name), name);
+  assert.deepEqual(tools.filter(tool => tool._meta?.["anthropic/alwaysLoad"]).map(tool => tool.name).sort(), ["app_create_session", "app_get_state"]);
+});
+
+test("a client that loads every schema gets a short list, and reaches the rest through it", { timeout: 15000 }, async t => {
+  const { client, direct } = await harness(t);
+  const { tools } = await client.listTools();
+  const names = tools.map(tool => tool.name);
+  assert.ok(names.length <= 30 && names.length < TOOLS.length);
+  assert.ok(JSON.stringify(tools).length < 30_000);
+  assert.ok(!names.includes("device_ports"));
+
+  const found = JSON.parse((await client.callTool({ name: "find_tools", arguments: { query: "listening ports of a device" } })).content[0].text);
+  const ports = found.tools.find(tool => tool.name === "device_ports");
+  assert.deepEqual(ports.inputSchema, TOOLS.find(tool => tool.name === "device_ports").inputSchema);
+  assert.ok(!(await client.callTool({ name: "run_tool", arguments: { name: "device_ports" } })).isError);
+  assert.deepEqual(direct, ["/ports/details"]);
+  await assert.rejects(client.callTool({ name: "run_tool", arguments: { name: "run_tool" } }), /unknown tool/);
+  assert.equal(tools.find(tool => tool.name === "run_tool").annotations.destructiveHint, true);
+
+  // Ending a session through run_tool still needs the app to ask the user.
+  const killed = await client.callTool({ name: "run_tool", arguments: { name: "kill_session", arguments: { name: "api" } } });
+  assert.match(errorOf(killed), /confirmation in the PzzaCode app/);
+  assert.deepEqual(direct, ["/ports/details"]);
+});
+
 test("a window on another device is asked about this device under its own name for it", { timeout: 15000 }, async t => {
   const { broker, client, direct } = await harness(t);
   broker.register("remote-window", "Desktop app on another device, over SSH", "dev@devbox");

@@ -2,6 +2,7 @@
 // Its signed owner preserves the app's Local Network choice across UI restarts.
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
@@ -377,37 +378,57 @@ pub fn ensure_running() {
     }
 }
 
-/// Whether the running terminal helper predates this app's executable: the
-/// app was updated while its terminals kept running (the helper outlives the
-/// app on purpose, so an update never stops them). The helper then still runs
-/// the old version's code, which no longer matches the signature on disk, so
-/// macOS lets none of the app's privacy grants (Full Disk Access, Automation,
-/// Screen Recording) reach the terminals, and asks for none, until the
-/// helper restarts (Refresh sessions).
-pub fn helper_outdated() -> bool {
-    let Ok(executable) = std::env::current_exe() else { return false };
+/// The running terminal helper, as the permission checks need it.
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
+pub struct HelperState {
+    /// It runs from a file that is no longer the installed app.
+    pub outdated: bool,
+    /// This run of the helper; another one after it restarts. None when none runs.
+    pub run: Option<String>,
+}
+
+/// Reads the running terminal helper. It is outdated when the app was updated
+/// (or moved) while its terminals kept running: the helper outlives the app
+/// on purpose, so an update never stops them. It then still runs the old
+/// version's file, whose signature macOS can no longer check, so none of the
+/// app's privacy grants (Full Disk Access, Automation, Screen Recording)
+/// reach the terminals, and macOS asks for none, until the helper restarts
+/// (Refresh sessions).
+pub fn helper_state() -> HelperState {
     let target = format!("gui/{}/{}", unsafe { libc::geteuid() }, namespace().label);
-    let Ok(printed) = bounded_output(Command::new("/bin/launchctl").args(["print", &target])) else { return false };
+    let Ok(printed) = bounded_output(Command::new("/bin/launchctl").args(["print", &target])) else { return HelperState::default() };
     if !printed.status.success() {
-        return false;
+        return HelperState::default();
     }
     let job = loaded_job(&String::from_utf8_lossy(&printed.stdout));
-    // Another app copy's helper, or none running, is not this update's concern.
-    let (true, Some(program), Some(pid)) = (job.running, job.program.as_deref(), job.pid) else { return false };
-    if Path::new(program) != executable {
-        return false;
-    }
-    let modified = fs::metadata(&executable).and_then(|metadata| metadata.modified()).ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|time| time.as_secs());
-    match (process_started(pid), modified) {
-        (Some(started), Some(modified)) => started_before_update(started, modified),
-        _ => false,
+    let (true, Some(program), Some(pid)) = (job.running, job.program.as_deref(), job.pid) else { return HelperState::default() };
+    HelperState {
+        outdated: runs_replaced_file(pid, Path::new(program)),
+        run: process_started(pid).map(|started| format!("{pid}-{started}")),
     }
 }
 
-/// A helper started before the executable it runs was replaced runs old code.
-fn started_before_update(started: u64, modified: u64) -> bool {
-    started < modified
+/// Whether `pid`, started from `program`, runs a file that is not at that
+/// path any more. The files themselves are compared, never their times: an
+/// installed update keeps the time it was built, which is earlier than the
+/// start of any helper launched between the release and the update.
+fn runs_replaced_file(pid: u32, program: &Path) -> bool {
+    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `buffer` is writable for the size passed with it.
+    let length = unsafe { libc::proc_pidpath(pid as libc::c_int, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    if length <= 0 {
+        // Its file was deleted; any other failure (it just exited) says nothing.
+        return io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT);
+    }
+    let running = PathBuf::from(std::ffi::OsStr::from_bytes(&buffer[..length as usize]));
+    match (file_identity(&running), file_identity(program)) {
+        (Ok(running), Ok(installed)) => running != installed,
+        (Err(error), _) | (_, Err(error)) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+fn file_identity(path: &Path) -> io::Result<(u64, u64)> {
+    fs::metadata(path).map(|metadata| (metadata.dev(), metadata.ino()))
 }
 
 /// When a process started, in seconds since the epoch.
@@ -1015,12 +1036,45 @@ mod tests {
         assert_eq!(loaded_job("gui/501/x = {\n\tpid = 0\n}\n").pid, None);
     }
 
+    /// The program the test below replaces while it runs.
     #[test]
-    fn a_helper_started_before_the_app_was_replaced_runs_old_code() {
-        // Started 00:11, the app updated 01:57: its grants no longer reach the terminals.
-        assert!(started_before_update(1_794_700_302, 1_794_706_654));
-        assert!(!started_before_update(1_794_706_700, 1_794_706_654));
-        assert!(!started_before_update(1_794_706_654, 1_794_706_654));
+    #[ignore = "started by a_helper_whose_app_was_replaced_runs_old_code_however_old_the_new_file_is"]
+    fn stands_in_for_a_helper() {
+        std::thread::sleep(Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_helper_whose_app_was_replaced_runs_old_code_however_old_the_new_file_is() {
+        let directory = directory();
+        let (program, update, backup) = (directory.join("app"), directory.join("update"), directory.join("backup"));
+        // This test binary: macOS does not run copies of its own programs.
+        let binary = std::env::current_exe().unwrap();
+        fs::copy(&binary, &program).unwrap();
+        fs::copy(&binary, &update).unwrap();
+        // Built long before the helper started, as a downloaded update is.
+        File::open(&update).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+        let mut helper = Command::new(&program)
+            .args(["--ignored", "--exact", "local_tmux::tests::stands_in_for_a_helper"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Its first output: until it is loaded, it dies with its file.
+        helper.stdout.as_mut().unwrap().read_exact(&mut [0u8; 8]).unwrap();
+        let current = runs_replaced_file(helper.id(), &program);
+        // The updater moves the old app aside, puts the new one there, then deletes the old one.
+        fs::rename(&program, &backup).unwrap();
+        fs::rename(&update, &program).unwrap();
+        let replaced = runs_replaced_file(helper.id(), &program);
+        fs::remove_file(&backup).unwrap();
+        let deleted = runs_replaced_file(helper.id(), &program);
+        fs::remove_file(&program).unwrap();
+        let moved_away = runs_replaced_file(helper.id(), &program);
+        assert!(helper.try_wait().unwrap().is_none(), "the stand-in ended early");
+        helper.kill().unwrap();
+        helper.wait().unwrap();
+        fs::remove_dir_all(&directory).unwrap();
+        assert_eq!([current, replaced, deleted, moved_away], [false, true, true, true]);
+        assert!(!runs_replaced_file(u32::MAX, Path::new("/bin/sleep")));
         // This process's own start time reads back, and is not in the future.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         assert!(process_started(std::process::id()).is_some_and(|started| started > 0 && started <= now));

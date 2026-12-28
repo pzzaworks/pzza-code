@@ -4,7 +4,7 @@ import { AlertTriangle, Loader2, RefreshCw, SquareTerminal } from "lucide-react"
 import { Modal } from "./Modal";
 import { AgentIcon } from "../icons/AgentIcon";
 import { rowAgent } from "./LiveSessionIcon";
-import { busySessions, closeRefreshSessions, refreshLocalSessions, refreshSelectedSessions, settleQuietAgents, useSessionRefresh, type ProgramRestart } from "../state/sessionRefresh";
+import { busySessions, closeRefreshSessions, refreshLocalSessions, refreshSelectedSessions, settleQuietAgents, useSessionRefresh, type ProgramRestart, type RefreshReason } from "../state/sessionRefresh";
 import { isSessionTile, useStore } from "../state/store";
 import { sessionConnection } from "../connection";
 import { tileWorkspaceId, type Workspace } from "../workspaces";
@@ -152,6 +152,11 @@ async function readRows(): Promise<SessionRow[]> {
   return refreshRows(sessions, activity && settleQuietAgents(activity, output, Date.now()), programs, ports);
 }
 
+const REASONS: Record<RefreshReason, string> = {
+  update: "PzzaCode was updated, but your open terminals still run on the previous version. macOS gives them none of PzzaCode's permissions, such as Full Disk Access, until you refresh them once.",
+  permission: "You allowed a new permission, but your open terminals started before it. They cannot use it until you refresh them once.",
+};
+
 const idleNames = (rows: readonly SessionRow[]) => rows.filter(row => !row.busy).map(row => row.name);
 
 /**
@@ -159,10 +164,15 @@ const idleNames = (rows: readonly SessionRow[]) => rows.filter(row => !row.busy)
  * new permissions reach all of them), only the idle ones (at a prompt, or
  * with an agent waiting) or only the chosen ones (both restart in place). Output, folders and agents come back, agents typed the way they
  * were started; other programs start again where the user leaves them ticked.
+ * While the terminals cannot use the app's permissions it says why and offers
+ * only the refresh of every session, the one that fixes it.
  */
 export function RefreshSessionsDialog() {
   const open = useSessionRefresh(state => state.dialogOpen);
   const running = useSessionRefresh(state => state.running);
+  const needed = useSessionRefresh(state => state.needed);
+  // It can open by itself while someone types: focus rests on the text, so no key answers it.
+  const lead = useRef<HTMLParagraphElement>(null);
   const workspaces = useStore(state => state.workspaces);
   const workspaceOf = useWorkspaceOf();
   const [rows, setRows] = useState<SessionRow[] | null>(null);
@@ -197,7 +207,7 @@ export function RefreshSessionsDialog() {
     ...row.programs.filter(program => !program.command || !restarts.has(program.pane)).map(program => program.label),
     ...(row.agent?.busy ? [`${row.agent.label} in ${row.name}`] : []),
   ]);
-  const stopping = stops(picked);
+  const stopping = stops(needed ? names : picked);
   const restartsOf = (sessions: readonly string[]): ProgramRestart[] => (rows ?? [])
     .filter(row => sessions.includes(row.name))
     .flatMap(row => row.programs.flatMap(program => program.command && restarts.has(program.pane) ? [{ pane: program.pane, command: program.command }] : []));
@@ -241,7 +251,8 @@ export function RefreshSessionsDialog() {
     void refreshLocalSessions({ programs }).catch(() => undefined);
   };
 
-  return <Modal open={open} onClose={closeRefreshSessions} title="Refresh sessions" icon={RefreshCw} size="md" className="rs-dialog">
+  return <Modal open={open} onClose={closeRefreshSessions} title="Refresh sessions" icon={RefreshCw} size="md" className={`rs-dialog ${needed ? "is-needed" : ""}`} initialFocusRef={lead}>
+    {needed ? <p className="rs-lead" ref={lead} tabIndex={-1}>{REASONS[needed]}</p> : null}
     <p className="rs-intro">
       Output, folders and agent chats come back, and agents start again the way you started them. Ticked programs are typed again in their pane.
     </p>
@@ -250,7 +261,7 @@ export function RefreshSessionsDialog() {
       : !rows.length ? <div className="rs-empty">No sessions are running on this Mac.</div>
       : <div className="rs-list" role="group" aria-label="Sessions to refresh">
         <label className="rs-row rs-row-head">
-          <GroupCheck chosen={picked.length} total={names.length} label="Choose every session" onChange={() => toggleAll(names)} />
+          {needed ? null : <GroupCheck chosen={picked.length} total={names.length} label="Choose every session" onChange={() => toggleAll(names)} />}
           <span className="rs-name">{picked.length ? `${picked.length} of ${names.length} chosen` : `${names.length} session${names.length === 1 ? "" : "s"}`}</span>
         </label>
         <div className="rs-rows">
@@ -258,13 +269,13 @@ export function RefreshSessionsDialog() {
             const members = group.rows.map(row => row.name);
             return <section key={group.id ?? "loose"} className="rs-group" aria-label={group.name}>
               <label className="rs-group-head">
-                <GroupCheck chosen={members.filter(name => chosen.has(name)).length} total={members.length} label={`Choose every session in ${group.name}`} onChange={() => toggleAll(members)} />
+                {needed ? null : <GroupCheck chosen={members.filter(name => chosen.has(name)).length} total={members.length} label={`Choose every session in ${group.name}`} onChange={() => toggleAll(members)} />}
                 <span className="rs-group-name">{group.name}</span>
                 <span className="rs-group-count">{members.length}</span>
               </label>
               {group.rows.map(row => <div key={row.name} className={`rs-session ${chosen.has(row.name) ? "is-on" : ""}`}>
                 <label className="rs-row">
-                  <input type="checkbox" checked={chosen.has(row.name)} onChange={() => toggleAll([row.name])} />
+                  {needed ? null : <input type="checkbox" checked={chosen.has(row.name)} onChange={() => toggleAll([row.name])} />}
                   <span className="rs-name" title={row.name}>{row.name}</span>
                   {row.windows > 1 ? <span className="rs-windows">{row.windows} windows</span> : null}
                   {row.agent ? <AgentStatus agent={row.agent} /> : !row.programs.length ? <span className="rs-status"><SquareTerminal size={12} aria-hidden="true" />shell</span> : null}
@@ -288,7 +299,11 @@ export function RefreshSessionsDialog() {
     {stopping.length ? <p className="rs-warning" role="status">
       <AlertTriangle size={13} aria-hidden="true" /> Stops without starting again: {stopping.join(", ")}.
     </p> : null}
-    <div className="modal-actions rs-actions">
+    {needed ? <div className="modal-actions rs-actions">
+      <span className="rs-spacer" />
+      <button type="button" className="btn" onClick={closeRefreshSessions}>Later</button>
+      <button type="button" className="btn btn-accent" disabled={running || rows === null || failed} onClick={refreshEvery}>Refresh all</button>
+    </div> : <div className="modal-actions rs-actions">
       <button type="button" className="btn" disabled={running || rows === null || failed}
         title="Restarts the terminal server, so every session comes back with the permissions granted since it started"
         onClick={refreshEvery}>
@@ -306,7 +321,7 @@ export function RefreshSessionsDialog() {
         onClick={refreshPicked}>
         {picked.length ? `Refresh ${picked.length}` : "Refresh selected"}
       </button>
-    </div>
-    <p className="rs-note">Refresh all also restarts the terminal server, so newly granted permissions reach every terminal. Refresh idle leaves working agents and running programs alone. Variables set only for a command (PORT=3001 npm run dev) are not typed again.</p>
+    </div>}
+    <p className="rs-note">{needed ? "" : "Refresh all also restarts the terminal server, so newly granted permissions reach every terminal. Refresh idle leaves working agents and running programs alone. "}Variables set only for a command (PORT=3001 npm run dev) are not typed again.</p>
   </Modal>;
 }

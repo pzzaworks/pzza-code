@@ -471,7 +471,7 @@ fn app_builder() -> tauri::Builder<tauri::Wry> {
             session_refresh::local_tmux_pane_programs,
             restore_local_sessions,
             session_refresh::local_tmux_record_sessions,
-            session_refresh::local_tmux_outdated,
+            session_refresh::local_tmux_helper,
             setup::setup_status,
             setup::setup_install,
             forward::forward_keep,

@@ -182,11 +182,12 @@ const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
 const SCROLLBAR_KEY = "pzza.terminalScrollbar";
 const IDLE_SHADE_KEY = "pzza.idleShade";
-const TILE_USAGE_HIDDEN_KEY = "pzza.tileUsage.hidden";
+const TILE_USAGE_ITEMS_KEY = "pzza.tileUsage.items";
 const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompact";
 // Agents with an auto compact percent kept at most; the oldest settings go first.
 const AUTO_COMPACT_LIMIT = 64;
 const AUTO_TRUST_KEY = "pzza.autoTrustFolders";
+const REFRESH_REMINDER_KEY = "pzza.refreshReminder";
 const WORKSPACES_KEY = "pzza.workspaces";
 const DEFAULT_WORKSPACE_KEY = "pzza.defaultWorkspace";
 const SHOW_ALL_WORKSPACE_KEY = "pzza.showAllWorkspace";
@@ -224,10 +225,10 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 const bool = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
 /** What a tile's status bar usage button can show: the session's cost and its context meter. */
 export type TileUsageItem = "cost" | "context";
-const parseTileUsageHidden = (value: unknown): TileUsageItem[] | undefined => {
-  const items = Array.isArray(value) ? (["cost", "context"] as const).filter((item) => value.includes(item)) : [];
-  return items.length ? items : undefined;
-};
+/** What a tile shows until the user chooses: its context, not its cost. */
+export const DEFAULT_TILE_USAGE: readonly TileUsageItem[] = ["context"];
+const parseTileUsageItems = (value: unknown): TileUsageItem[] | undefined =>
+  Array.isArray(value) ? (["cost", "context"] as const).filter((item) => value.includes(item)) : undefined;
 // A whole percent an auto compact can start at.
 const autoCompactPercent = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 99 ? value : undefined);
 
@@ -586,9 +587,9 @@ interface ConsoleState {
   // Darken idle sessions you are not in, under a sleeping icon. On by default.
   idleShade: boolean;
   setIdleShade: (v: boolean) => void;
-  // What each tile's status bar usage button leaves out, by tile id; a tile
-  // not listed shows both.
-  tileUsageHidden: Record<string, TileUsageItem[]>;
+  // What each tile's status bar usage button shows, by tile id; a tile not
+  // listed shows DEFAULT_TILE_USAGE.
+  tileUsageItems: Record<string, TileUsageItem[]>;
   setTileUsageShown: (id: string, item: TileUsageItem, shown: boolean) => void;
   // The percent of its context each agent is compacted at on its own, by
   // autoCompactKey (device, session, pane and agent); an agent not listed is off.
@@ -599,6 +600,10 @@ interface ConsoleState {
   // trusting lets a repository's own agent hooks, MCP servers and settings run.
   autoTrustFolders: boolean;
   setAutoTrustFolders: (v: boolean) => void;
+  // Ask again every hour, after a Later, to refresh terminals that cannot use
+  // the app's permissions (see state/sessionRefresh). On by default.
+  refreshReminder: boolean;
+  setRefreshReminder: (v: boolean) => void;
 
   settingsOpen: boolean;
   setSettingsOpen: (v: boolean) => void;
@@ -1123,8 +1128,8 @@ export const useStore = create<ConsoleState>((set, get) => ({
       for (const id of state.detachedTiles) if (renamedId(id) !== id) moveTileWindowFrame(id, renamedId(id));
       const tileCode = rekey(state.tileCode);
       const tileSpan = mapSpans(state.tileSpan, rekey);
-      const tileUsageHidden = rekey(state.tileUsageHidden);
-      persist(TILE_USAGE_HIDDEN_KEY, tileUsageHidden);
+      const tileUsageItems = rekey(state.tileUsageItems);
+      persist(TILE_USAGE_ITEMS_KEY, tileUsageItems);
       persist(TILES_KEY, tiles);
       persist(TILETITLES_KEY, tileTitles);
       persist(SESSIONWS_KEY, sessionWs);
@@ -1133,7 +1138,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       persist(TILECODE_KEY, tileCode);
       persist(TILESPAN_KEY, tileSpan);
       return {
-        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan, tileUsageHidden,
+        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan, tileUsageItems,
         tileObserved: rekey(state.tileObserved), changesReveal: rekey(state.changesReveal),
         fullTiles: Object.fromEntries(Object.entries(state.fullTiles).map(([workspaceId, id]) => [workspaceId, renamedId(id)])),
         activeId: state.activeId !== null ? renamedId(state.activeId) : null,
@@ -1158,7 +1163,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     set((state) => {
       // An open tile keeps its own state; only leftovers of closed ones go.
       const stale = ids.filter((id) => !state.tiles.some((tile) => tile.id === id));
-      if (!stale.some((id) => id in state.tileTitles || id in state.tileCode || id in state.tileUsageHidden || Object.values(state.tileSpan).some((map) => Object.hasOwn(map, id)) || state.hiddenTiles.includes(id))) return {};
+      if (!stale.some((id) => id in state.tileTitles || id in state.tileCode || id in state.tileUsageItems || Object.values(state.tileSpan).some((map) => Object.hasOwn(map, id)) || state.hiddenTiles.includes(id))) return {};
       const drop = <T,>(map: Record<string, T>): Record<string, T> => {
         const next = { ...map };
         for (const id of stale) delete next[id];
@@ -1166,15 +1171,15 @@ export const useStore = create<ConsoleState>((set, get) => ({
       };
       const tileTitles = drop(state.tileTitles);
       const tileCode = drop(state.tileCode);
-      const tileUsageHidden = drop(state.tileUsageHidden);
-      persist(TILE_USAGE_HIDDEN_KEY, tileUsageHidden);
+      const tileUsageItems = drop(state.tileUsageItems);
+      persist(TILE_USAGE_ITEMS_KEY, tileUsageItems);
       const tileSpan = dropTileSpans(state.tileSpan, stale);
       const hiddenTiles = state.hiddenTiles.filter((id) => !stale.includes(id));
       persist(TILETITLES_KEY, tileTitles);
       persist(TILECODE_KEY, tileCode);
       persist(TILESPAN_KEY, tileSpan);
       persist(HIDDEN_KEY, hiddenTiles);
-      return { tileTitles, tileCode, tileSpan, tileUsageHidden, hiddenTiles };
+      return { tileTitles, tileCode, tileSpan, tileUsageItems, hiddenTiles };
     }),
 
   tileSpan: loadTileSpans(),
@@ -1231,15 +1236,12 @@ export const useStore = create<ConsoleState>((set, get) => ({
     persist(CURSOR_KEY, v);
     set({ cursorBlink: v });
   },
-  tileUsageHidden: loadValid(TILE_USAGE_HIDDEN_KEY, recordOf(parseTileUsageHidden), {}),
+  tileUsageItems: loadValid(TILE_USAGE_ITEMS_KEY, recordOf(parseTileUsageItems), {}),
   setTileUsageShown: (id, item, shown) => {
-    const tileUsageHidden = { ...get().tileUsageHidden };
-    const hidden = (tileUsageHidden[id] ?? []).filter((entry) => entry !== item);
-    if (!shown) hidden.push(item);
-    if (hidden.length) tileUsageHidden[id] = hidden;
-    else delete tileUsageHidden[id];
-    persist(TILE_USAGE_HIDDEN_KEY, tileUsageHidden);
-    set({ tileUsageHidden });
+    const items = (get().tileUsageItems[id] ?? DEFAULT_TILE_USAGE).filter((entry) => entry !== item);
+    const tileUsageItems = { ...get().tileUsageItems, [id]: shown ? [...items, item] : items };
+    persist(TILE_USAGE_ITEMS_KEY, tileUsageItems);
+    set({ tileUsageItems });
   },
   tileUsageAutoCompact: loadValid(TILE_USAGE_AUTO_COMPACT_KEY, recordOf(autoCompactPercent), {}),
   setTileUsageAutoCompact: (key, percent) => {
@@ -1277,6 +1279,11 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setAutoTrustFolders: (v) => {
     persist(AUTO_TRUST_KEY, v);
     set({ autoTrustFolders: v });
+  },
+  refreshReminder: loadValid(REFRESH_REMINDER_KEY, bool, true),
+  setRefreshReminder: (v) => {
+    persist(REFRESH_REMINDER_KEY, v);
+    set({ refreshReminder: v });
   },
 
   settingsOpen: false,

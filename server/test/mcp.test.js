@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { APP_COMMANDS } from "../lib/app-control-schema.js";
 import { installFileEntry, mcpConfigs, mcpInstall, resolveCli } from "../lib/mcp.js";
 
 test("MCP configurations start the server against this device's own agent", () => {
@@ -12,6 +13,11 @@ test("MCP configurations start the server against this device's own agent", () =
   assert.equal(configs.frameworks.codex.config, '[mcp_servers.pzzacode-mcp]\ncommand = "node"\nargs = ["/home/user/a\\"b/mcp/server.js"]');
   assert.deepEqual(JSON.parse(configs.frameworks.zed.config).context_servers["pzzacode-mcp"], { command: { path: "node", args: ['/home/user/a"b/mcp/server.js'] } });
   for (const { config } of Object.values(configs.frameworks)) assert.ok(!config.includes("PZZA_AGENT_HOST"));
+});
+
+test("app control offers exactly the clients the server can set up", () => {
+  const offered = Object.keys(mcpConfigs("/opt/mcp/server.js").frameworks).sort();
+  for (const action of ["install_integration", "copy_integration_config"]) assert.deepEqual([...APP_COMMANDS[action].properties.framework.enum].sort(), offered);
 });
 
 test("OpenCode snippet matches the local server shape", () => {
@@ -41,6 +47,23 @@ test("file-based installs merge JSON configs with backups and stay idempotent", 
   const zed = installFileEntry("zed", "/opt/mcp/server.js", home);
   assert.equal(zed.ok, true);
   assert.deepEqual(read(path.join(".config", "zed", "settings.json")).context_servers["pzzacode-mcp"], { command: { path: "node", args: ["/opt/mcp/server.js"] } });
+
+  for (const [framework, rel, extra] of [
+    ["gemini", ".gemini/settings.json", {}],
+    ["qwen", ".qwen/settings.json", {}],
+    ["copilot", ".copilot/mcp-config.json", { type: "local", tools: ["*"] }],
+    ["droid", ".factory/mcp.json", { type: "stdio" }],
+    ["kimi", ".kimi-code/mcp.json", {}],
+    ["kiro", ".kiro/settings/mcp.json", {}],
+    ["cline", ".cline/data/settings/cline_mcp_settings.json", {}],
+    ["auggie", ".augment/settings.json", {}],
+  ]) {
+    assert.equal(installFileEntry(framework, "/opt/mcp/server.js", home).ok, true);
+    const entry = { command: "node", args: ["/opt/mcp/server.js"], ...extra };
+    assert.deepEqual(read(rel).mcpServers["pzzacode-mcp"], entry);
+    // The snippet to copy is the same entry.
+    assert.deepEqual(JSON.parse(mcpConfigs("/opt/mcp/server.js").frameworks[framework].config).mcpServers["pzzacode-mcp"], entry);
+  }
 
   // Existing settings survive, and the original is backed up exactly once.
   const cursorFile = path.join(home, ".cursor", "mcp.json");
@@ -102,6 +125,12 @@ test("CLI installs are idempotent, replace stale paths, and report a missing CLI
   const before = fx.calls.length;
   assert.deepEqual(await mcpInstall("claude", "/same/server.js", options), { framework: "claude", ok: true, via: "claude mcp add", unchanged: true });
   assert.equal(fx.calls.length, before);
+
+  const { env: agentEnv, home: agentHome, exec, calls } = await cliFixture(t, ["amp", "grok"]);
+  for (const agent of ["amp", "grok"]) {
+    assert.equal((await mcpInstall(agent, "/same/server.js", { exec, home: agentHome, env: agentEnv, systemDirs: [] })).ok, true);
+    assert.deepEqual(calls.at(-1), [agent, "mcp", "add", "pzzacode-mcp", "--", "node", "/same/server.js"]);
+  }
 
   // Codex and OpenCode overwrite natively, so a repeat add simply succeeds.
   for (const framework of ["codex", "opencode"]) {

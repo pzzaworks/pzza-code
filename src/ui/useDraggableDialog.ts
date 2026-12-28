@@ -12,6 +12,8 @@ const MARGIN = 8;
 // across engines, so two presses close in time and space count as one.
 const DOUBLE_PRESS_MS = 400;
 const DOUBLE_PRESS_PX = 6;
+// The way back after a double-click, on the dialogs' own easing.
+const RETURN: KeyframeAnimationOptions = { duration: 280, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
 
 interface Offset { x: number; y: number }
 
@@ -34,6 +36,30 @@ export function useDraggableDialog(open: boolean, dialog: RefObject<HTMLElement>
     const nearLastPress = (event: PointerEvent) => !!lastPress &&
       Math.abs(event.clientX - lastPress.x) <= DOUBLE_PRESS_PX && Math.abs(event.clientY - lastPress.y) <= DOUBLE_PRESS_PX;
 
+    let returning: Animation | null = null;
+
+    // Slides the dialog back to where it opened.
+    const goBack = () => {
+      if (!offset.x && !offset.y) return;
+      const from = element.style.translate;
+      offset = { x: 0, y: 0 };
+      element.style.translate = "";
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const animation = element.animate([{ translate: from }, { translate: "0px 0px" }], RETURN);
+      animation.onfinish = () => { if (returning === animation) returning = null; };
+      returning = animation;
+    };
+    // A dialog caught on its way back stays under the pointer.
+    const catchReturning = () => {
+      if (!returning) return;
+      const seen = element.getBoundingClientRect();
+      returning.cancel();
+      returning = null;
+      const home = element.getBoundingClientRect();
+      offset = { x: seen.left - home.left, y: seen.top - home.top };
+      element.style.translate = `${offset.x}px ${offset.y}px`;
+    };
+
     const place = (next: Offset) => {
       // Where the dialog would sit with no offset, so the bounds stay right
       // however far it has been moved already.
@@ -55,11 +81,11 @@ export function useDraggableDialog(open: boolean, dialog: RefObject<HTMLElement>
       const now = performance.now();
       if (lastPress && now - lastPress.time <= DOUBLE_PRESS_MS && nearLastPress(event)) {
         lastPress = null;
-        offset = { x: 0, y: 0 };
-        element.style.translate = "";
+        goBack();
         return;
       }
       lastPress = { time: now, x: event.clientX, y: event.clientY };
+      catchReturning();
       handle.setPointerCapture(event.pointerId);
       drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, from: offset };
       element.classList.add("is-dragging");
@@ -94,6 +120,7 @@ export function useDraggableDialog(open: boolean, dialog: RefObject<HTMLElement>
       handle.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("resize", keepInside);
       resizes.disconnect();
+      returning?.cancel();
       element.classList.remove("is-dragging");
       element.style.translate = "";
     };

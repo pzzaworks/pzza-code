@@ -10,7 +10,7 @@ import { useExclusiveMenu } from "../ui/menuBus";
 import { agentBrand, barColor } from "../panels/UsageMenu";
 import { estimatedRatesNote, fmtCost, fmtTokens } from "../panels/UsageSpend";
 import { hasPendingPermission } from "../state/permissionPrompts";
-import { useStore } from "../state/store";
+import { DEFAULT_TILE_USAGE, useStore } from "../state/store";
 import { notify } from "../state/notifications";
 import { deviceHost } from "../devices";
 import { updateDeviceAgent } from "../deviceAgentUpdate";
@@ -340,8 +340,9 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   useEffect(() => {
     if (!loading && spinning && window.matchMedia("(prefers-reduced-motion: reduce)").matches) setSpinning(false);
   }, [loading, spinning]);
-  const showCost = useStore((state) => !state.tileUsageHidden[tileId]?.includes("cost"));
-  const showContext = useStore((state) => !state.tileUsageHidden[tileId]?.includes("context"));
+  const shownItems = useStore((state) => state.tileUsageItems[tileId] ?? DEFAULT_TILE_USAGE);
+  const showCost = shownItems.includes("cost");
+  const showContext = shownItems.includes("context");
   // Each agent's auto compact percent, by autoCompactKey; any on keeps this tile reading.
   const autoSettings = useStore((state) => state.tileUsageAutoCompact);
   const autoOn = useSessionAutoCompact(host, session);

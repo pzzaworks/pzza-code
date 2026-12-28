@@ -27,8 +27,8 @@ async function loadStore(t, seed) {
   } });
   const outfile = path.join(dir, "store.mjs");
   await build({ entryPoints: ["src/state/store.ts"], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
-  const { useStore, tileFolder } = await import(pathToFileURL(outfile).href);
-  return { useStore, tileFolder, saved: (key) => JSON.parse(storage.get(key) ?? "null") };
+  const { useStore, tileFolder, DEFAULT_TILE_USAGE } = await import(pathToFileURL(outfile).href);
+  return { useStore, tileFolder, DEFAULT_TILE_USAGE, saved: (key) => JSON.parse(storage.get(key) ?? "null") };
 }
 
 const seed = {
@@ -110,20 +110,23 @@ test("a new session forgets what a closed tile of the same name left behind, nev
   assert.deepEqual(state.tileSpan["ws-a"].work, { c: 2, r: 1 });
 });
 
-test("the cost and context a status bar shows are each session's own, and follow its rename", async (t) => {
-  const { useStore, saved } = await loadStore(t, { ...seed, "pzza.tileUsage.hidden": { api: ["cost", "context"], gone: ["cost"], other: ["price"], "work::w::1": "cost" } });
+test("a status bar shows only the context until its session chooses, and the choice follows a rename", async (t) => {
+  const { useStore, saved, DEFAULT_TILE_USAGE } = await loadStore(t, { ...seed, "pzza.tileUsage.items": { api: ["cost", "context"], gone: [], other: "cost" } });
   const state = () => useStore.getState();
-  assert.deepEqual(state().tileUsageHidden, { api: ["cost", "context"], gone: ["cost"] });
-  state().setTileUsageShown("work", "cost", false);
-  assert.deepEqual(state().tileUsageHidden.work, ["cost"]);
-  assert.equal(state().tileUsageHidden.other, undefined, "other sessions keep showing it");
+  assert.deepEqual(DEFAULT_TILE_USAGE, ["context"]);
+  assert.deepEqual(state().tileUsageItems, { api: ["cost", "context"], gone: [] });
+  state().setTileUsageShown("work", "cost", true);
+  assert.deepEqual(state().tileUsageItems.work, ["context", "cost"]);
+  state().setTileUsageShown("work", "context", false);
+  assert.deepEqual(state().tileUsageItems.work, ["cost"]);
+  assert.equal(state().tileUsageItems.other, undefined, "other sessions keep the default");
   // The new name takes its own choice along, not a closed session's.
   state().renameSessionTiles("", "work", "api");
-  assert.deepEqual(state().tileUsageHidden, { api: ["cost"], gone: ["cost"] });
+  assert.deepEqual(state().tileUsageItems, { api: ["cost"], gone: [] });
   state().forgetTileState(["gone", "api"]);
-  assert.deepEqual(saved("pzza.tileUsage.hidden"), { api: ["cost"] });
-  state().setTileUsageShown("api", "cost", true);
-  assert.deepEqual(saved("pzza.tileUsage.hidden"), {});
+  assert.deepEqual(saved("pzza.tileUsage.items"), { api: ["cost"] });
+  state().setTileUsageShown("api", "cost", false);
+  assert.deepEqual(saved("pzza.tileUsage.items"), { api: [] }, "nothing shown is a choice too");
 });
 
 test("session names reserved for the app's own sessions are refused", async () => {

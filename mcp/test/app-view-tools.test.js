@@ -21,16 +21,16 @@ function rejects(action, cases) {
   for (const args of cases) assert.throws(() => validateAppCommand(action, args), undefined, JSON.stringify(args));
 }
 
-test("the four mounted view tools expose matching strict schemas and explicit client selection", () => {
+test("the four mounted view tools expose matching strict schemas and an optional window", () => {
   for (const action of viewCommands) {
     const matches = APP_TOOLS.filter(tool => tool.name === `app_${action}`);
     assert.equal(matches.length, 1, action);
     const [tool] = matches;
     assert.equal(tool.description, APP_COMMANDS[action].description);
     assert.equal(tool.inputSchema.additionalProperties, false);
-    assert.deepEqual(tool.inputSchema.required, ["clientId"]);
+    assert.ok(!tool.inputSchema.required.includes("clientId"));
     assert.deepEqual(tool.inputSchema.properties, {
-      clientId: { type: "string", minLength: 1, maxLength: 128, description: "Explicit app client ID from app_list_clients" },
+      clientId: { type: "string", minLength: 1, maxLength: 128, description: "App client ID from app_list_clients; needed only when several app windows are open" },
       ...APP_COMMANDS[action].properties,
     });
     assert.equal(tool.annotations.readOnlyHint, action.startsWith("get_"));
@@ -80,7 +80,7 @@ test("source MCP advertises all four views and preserves selected-client results
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => { broker.remove("first-view-window"); broker.remove("second-view-window"); server.closeAllConnections(); server.close(); });
-  const client = new Client({ name: "pzza-view-tools-test", version: "1.0.0" });
+  const client = new Client({ name: "claude-code", version: "1.0.0" });
   t.after(() => client.close());
   const transport = new StdioClientTransport({
     command: process.execPath,

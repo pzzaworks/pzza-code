@@ -9,7 +9,7 @@ test('device UI actions share validated schemas with the actual app tool catalog
     assert.equal(APP_COMMANDS[action], schema);
     const tool = APP_TOOLS.find(tool => tool.name === `app_${action}`);
     assert.ok(tool, action);
-    assert.ok(tool.inputSchema.required.includes('clientId'));
+    assert.ok(tool.inputSchema.properties.clientId && !tool.inputSchema.required.includes('clientId'));
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
 });

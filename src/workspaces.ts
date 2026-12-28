@@ -22,6 +22,14 @@ export const WORKSPACE_COLORS = [
   "#2ac3de",
   "#ff9e64",
   "#73daca",
+  "#6c7cf0",
+  "#3fbf86",
+  "#f0d75e",
+  "#e5534b",
+  "#d46ee8",
+  "#f28fd0",
+  "#b98a6b",
+  "#a3adbf",
 ];
 
 // What a first launch starts with; nothing depends on this workspace later on.

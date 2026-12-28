@@ -39,6 +39,11 @@ export function isTileModifier(event: KeyboardEvent): boolean {
   return modifier && !event.altKey && !event.shiftKey;
 }
 
+/** Whether a dialog covers the app now. Settings stays mounted, hidden, once some of its pages were open. */
+export function dialogOnScreen(): boolean {
+  return [...document.querySelectorAll('[aria-modal="true"]')].some((dialog) => !dialog.closest("[hidden]"));
+}
+
 // Returns the 0-9 digit from a KeyboardEvent's physical code, or null.
 export function digitFromCode(code: string): number | null {
   const m = /^Digit([0-9])$/.exec(code);

@@ -7,20 +7,22 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sessionAgent } from "./session-agents.js";
 
 // Per-framework config snippets for adding the pzzacode-mcp MCP server. The
 // server always talks to the agent of the device it runs on; an app window on
 // another device reaches that agent itself (app-control-remote.js).
 export function mcpConfigs(mcpPath) {
   const jsonEntry = { command: "node", args: [mcpPath] };
-  const jsonBlock = (root) => JSON.stringify({ [root]: { "pzzacode-mcp": jsonEntry } }, null, 2);
+  const jsonBlock = (root, entry = jsonEntry) => JSON.stringify({ [root]: { "pzzacode-mcp": entry } }, null, 2);
+  const tomlBlock = `[mcp_servers.pzzacode-mcp]\ncommand = "node"\nargs = [${JSON.stringify(mcpPath)}]`;
   return {
     frameworks: {
       claude: { label: "Claude Code", cli: true, config: jsonBlock("mcpServers") },
       codex: {
         label: "Codex",
         cli: true,
-        config: `[mcp_servers.pzzacode-mcp]\ncommand = "node"\nargs = [${JSON.stringify(mcpPath)}]`,
+        config: tomlBlock,
       },
       opencode: {
         label: "OpenCode",
@@ -31,6 +33,16 @@ export function mcpConfigs(mcpPath) {
           2,
         ),
       },
+      amp: { label: "Amp", cli: true, config: jsonBlock("amp.mcpServers") },
+      grok: { label: "Grok Build", cli: true, config: tomlBlock },
+      gemini: { label: "Gemini CLI", cli: false, config: jsonBlock("mcpServers") },
+      copilot: { label: "GitHub Copilot CLI", cli: false, config: jsonBlock("mcpServers", FILE_FRAMEWORKS.copilot.entry(mcpPath)) },
+      qwen: { label: "Qwen Code", cli: false, config: jsonBlock("mcpServers") },
+      droid: { label: "Factory Droid", cli: false, config: jsonBlock("mcpServers", FILE_FRAMEWORKS.droid.entry(mcpPath)) },
+      kimi: { label: "Kimi Code", cli: false, config: jsonBlock("mcpServers") },
+      kiro: { label: "Kiro CLI", cli: false, config: jsonBlock("mcpServers") },
+      cline: { label: "Cline", cli: false, config: jsonBlock("mcpServers") },
+      auggie: { label: "Auggie", cli: false, config: jsonBlock("mcpServers") },
       cursor: { label: "Cursor", cli: false, config: jsonBlock("mcpServers") },
       windsurf: { label: "Windsurf", cli: false, config: jsonBlock("mcpServers") },
       zed: {
@@ -60,7 +72,7 @@ const CLI_LOCATIONS = {
 const SYSTEM_BIN_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export function resolveCli(name, { home = os.homedir(), env = process.env, systemDirs = SYSTEM_BIN_DIRS } = {}) {
-  const extra = CLI_LOCATIONS[name]?.(home) ?? [];
+  const extra = CLI_LOCATIONS[name]?.(home) ?? (sessionAgent(name)?.installDirs ?? []).map((dir) => path.join(home, dir));
   const pathDirs = String(env.PATH || "").split(path.delimiter).filter((dir) => path.isAbsolute(dir));
   for (const dir of [...pathDirs, ...extra, ...systemDirs]) {
     const candidate = path.join(dir, name);
@@ -74,7 +86,7 @@ export function resolveCli(name, { home = os.homedir(), env = process.env, syste
   return null;
 }
 
-const CLI_LABELS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
+const CLI_LABELS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode", amp: "Amp", grok: "Grok Build" };
 
 // The user-scope entry `claude mcp add -s user` writes: top-level mcpServers
 // in ~/.claude.json, or in $CLAUDE_CONFIG_DIR/.claude.json when that is set.
@@ -104,7 +116,7 @@ function cliResult(framework, via, result) {
 }
 
 export async function mcpInstall(framework, mcpPath, { exec = run, home = os.homedir(), env = process.env, systemDirs } = {}) {
-  if (framework === "claude" || framework === "codex" || framework === "opencode") {
+  if (Object.hasOwn(CLI_LABELS, framework)) {
     const via = `${framework} mcp add`;
     const cli = resolveCli(framework, { home, env, systemDirs });
     if (!cli) return { framework, ok: false, missing: true, via, error: `${CLI_LABELS[framework]} is not installed on this device (\`${framework}\` was not found).` };
@@ -114,6 +126,7 @@ export async function mcpInstall(framework, mcpPath, { exec = run, home = os.hom
     if (framework !== "claude") {
       // `codex mcp add` and `opencode mcp add` overwrite an existing entry of
       // the same name, so a repeat or moved-app install is already idempotent.
+      // Should another CLI refuse, its own explanation is what the user sees.
       return cliResult(framework, via, await add());
     }
     // `claude mcp add` refuses to overwrite ("already exists in user config")
@@ -128,7 +141,7 @@ export async function mcpInstall(framework, mcpPath, { exec = run, home = os.hom
     }
     return cliResult(framework, via, result);
   }
-  if (framework === "cursor" || framework === "windsurf" || framework === "zed") {
+  if (Object.hasOwn(FILE_FRAMEWORKS, framework)) {
     return installFileEntry(framework, mcpPath, home);
   }
   return { framework, ok: false, manual: true, error: "no installer - copy the config into your settings" };
@@ -137,7 +150,16 @@ export async function mcpInstall(framework, mcpPath, { exec = run, home = os.hom
 // Frameworks without an `mcp add` CLI: merge the server entry directly into
 // the client's JSON config file. Existing settings are preserved, the
 // original is backed up next to the file, and writes are atomic.
-const FILE_FRAMEWORKS = {  cursor: { rel: path.join(".cursor", "mcp.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+const FILE_FRAMEWORKS = {
+  gemini: { rel: path.join(".gemini", "settings.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+  copilot: { rel: path.join(".copilot", "mcp-config.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ type: "local", command: "node", args: [mcpPath], tools: ["*"] }) },
+  qwen: { rel: path.join(".qwen", "settings.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+  droid: { rel: path.join(".factory", "mcp.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ type: "stdio", command: "node", args: [mcpPath] }) },
+  kimi: { rel: path.join(".kimi-code", "mcp.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+  kiro: { rel: path.join(".kiro", "settings", "mcp.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+  cline: { rel: path.join(".cline", "data", "settings", "cline_mcp_settings.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+  auggie: { rel: path.join(".augment", "settings.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
+  cursor: { rel: path.join(".cursor", "mcp.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
   windsurf: { rel: path.join(".codeium", "windsurf", "mcp_config.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
   zed: { rel: path.join(".config", "zed", "settings.json"), keys: ["context_servers"], entry: (mcpPath) => ({ command: { path: "node", args: [mcpPath] } }) },
 };

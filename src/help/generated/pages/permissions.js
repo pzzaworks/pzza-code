@@ -38,7 +38,11 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Running terminals only pick up new permissions once you press ", _jsx(_components.strong, {
         children: "Refresh sessions"
-      }), ": output, folders and agent chats come back, but programs running in them stop. A Claude Code session in ", _jsx(_components.strong, {
+      }), ", and after a PzzaCode update they lose the ones they had until then. PzzaCode asks you when that is the case; choose ", _jsx(_components.strong, {
+        children: "Later"
+      }), " and the button stays beside the version, and it asks again every hour. Turn that off with ", _jsx(_components.strong, {
+        children: "Remind me to refresh sessions"
+      }), " on the same page; it then asks only once each time PzzaCode opens. A refresh brings back output, folders and agent chats, but programs running in them stop. A Claude Code session in ", _jsx(_components.strong, {
         children: "Bypass"
       }), " comes back in Bypass, and one that asks for permission still asks. Its dialog can also refresh only the sessions you choose, or with ", _jsx(_components.strong, {
         children: "Refresh idle"

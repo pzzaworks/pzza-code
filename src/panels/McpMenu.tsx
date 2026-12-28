@@ -12,7 +12,7 @@ const ENABLED_KEY = "pzza.mcp.enabled";
 
 // MCP dropdown: a switch to expose pzzacode-mcp to agents, per-device
 // switches that let agents on other devices control this window, and
-// per-framework add so Claude / Codex / OpenCode / Cursor / Windsurf / Zed can
+// per-framework add so each coding agent and editor in server/lib/mcp.js can
 // reach it. Add runs the client's own `mcp add` command where one exists,
 // otherwise it merges the entry into the client's config file (keeping a
 // private backup); Copy is for setups where the app cannot write the file.

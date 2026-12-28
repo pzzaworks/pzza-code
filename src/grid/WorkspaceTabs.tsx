@@ -441,7 +441,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
                           style={{ background: c }}
                           onClick={() => setColor(c)}
                         >
-                          {color === c ? <Check size={13} color="#fff" /> : null}
+                          {color === c ? <Check size={13} /> : null}
                         </button>
                       ))}
                     </div>

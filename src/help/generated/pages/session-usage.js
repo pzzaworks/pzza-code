@@ -54,7 +54,7 @@ function _createMdxContent(props) {
         children: "Cost"
       }), " and the ", _jsx(_components.strong, {
         children: "Context"
-      }), " meter in this session's status bar; every session keeps its own choice. With several agents, the meter follows the fullest context (", _jsx(_components.strong, {
+      }), " meter in this session's status bar; every session keeps its own choice, and starts with only the context on. With several agents, the meter follows the fullest context (", _jsx(_components.strong, {
         children: "Auto"
       }), "); click the dot next to another agent's context bar to keep that one in the status bar instead. Turn the whole item off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"

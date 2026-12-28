@@ -58,6 +58,9 @@
 /* Refresh sessions dialog: this Mac's sessions by workspace, each with the
    programs that start again. Neutral throughout; only focus uses the accent. */
 .rs-dialog .modal-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; }
+.rs-lead { margin: 0; color: var(--text); font-size: var(--fs-md); line-height: 1.5; }
+.rs-lead:focus { outline: none; }
+.rs-dialog.is-needed :is(.rs-row, .rs-group-head) { cursor: default; }
 .rs-intro, .rs-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
 .rs-note { margin-top: 2px; opacity: 0.85; }
 .rs-empty { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 72px; border: 1px dashed var(--hairline-strong); border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-sm); }

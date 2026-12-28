@@ -5,15 +5,15 @@ import { HAS_TAURI } from "../tauriEnv";
 
 // Beside the version in the top bar while an update needs something: Update
 // (automatic updates off), the download progress, then Restart once the new
-// version is installed. After the restart, while the terminals still run on
-// the previous version, a quiet Refresh sessions reminder takes its place: the
-// terminals move on their own once nothing runs in them, and a click moves
-// them now after asking. Hidden otherwise; checks run from the app shell.
+// version is installed. While the terminals cannot use the app's permissions
+// (they still run on the previous version, or started before a permission was
+// granted), Refresh sessions takes its place: it reopens the dialog that asked
+// at first. Hidden otherwise; checks run from the app shell.
 export function UpdateButton() {
   const status = useUpdates((s) => s.status);
   const install = useUpdates((s) => s.install);
   const relaunch = useUpdates((s) => s.relaunch);
-  const outdated = useSessionRefresh((s) => s.outdated);
+  const needed = useSessionRefresh((s) => s.needed);
   const refreshing = useSessionRefresh((s) => s.running && !s.restoring);
   if (!HAS_TAURI) return null;
 
@@ -36,9 +36,11 @@ export function UpdateButton() {
       <RotateCw size={12} strokeWidth={2.2} aria-hidden="true" />{status.restarting ? "Restarting" : "Restart"}
     </button>;
   }
-  if (outdated) {
+  if (needed) {
     return <button type="button" className="update-button update-button-pending" onClick={openRefreshSessions} disabled={refreshing}
-      title="Your terminals still run on the previous version, so they cannot use its permissions yet. They move on their own once nothing runs in them; click to refresh them now.">
+      title={needed === "update"
+        ? "Your terminals still run on the previous version, so they cannot use its permissions yet. They move on their own once nothing runs in them; click to refresh them now."
+        : "Your running terminals started before the permission you allowed, so they cannot use it yet. Click to refresh them."}>
       {refreshing ? <Loader2 size={12} className="sw-spin" aria-hidden="true" /> : <RefreshCw size={12} strokeWidth={2.2} aria-hidden="true" />}
       {refreshing ? "Refreshing" : "Refresh sessions"}
     </button>;

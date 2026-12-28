@@ -74,6 +74,17 @@ function PermissionsPage() {
             </ul>
           </section>
         </div>
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <span>Remind me to refresh sessions</span>
+            <span className="set-hint">
+              Asks again every hour while running terminals cannot use these permissions. When off, PzzaCode asks only once each time it opens.
+            </span>
+          </div>
+          <button type="button" className="switch switch-on" role="switch" aria-checked aria-label="Remind me to refresh sessions" title="Remind me to refresh sessions">
+            <span className="switch-knob" />
+          </button>
+        </div>
       </div>
     </div>
   );

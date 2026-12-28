@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Loader2, RefreshCw, RotateCcw } from "lucide-react";
 import { PERMISSIONS, PERMISSIONS_SUPPORTED } from "../state/permissions";
 import { useSetup } from "../state/setup";
+import { useStore } from "../state/store";
+import { Switch } from "../ui/Switch";
 import { useDefaultEditor } from "../state/defaultEditor";
 import { usePermissionControls } from "./Permissions";
 import { openRefreshSessions, useSessionRefresh } from "../state/sessionRefresh";
@@ -45,6 +47,7 @@ export function SetupSettings({ page }: { page: SecuritySection }) {
       body: <>
         <PermissionGuide controls={controls} />
         <SetupPermissions only={subject} controls={controls} />
+        <RefreshReminderRow />
       </>,
     };
   };
@@ -79,6 +82,16 @@ export function SetupSettings({ page }: { page: SecuritySection }) {
       </div> : null}
     </div>
     <div className="setup-settings-page">{current.body}</div>
+  </div>;
+}
+
+// The hourly question after a Later in the Refresh sessions dialog.
+function RefreshReminderRow() {
+  const on = useStore((state) => state.refreshReminder);
+  const setOn = useStore((state) => state.setRefreshReminder);
+  return <div className="settings-row">
+    <div className="settings-row-copy"><span>Remind me to refresh sessions</span><span className="set-hint">Asks again every hour while running terminals cannot use these permissions. When off, PzzaCode asks only once each time it opens.</span></div>
+    <Switch on={on} onToggle={() => setOn(!on)} title="Remind me to refresh sessions" />
   </div>;
 }
 

@@ -3,7 +3,7 @@
 // selected app window; device tools use the guarded backend directly.
 import { get, post, qs } from "./agent.js";
 import { GIT_TOOLS } from "./git-tools.js";
-
+import { appClient } from "./app-client.js";
 import { APP_TOOLS } from "./app-tools.js";
 import { SESSION_NAME_SCHEMA } from "../../server/lib/session-name.js";
 import { SESSION_AGENT_IDS } from "../../server/lib/session-agents.js";
@@ -17,21 +17,17 @@ import { SESSION_AGENT_IDS } from "../../server/lib/session-agents.js";
 // another device names devices its own way: its client carries deviceHost,
 // the name it uses for this device, so "this device" is sent as that.
 export async function killSessionInApp({ name, window, host, clientId }) {
-  const clients = await get("/app/control/clients");
-  const list = Array.isArray(clients) ? clients : [];
-  let client = list.find(item => item?.clientId === clientId);
-  if (!clientId) {
-    if (list.length === 0) throw new Error("Ending a session needs the user's confirmation in the PzzaCode app, and no app window has app control on. Ask the user to turn it on in the app, or to end the session there.");
-    if (list.length > 1) throw new Error("Several app windows are open. Pass clientId from app_list_clients to choose where the user confirms.");
-    client = list[0];
-  }
+  const client = await appClient(clientId, {
+    none: "Ending a session needs the user's confirmation in the PzzaCode app, and no app window has app control on. Ask the user to turn it on in the app, or to end the session there.",
+    several: "Several app windows are open. Pass clientId from app_list_clients to choose where the user confirms.",
+  });
   let target = host;
-  if (client && typeof client.deviceHost === "string" && client.deviceHost) {
+  if (typeof client.deviceHost === "string" && client.deviceHost) {
     if (host) throw new Error(`This app window runs on another device and knows this device as ${client.deviceHost}. Leave host blank to end a session on this device, or use app_terminate_session with the app's own device names.`);
     target = client.deviceHost;
   }
   return post("/app/control/command", {
-    clientId: client?.clientId ?? clientId,
+    clientId: client.clientId,
     action: "terminate_session",
     args: { session: typeof name === "string" ? name.trim() : name, ...(window !== undefined ? { window } : {}), ...(target ? { host: target } : {}) },
   });
@@ -51,6 +47,13 @@ const TOOLS = [
     description: "List listening ports and their process/project identities on the app host or an SSH device.",
     inputSchema: { type: "object", properties: { host: { type: "string", description: "SSH alias on the app host; blank for the app host" } } },
     run: (a) => get(`/ports/details${qs({ host: a.host })}`),
+  },
+  {
+    name: "current_session",
+    description: "Tell which PzzaCode session you run in: its name, window and folder, or inPzzaCode false outside PzzaCode. app_get_state tiles with this session and window are your own tile.",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: () => get(`/session/current${qs({ pid: process.pid })}`),
   },
   {
     name: "list_sessions",
@@ -91,7 +94,7 @@ const TOOLS = [
   {
     name: "create_session",
     description:
-      "Create a new detached tmux session on the selected device, optionally bound to a Claude/Codex account.",
+      "Create a detached tmux session on the selected device without opening it in the app, optionally bound to a Claude/Codex account. To open it as a tile, or to start an agent in it, use app_create_session.",
     inputSchema: {
       type: "object",
       properties: {

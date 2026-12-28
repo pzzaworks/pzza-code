@@ -72,7 +72,7 @@ PzzaCode is an open-source macOS app for running AI coding agents in a grid: Cla
 - **Code editor** - read and edit files beside the terminal, local or remote.
 - **Quick Chat** - ask an agent something from a dropdown without opening a tile.
 - **Voice dictation** - speak into any tile with an on-device Whisper model; the audio never leaves your Mac.
-- **MCP** - a built-in MCP server lets Claude Code, Codex, OpenCode, Cursor, Windsurf or Zed open sessions, arrange tiles and save snapshots.
+- **MCP** - a built-in MCP server lets Claude Code, Codex, OpenCode, Gemini CLI, Cursor and more open sessions, arrange tiles and save snapshots.
 
 More on how PzzaCode differs from other tools, with a source for every fact about them, is at [code.pzza.works/compare](https://code.pzza.works/compare).
 

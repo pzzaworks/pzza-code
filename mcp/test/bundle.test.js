@@ -57,7 +57,7 @@ test("packaged MCP initializes and calls the agent without installed dependencie
   const address = agent.address();
   assert.ok(address && typeof address === "object");
 
-  const client = new Client({ name: "pzza-mcp-bundle-test", version: "1.0.0" });
+  const client = new Client({ name: "claude-code", version: "1.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [path.join(mcp, "server.js")],
@@ -71,8 +71,8 @@ test("packaged MCP initializes and calls the agent without installed dependencie
   assert.match(client.getInstructions(), /Before every commit, push, or pull request, call the git_protect tool/);
 
   const { tools } = await client.listTools();
-  assert.deepEqual(tools, TOOLS.map(({ name, description, inputSchema, annotations }) => ({
-    name, description, inputSchema, ...(annotations ? { annotations } : {}),
+  assert.deepEqual(tools, TOOLS.map(({ name, description, inputSchema, annotations, _meta }) => ({
+    name, description, inputSchema, ...(annotations ? { annotations } : {}), ...(_meta ? { _meta } : {}),
   })));
   assert.ok(tools.every(tool => !tool.name.startsWith("bridge_")));
   await assert.rejects(client.callTool({ name: "bridge_list_devices", arguments: {} }), /unknown tool/);

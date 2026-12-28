@@ -99,11 +99,11 @@ test("strict UI action and argument validation rejects unsafe or unsupported req
   for (const tileId of ["devbox::my session", "session::w::2", "devbox::café"]) assert.equal(validateCommand("focus_tile", { tileId }).tileId, tileId);
 });
 
-test("MCP UI tools require explicit clients and expose no page-content automation", () => {
+test("MCP UI tools take an optional window and expose no page-content automation", () => {
   const tools = TOOLS.filter((tool) => tool.name.startsWith("app_"));
   assert.equal(tools.length, Object.keys(APP_COMMANDS).length + 1);
   assert.deepEqual(new Set(tools.filter(tool => tool.name !== "app_list_clients").map(tool => tool.name.slice(4))), new Set(Object.keys(APP_COMMANDS)));
-  for (const tool of tools.filter((tool) => tool.name !== "app_list_clients")) assert.ok(tool.inputSchema.required.includes("clientId"));
+  for (const tool of tools.filter((tool) => tool.name !== "app_list_clients")) assert.ok(tool.inputSchema.properties.clientId && !tool.inputSchema.required.includes("clientId"));
   assert.ok(!tools.some((tool) => /click|evaluate|inspect/.test(tool.name)));
 });
 

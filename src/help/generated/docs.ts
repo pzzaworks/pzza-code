@@ -90,7 +90,7 @@ export const DOCS_PAGES: Record<DocSlug, DocMeta> = {
   "sync": { title: "Sync", description: "Keep your Git projects the same on every device in one reviewed step: local work stays safe, checkouts align to their baseline and missing ones are cloned." },
   "ports": { title: "Ports", description: "Open a remote dev server on localhost, so OAuth callbacks and cookies keep working." },
   "rdp": { title: "Remote desktop", description: "Open a remote Linux desktop over SSH in one click, without exposing it to the network." },
-  "mcp": { title: "MCP", description: "PzzaCode's MCP server lets Claude Code, Codex, OpenCode, Cursor, Windsurf and Zed work with your devices, files and sessions, added to each in one click." },
+  "mcp": { title: "MCP", description: "PzzaCode's MCP server lets Claude Code, Codex, OpenCode, Gemini CLI, Cursor and more work with your devices, files and sessions, added to each in one click." },
   "shortcuts": { title: "Shortcuts", description: "The keys that move you around PzzaCode fastest: the command palette, new sessions and workspaces, switching workspaces and tiles, Tasks and Settings." },
   "terminal-keys": { title: "Terminal shortcuts", description: "Keys and clicks for terminal tiles and the editor: open links and paths, paste text or images, find in one or every terminal, and send code to the agent." },
   "tips": { title: "Tips", description: "Small habits that save time every day: worktrees for agents sharing a repository, snapshots before a reboot, quick renames and Help from the palette." },

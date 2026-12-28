@@ -7,7 +7,8 @@ import test from "node:test";
 import { build } from "esbuild";
 
 // The refresh module as the app bundles it, on an empty in-memory localStorage.
-async function loadRefresh(t) {
+// `native` answers the app's native commands; `dialogs` are the ones on screen.
+async function loadRefresh(t, { native, dialogs = [], stored = {} } = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "pzza-session-refresh-test-"));
   const globals = new Map(["navigator", "localStorage", "window", "document", "self"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   t.after(async () => {
@@ -17,17 +18,87 @@ async function loadRefresh(t) {
     }
     await rm(dir, { recursive: true, force: true });
   });
-  const storage = new Map();
+  const storage = new Map(Object.entries(stored));
   Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
   Object.defineProperty(globalThis, "self", { configurable: true, value: globalThis });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "" } });
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key),
   } });
+  if (native) window.__TAURI_INTERNALS__ = { invoke: native };
+  Object.assign(window, { reminders: [], setTimeout: (run, ms) => { if (ms > 60_000) return window.reminders.push({ run, ms }); const timer = setTimeout(run, Math.min(ms, 5)); timer.unref(); return timer; }, clearTimeout });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelectorAll: () => dialogs, addEventListener() {}, visibilityState: "visible" } });
   const outfile = path.join(dir, "refresh.mjs");
-  await build({ entryPoints: ["src/state/sessionRefresh.ts"], outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", loader: { ".css": "empty", ".svg": "empty", ".png": "empty" } });
+  await build({ stdin: { contents: 'export * from "./src/state/sessionRefresh.ts"; export { useStore } from "./src/state/store.ts";', resolveDir: process.cwd() }, outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", loader: { ".css": "empty", ".svg": "empty", ".png": "empty" } });
   return import(pathToFileURL(outfile).href);
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+// This Mac's terminal helper with one session, which counts as busy: its activity cannot be read here.
+const helper = (state) => async (command) => {
+  if (command === "local_tmux_helper") return state;
+  if (command === "tmux_list_sessions") return [{ name: "work", windows: 1 }];
+  throw new Error(`unexpected ${command}`);
+};
+
+test("terminals left on the version before an update are asked about, once no other dialog is open", async (t) => {
+  const dialogs = [{ closest: () => null }];
+  const { checkTerminalsUpdated, closeRefreshSessions, useSessionRefresh, useStore } = await loadRefresh(t, { native: helper({ outdated: true, run: "1-1" }), dialogs });
+  const stop = checkTerminalsUpdated(0);
+  await settle();
+  assert.equal(useSessionRefresh.getState().needed, "update");
+  assert.equal(useSessionRefresh.getState().dialogOpen, false);
+  dialogs.pop();
+  await settle();
+  assert.equal(useSessionRefresh.getState().dialogOpen, true);
+  // Later: the top bar keeps the reminder, and the question comes back in an hour.
+  closeRefreshSessions();
+  await settle();
+  assert.equal(useSessionRefresh.getState().dialogOpen, false);
+  assert.equal(useSessionRefresh.getState().needed, "update");
+  assert.deepEqual(window.reminders.map(({ ms }) => ms), [60 * 60 * 1000]);
+  window.reminders[0].run();
+  assert.equal(useSessionRefresh.getState().dialogOpen, true);
+  // Turned off in Settings the hour passes quietly; turned on again, the next one asks.
+  closeRefreshSessions();
+  useStore.getState().setRefreshReminder(false);
+  window.reminders[1].run();
+  assert.equal(useSessionRefresh.getState().dialogOpen, false);
+  useStore.getState().setRefreshReminder(true);
+  window.reminders[2].run();
+  assert.equal(useSessionRefresh.getState().dialogOpen, true);
+  // Refreshed meanwhile: nothing is asked any more.
+  closeRefreshSessions();
+  useSessionRefresh.setState({ needed: null });
+  window.reminders[3].run();
+  assert.equal(useSessionRefresh.getState().dialogOpen, false);
+  assert.equal(window.reminders.length, 4);
+  stop();
+  await settle();
+});
+
+test("a permission granted while terminals run is asked about, also after the app restarts, until the helper does", async (t) => {
+  const native = helper({ outdated: false, run: "7-100" });
+  const first = await loadRefresh(t, { native });
+  first.observePermissionStatuses({ fullDiskAccess: "notGranted" });
+  await settle();
+  assert.equal(first.useSessionRefresh.getState().needed, null);
+  first.observePermissionStatuses({ fullDiskAccess: "granted" });
+  await settle();
+  assert.equal(first.useSessionRefresh.getState().needed, "permission");
+  assert.equal(first.useSessionRefresh.getState().dialogOpen, true);
+  const stored = { "pzza.permissions.grantedDuring.v1": localStorage.getItem("pzza.permissions.grantedDuring.v1") };
+
+  const again = await loadRefresh(t, { native, stored });
+  t.after(again.checkTerminalsUpdated(0));
+  await settle();
+  assert.equal(again.useSessionRefresh.getState().needed, "permission");
+
+  const refreshed = await loadRefresh(t, { native: helper({ outdated: false, run: "8-200" }), stored });
+  t.after(refreshed.checkTerminalsUpdated(0));
+  await settle();
+  assert.equal(refreshed.useSessionRefresh.getState().needed, null);
+});
 
 const CONVERSATION = "0b5c2a8e-3f41-4d7a-9c1e-5a6b7c8d9e0f";
 const claude = (session, launch, extra = {}) => ({ session, window: 0, active: true, panes: 1, command: "claude", effectiveProvider: null, launch: { mode: null, account: null, ...launch }, ...extra });

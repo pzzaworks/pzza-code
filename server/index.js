@@ -59,6 +59,7 @@ import { deviceReconnectRouter } from "./lib/device-remote.js";
 import { deviceOs, doctor, sshHosts } from "./lib/system.js";
 import { DeviceAddressError, deviceAddress } from "./lib/device-address.js";
 import { mcpConfigs, mcpInstall } from "./lib/mcp.js";
+import { currentSession } from "./lib/current-session.js";
 import { createAppControl, createAppControlRouter } from "./lib/app-control.js";
 import { createRemoteAppControlRouter } from "./lib/app-control-remote.js";
 import { installAgent } from "./lib/install.js";
@@ -199,6 +200,11 @@ async function handleRequest(req, res) {
     return installAgent(body, res);
   }
   if (url.pathname === "/sessions") return json(res, 200, await listSessions());
+  if (url.pathname === "/session/current") {
+    const pid = Number(url.searchParams.get("pid"));
+    if (!Number.isInteger(pid) || pid < 2) return json(res, 400, { error: "Invalid process ID" });
+    return json(res, 200, await currentSession(pid));
+  }
   // Live current directory of a session's active pane, so the code editor can
   // root at wherever the terminal actually is right now (a fresh session, or one
   // that has cd'd since the last scan).

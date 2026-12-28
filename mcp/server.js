@@ -11,25 +11,24 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { TOOLS } from "./lib/tools.js";
+import { calledTool, listTools } from "./lib/catalog.js";
 import { toolResult } from "./lib/results.js";
 import { redactTerminalOutput } from "../server/lib/terminal-redaction.js";
-import { GIT_PROTECTION_INSTRUCTIONS } from "../server/lib/git-protection-policy.js";
+import { MCP_INSTRUCTIONS } from "../server/lib/mcp-instructions.js";
 
 const server = new Server(
   { name: "pzzacode-mcp", version: "0.2.21" },
-  { capabilities: { tools: {} }, instructions: GIT_PROTECTION_INSTRUCTIONS },
+  { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS },
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) })),
+  tools: listTools(server.getClientVersion()?.name),
 }));
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  const tool = TOOLS.find((t) => t.name === req.params.name);
-  if (!tool) throw new Error(`unknown tool: ${req.params.name}`);
+  const { tool, args } = calledTool(req.params.name, req.params.arguments);
   try {
-    const result = await tool.run(req.params.arguments ?? {});
+    const result = await tool.run(args);
     return toolResult(tool.name, result);
   } catch (e) {
     return { content: [{ type: "text", text: JSON.stringify({ error: { code: typeof e.code === "string" && /^[A-Z_]{1,80}$/.test(e.code) ? e.code : "TOOL_FAILED", status: Number.isInteger(e.status) ? e.status : 500, message: redactTerminalOutput(String(e.message || "Tool failed")).text.slice(0, 4096), ...(typeof e.requestId === "string" && /^[a-f0-9-]{36}$/.test(e.requestId) ? { requestId: e.requestId } : {}) } }) }], isError: true };

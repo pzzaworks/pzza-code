@@ -47,9 +47,11 @@ function _createMdxContent(props) {
         children: "Update"
       }), " when a new version is out and automatic updates are off, its download progress, then ", _jsx(_components.strong, {
         children: "Restart"
-      }), " once it is installed. After the restart, ", _jsx(_components.strong, {
+      }), " once it is installed. If your terminals still run on the old version after that, PzzaCode asks to refresh them, since macOS gives them no permissions until then. Choose ", _jsx(_components.strong, {
+        children: "Later"
+      }), " and ", _jsx(_components.strong, {
         children: "Refresh sessions"
-      }), " waits there until your terminals have moved to the new version; they also move on their own once nothing runs in them. In a narrow window the tools fold behind a single ", _jsx(_components.strong, {
+      }), " waits there; they also move on their own once nothing runs in them. In a narrow window the tools fold behind a single ", _jsx(_components.strong, {
         children: "Tools"
       }), " button, and you can hide any of them but Settings and New session in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"

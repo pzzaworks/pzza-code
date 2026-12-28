@@ -25,7 +25,7 @@ export function WorkspaceLook({ workspace }: { workspace: Workspace }) {
     <IconPicker value={workspace.icon} onSelect={(key) => setIcon(workspace.id, key)} />
     <div className="color-grid">
       {WORKSPACE_COLORS.map((color) => <button type="button" key={color} className="color-choice" style={{ background: color }} aria-label={`Color ${color}`} aria-pressed={workspace.color === color} onClick={() => setColor(workspace.id, color)}>
-        {workspace.color === color ? <Check size={13} color="#fff" /> : null}
+        {workspace.color === color ? <Check size={13} /> : null}
       </button>)}
     </div>
   </div>;

@@ -22,7 +22,7 @@ function _createMdxContent(props) {
         children: "Integrations"
       }), ", press ", _jsx(_components.strong, {
         children: "Add"
-      }), " next to a client: Claude Code, Codex, OpenCode, Cursor, Windsurf or Zed. For Claude Code, Codex and OpenCode, PzzaCode runs the client's own ", _jsx(_components.code, {
+      }), " next to a client: Claude Code, Codex, OpenCode, Amp, Grok Build, Gemini CLI, GitHub Copilot CLI, Qwen Code, Factory Droid, Kimi Code, Kiro CLI, Cline, Auggie, Cursor, Windsurf or Zed. For the first five, PzzaCode runs the client's own ", _jsx(_components.code, {
         children: "mcp add"
       }), " command, so that client has to be installed on this device. For the others it adds the entry to the client's config file and keeps a private backup of the original. ", _jsx(_components.strong, {
         children: "Copy"
@@ -33,6 +33,14 @@ function _createMdxContent(props) {
       }), " only works with ", _jsx(_components.strong, {
         children: "Allow app window control"
       }), " on. That switch lets connected tools read and control terminals, edit files, change settings and manage sessions in this window, so turn it on only for integrations you trust. Consequential actions still ask you to confirm in the app. File, device and session tools keep working with window control off, except ending a session: you confirm that in an app window, which needs window control on."]
+    }), "\n", _jsx(_components.p, {
+      children: "Then ask in your own words, such as \"open a new session for the API and start Codex in it\". The server tells the agent when to use PzzaCode's tools and which session it runs in. An agent that was already running learns this once you start it again."
+    }), "\n", _jsxs(_components.p, {
+      children: ["Claude Code looks tools up as it needs them, so it sees them all. Other clients get the everyday ones, for sessions, terminals, workspaces and Git, and find the rest with ", _jsx(_components.code, {
+        children: "find_tools"
+      }), " and call them with ", _jsx(_components.code, {
+        children: "run_tool"
+      }), "."]
     }), "\n", _jsx(_components.h2, {
       id: "an-agent-on-another-device",
       children: "An agent on another device"

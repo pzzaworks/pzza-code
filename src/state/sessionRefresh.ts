@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { isSessionTile, useStore } from "./store";
-import { notify } from "./notifications";
 import { noteDetectedAgents, useSessionAgents } from "./sessionAgents";
 import { PERMISSIONS, PERMISSIONS_SUPPORTED, permissionStatuses, type PermissionId, type PermissionStatus } from "./permissions";
 import { autoSavedLocalAgents } from "./workspaceSnapshots";
 import { sessionConnection } from "../connection";
 import { tileInWorkspace } from "../workspaces";
+import { dialogOnScreen } from "../shortcuts";
 import { fetchSessionActivity, type AgentLauncher, type SessionActivity } from "../serverApi";
 import { rowAgent } from "../ui/LiveSessionIcon";
 import { sessionAgentResumeCommand, type SessionAgentChoice } from "../../server/lib/session-agents.js";
@@ -21,6 +21,13 @@ import { sessionAgentResumeCommand, type SessionAgentChoice } from "../../server
 // of the local sessions (windows, folders) and the agents seen in them. When
 // the server was replaced (at launch, or while running) and sessions are
 // missing, the same restore brings them back and continues their agents' chats.
+
+/**
+ * Why the running terminals cannot use the app's permissions until they are
+ * refreshed: they still run on the version before an update, or a permission
+ * was granted after they started.
+ */
+export type RefreshReason = "update" | "permission";
 
 export interface SessionRefreshNotice {
   tone: "ok" | "fail";
@@ -38,8 +45,8 @@ interface SessionRefreshState {
   /** Bumped after each refresh so local terminals attach again. */
   generation: number;
   notice: SessionRefreshNotice | null;
-  /** The terminals still run on the version before an update and wait to move onto this one. */
-  outdated: boolean;
+  /** Set while the terminals need a full refresh to use the app's permissions. */
+  needed: RefreshReason | null;
   /** The sessions a refresh in place is working on; null while every local session refreshes (or none does). */
   sessions: string[] | null;
   /** The Refresh sessions dialog is open. */
@@ -51,7 +58,7 @@ const LOCAL_SESSIONS_KEPT = PERMISSIONS_SUPPORTED;
 // How often the saved local sessions are brought up to date.
 const RECORD_MS = 10_000;
 
-export const useSessionRefresh = create<SessionRefreshState>(() => ({ running: false, restoring: false, pending: false, generation: 0, notice: null, outdated: false, sessions: null, dialogOpen: false }));
+export const useSessionRefresh = create<SessionRefreshState>(() => ({ running: false, restoring: false, pending: false, generation: 0, notice: null, needed: null, sessions: null, dialogOpen: false }));
 
 export interface AgentResume {
   session: string;
@@ -257,12 +264,12 @@ export async function refreshLocalSessions(options: { onlyIfIdle?: boolean; prog
     const rows = await fetchSessionActivity("").catch(() => null);
     if (options.onlyIfIdle && (!rows || busySessions(rows).length)) return false;
     refreshed = true;
-    useSessionRefresh.setState({ notice: null });
+    useSessionRefresh.setState({ notice: null, dialogOpen: false });
     const detected = agentsToResume(rows, tiles);
     const agents = [...detected, ...snapshotAgents(detected, autoSavedLocalAgents())];
     const report = await invoke<RefreshReport>("local_tmux_refresh_sessions", { agents, programs: options.programs ?? [] });
-    // The restarted terminal server runs on this version.
-    useSessionRefresh.setState({ notice: reportNotice(report, refreshOk(report)), outdated: false });
+    // The restarted terminal server runs on this version, with today's permissions.
+    useSessionRefresh.setState({ notice: reportNotice(report, refreshOk(report)), needed: null });
   } catch (error) {
     useSessionRefresh.setState({ notice: { tone: "fail", message: `Sessions could not be refreshed. ${failureReason(error)}`.trim(), failed: [] } });
   } finally {
@@ -289,6 +296,48 @@ export function openRefreshSessions(): void {
 
 export function closeRefreshSessions(): void {
   useSessionRefresh.setState({ dialogOpen: false });
+  // Put off, the question comes back: the app can stay open for days.
+  if (useSessionRefresh.getState().needed) askIn(REMIND_MS, remind);
+}
+
+// How often a waiting question looks whether nothing is in its way.
+const ASK_RETRY_MS = 1000;
+// How long after a Later the question comes back.
+const REMIND_MS = 60 * 60 * 1000;
+let askTimer: number | undefined;
+
+function askIn(ms: number, ask: () => void): void {
+  window.clearTimeout(askTimer);
+  askTimer = window.setTimeout(ask, ms);
+}
+
+// Read when the hour is over, so the setting counts whenever it changes.
+function remind(): void {
+  if (useStore.getState().refreshReminder) showQuestion();
+  else if (useSessionRefresh.getState().needed) askIn(REMIND_MS, remind);
+}
+
+function showQuestion(): void {
+  const state = useSessionRefresh.getState();
+  if (!state.needed) return;
+  if (state.pending || state.running || dialogOnScreen()) askIn(ASK_RETRY_MS, showQuestion);
+  else openRefreshSessions();
+}
+
+/**
+ * Puts the Refresh sessions dialog in front of the user: without a refresh the
+ * permissions look granted but fail in every running terminal. It waits for
+ * any open dialog (Settings, setup) and for work on the sessions to finish.
+ * Dismissed, the top bar keeps the reminder and the question comes back
+ * after REMIND_MS, until the sessions are refreshed or the reminder is
+ * turned off in Settings (then it is asked once per launch).
+ */
+function askForRefresh(reason: RefreshReason): void {
+  const { needed } = useSessionRefresh.getState();
+  if (needed === reason || needed === "update") return;
+  useSessionRefresh.setState({ needed: reason });
+  // A question for the other reason is already waiting or was put off.
+  if (!needed) showQuestion();
 }
 
 /** "Refreshed 2 sessions and resumed 1 agent." */
@@ -430,13 +479,26 @@ async function localSessionsExist(): Promise<boolean> {
   return sessions.some(session => !session.name.startsWith("pzza-v-") && session.name !== "pzza-quick-chat");
 }
 
+interface HelperState {
+  /** The terminals still run on the app version before an update. */
+  outdated: boolean;
+  /** This run of the terminal helper; null when none runs. */
+  run: string | null;
+}
+
+const helperState = () => invoke<HelperState>("local_tmux_helper").catch(() => null);
+
+// The helper run that was going when a permission was granted. While that run
+// goes on, also after the app restarts, its terminals lack the permission.
+const GRANTED_DURING_KEY = "pzza.permissions.grantedDuring.v1";
+
 /**
  * Feeds every permission status read. When a permission terminals need goes
- * from not allowed to allowed while local sessions exist, a notification says
- * that running sessions get it after Refresh sessions. The sessions are never
- * restarted on their own: a restart stops every program running in them, and
- * a status read can change for reasons that are not a new grant (an update,
- * another copy of the app, a reinstalled tmux).
+ * from not allowed to allowed while local sessions exist, the Refresh
+ * sessions dialog asks to refresh them. Running programs are never stopped
+ * without that answer: a restart ends them, and a status read can change for
+ * reasons that are not a new grant (another copy of the app, a reinstalled
+ * tmux). Without sessions the terminal server just restarts.
  */
 export function observePermissionStatuses(next: Statuses): void {
   const previous = lastKnown ?? loadLastKnown();
@@ -449,16 +511,16 @@ export function observePermissionStatuses(next: Statuses): void {
   const granted = PERMISSIONS.filter(item => item.refreshSessions && next[item.id] === "granted" &&
     (previous[item.id] === "notGranted" || previous[item.id] === "denied"));
   if (!granted.length) return;
-  void localSessionsExist()
-    .then(exist => {
-      if (!exist) return;
-      const names = [...new Set(granted.map(item => item.subject === "tmux" ? `${item.label} for tmux` : item.label))].join(", ");
-      notify({
-        category: "app",
-        title: "New permission ready for new sessions",
-        body: `${names} ${granted.length > 1 ? "are" : "is"} allowed. New terminals have it now. Running sessions get it after Refresh sessions in Settings > Security, which restarts the programs running in them.`,
-        dedupeKey: `permission-granted:${granted.map(item => item.id).join(",")}`,
-      });
+  void Promise.all([localSessionsExist(), helperState()])
+    .then(async ([exist, helper]) => {
+      if (!helper?.run) return;
+      if (!exist && await refreshLocalSessions({ onlyIfIdle: true })) return;
+      try {
+        localStorage.setItem(GRANTED_DURING_KEY, helper.run);
+      } catch {
+        /* Without storage, the question is only asked while the app stays open. */
+      }
+      askForRefresh("permission");
     })
     .catch(() => { /* No local terminal server: nothing is running without it. */ });
 }
@@ -473,16 +535,16 @@ const IDLE_POLL_MS = 15_000;
  * look granted in System Settings but fail in every terminal. Moving them
  * onto the new version restarts every program in them, so it never stops
  * work without asking: when nothing runs they move right away; otherwise
- * they are marked as waiting (the top bar shows Refresh sessions beside the
- * version, which asks first) and move on their own once every local window
- * is at a shell or an idle agent (checked again right before the restart).
- * Agents then continue their own conversations.
+ * the Refresh sessions dialog asks, and after a Later (the top bar keeps the
+ * reminder) they move on their own once every local window is at a shell or
+ * an idle agent (checked again right before the restart). Agents then
+ * continue their own conversations. A permission granted since the terminals
+ * started, in this run of the app or an earlier one, is asked about too.
  */
 export function checkTerminalsUpdated(delayMs = 3000, pollMs = IDLE_POLL_MS): () => void {
   if (!LOCAL_SESSIONS_KEPT) return () => {};
   let stopped = false;
   let timer: number | undefined;
-  const outdated = () => invoke<boolean>("local_tmux_outdated").catch(() => false);
   const settled = async () => {
     // Wait for the launch restore (or a refresh started by hand) to finish.
     while (!stopped && (useSessionRefresh.getState().pending || useSessionRefresh.getState().running)) {
@@ -494,7 +556,8 @@ export function checkTerminalsUpdated(delayMs = 3000, pollMs = IDLE_POLL_MS): ()
     const state = useSessionRefresh.getState();
     if (!state.pending && !state.running) {
       // Refreshed by hand meanwhile: nothing is left on the previous version.
-      if (!await outdated()) { useSessionRefresh.setState({ outdated: false }); return; }
+      const helper = await helperState();
+      if (helper && !helper.outdated) { useSessionRefresh.setState({ needed: null }); return; }
       // A quiet look first, so tiles show no refresh while work still runs.
       const busy = await busyLocalSessions();
       if (busy && !busy.length && !stopped && await refreshLocalSessions({ onlyIfIdle: true }).catch(() => false)) return;
@@ -502,14 +565,19 @@ export function checkTerminalsUpdated(delayMs = 3000, pollMs = IDLE_POLL_MS): ()
     timer = window.setTimeout(() => void moveWhenIdle(), pollMs);
   };
   const offer = async () => {
-    if (!await outdated() || stopped) return;
+    const helper = await helperState();
+    if (!helper || stopped) return;
+    if (!helper.outdated) {
+      if (helper.run && helper.run === localStorage.getItem(GRANTED_DURING_KEY)) askForRefresh("permission");
+      return;
+    }
     await settled();
     if (stopped) return;
     const busy = await busyLocalSessions();
     // Nothing would be stopped: move them now, still checked right before the restart.
     if (busy && !busy.length && await refreshLocalSessions({ onlyIfIdle: true }).catch(() => false)) return;
     if (stopped) return;
-    useSessionRefresh.setState({ outdated: true });
+    askForRefresh("update");
     timer = window.setTimeout(() => void moveWhenIdle(), pollMs);
   };
   timer = window.setTimeout(() => void offer(), delayMs);
