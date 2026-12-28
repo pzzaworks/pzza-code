@@ -3,6 +3,7 @@ import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runti
 function _createMdxContent(props) {
   const _components = {
     a: "a",
+    h2: "h2",
     p: "p",
     strong: "strong",
     ...props.components
@@ -44,7 +45,44 @@ function _createMdxContent(props) {
         children: "Sessions"
       }), " (show or hide each one) and its ", _jsx(_components.strong, {
         children: "Snapshots"
-      }), ". Deleting a workspace moves its sessions to the default workspace, so nothing running is terminated."]
+      }), ". Any workspace can be deleted as long as one is left. Its sessions move to the default workspace, so nothing running is terminated."]
+    }), "\n", _jsx(_components.p, {
+      children: "A tile you maximize stays maximized in its workspace: switch away and back, and you find it as you left it."
+    }), "\n", _jsx(_components.h2, {
+      id: "hide-and-organize",
+      children: "Hide and organize"
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.strong, {
+        children: "Settings > Workspaces"
+      }), " lists every workspace in one place. Click a name or an icon to change it, reorder them with the arrows, and turn one off to hide it. A hidden workspace leaves the tabs and ", _jsx(_components.strong, {
+        children: "All"
+      }), " while its sessions keep running, and ", _jsx(Kbd, {
+        children: "⌘K"
+      }), " still finds it. Turn off ", _jsx(_components.strong, {
+        children: "All"
+      }), " there too if you never use it."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["The workspace marked ", _jsx(_components.strong, {
+        children: "Default"
+      }), " takes sessions that have none of their own. When you delete or hide it, the next visible one takes over."]
+    }), "\n", _jsx(_components.h2, {
+      id: "move-to-another-machine",
+      children: "Move to another machine"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Under ", _jsx(_components.strong, {
+        children: "Export and import"
+      }), ", ", _jsx(_components.strong, {
+        children: "Export file"
+      }), " or ", _jsx(_components.strong, {
+        children: "Copy"
+      }), " takes every workspace with its look, columns, saved snapshots and a snapshot of the sessions it has now. On the other machine, ", _jsx(_components.strong, {
+        children: "Import file"
+      }), " or ", _jsx(_components.strong, {
+        children: "Paste"
+      }), " adds them next to the workspaces already there. Nothing starts until you ", _jsx(_components.a, {
+        href: "/docs/snapshots",
+        children: "restore a snapshot"
+      }), "."]
     })]
   });
 }

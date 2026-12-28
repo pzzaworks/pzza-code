@@ -52,6 +52,7 @@ const SUBPAGES: Partial<Record<SettingsSectionId, { label: string; items: readon
     label: "General settings",
     items: [
       { id: "appearance", label: "Appearance" },
+      { id: "workspaces", label: "Workspaces" },
       { id: "bars", label: "Menu buttons" },
       { id: "terminal", label: "Terminal" },
       { id: "prompts", label: "Saved prompts" },

@@ -657,14 +657,8 @@ button {
   color: var(--accent-text);
   border-color: var(--accent);
 }
-.ws-delete {
-  width: 100%;
-  margin-top: 10px;
-  color: var(--danger-foreground, var(--danger));
-}
-.ws-delete:hover {
-  border-color: var(--danger);
-}
+.ws-foot { display: flex; gap: 6px; margin-top: 10px; }
+.ws-foot .btn { flex: 1 1 0; }
 .ws-add-btn {
   width: 100%;
   margin-top: 6px;
@@ -3582,8 +3576,9 @@ html.is-tile-detaching body::after {
 @keyframes terminalNudge { 50% { transform: translateX(1.5px); } }
 @keyframes terminalType { 0% { transform: scaleX(0); } 70%, 100% { transform: none; } }
 @keyframes terminalBlink { 50% { opacity: 0; } }
-/* An idle tile (IdleVeil): it darkens a second after it goes idle, so a
-   short pause between turns does not flash it, and clears under the pointer. */
+/* An idle tile (IdleVeil): it clears under the pointer. One that goes idle on
+   screen (-in) darkens a second later, so a short pause between turns does not
+   flash it; one that comes into view idle is dark at once. */
 .idle-veil {
   position: absolute;
   inset: 0;
@@ -3595,8 +3590,8 @@ html.is-tile-detaching body::after {
   pointer-events: none;
   background: color-mix(in srgb, var(--opaque-bg, var(--bg)) 74%, transparent);
   transition: opacity 0.15s ease;
-  animation: idleVeilIn 0.6s ease-out 1s backwards;
 }
+.idle-veil-in { animation: idleVeilIn 0.6s ease-out 1s backwards; }
 .tile:hover .idle-veil { opacity: 0; }
 .idle-veil .live-icon > svg { opacity: 1; }
 .idle-veil-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; color: #fff; }
@@ -4897,7 +4892,8 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
    per snapshot with its actions as icons and an inline restore preview. */
 .snap-head { display: flex; align-items: center; gap: 5px; width: 100%; padding: 2px 0; border: none; background: none; color: var(--text); font: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; }
 .snap-head .field-hint { margin-left: 2px; }
-.snap-chevron { color: var(--muted); transition: transform 0.12s; }
+.snap-head-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snap-chevron { flex: 0 0 auto; color: var(--muted); transition: transform 0.12s; }
 .snap-head[aria-expanded="true"] .snap-chevron { transform: rotate(90deg); }
 .snap-body { display: grid; gap: 8px; padding-top: 8px; }
 .snap-actions { display: flex; gap: 6px; }

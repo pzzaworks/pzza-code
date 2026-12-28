@@ -131,7 +131,7 @@ pub fn pick_and_open(app: AppHandle, kind: PickKind) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
+pub(crate) mod macos {
     use super::{finished, PickKind};
     use crate::open_files::macos::{ns_string, rust_string};
     use crate::open_files::MAIN_WINDOW;
@@ -172,7 +172,7 @@ mod macos {
 
     /// The main window's NSWindow when it can take a sheet: visible and not
     /// already showing one.
-    fn sheet_window(app: &AppHandle) -> Option<*mut AnyObject> {
+    pub(crate) fn sheet_window(app: &AppHandle) -> Option<*mut AnyObject> {
         let window = app.get_webview_window(MAIN_WINDOW)?;
         let pointer = window.ns_window().ok()?.cast::<AnyObject>();
         if pointer.is_null() {

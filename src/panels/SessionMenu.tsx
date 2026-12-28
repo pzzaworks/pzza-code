@@ -17,7 +17,7 @@ import { deviceHost } from "../devices";
 import { PathField } from "../ui/PathField";
 import { compactPath } from "../grid/compactPath";
 import { AgentIcon } from "../icons/AgentIcon";
-import { DEFAULT_WORKSPACE_ID } from "../workspaces";
+import { existingWorkspaceId } from "../workspaces";
 import { folderLabel, recentFolders, rememberFolder } from "../folderShortcuts";
 
 const DEVICE_KEY = "pzza.session.device";
@@ -83,10 +83,8 @@ export function SessionMenu({ close }: { close: () => void }) {
   const tileTitles = useStore((s) => s.tileTitles);
   const openWindow = useStore((s) => s.openWindow);
   const workspaces = useStore((s) => s.workspaces);
-  const activeWorkspaceId = useStore((s) => s.activeWorkspaceId);
   // The All view is not a workspace a session can join: start in the default one.
-  const targetWorkspaceId = workspaces.some((w) => w.id === activeWorkspaceId) ? activeWorkspaceId
-    : (workspaces.find((w) => w.id === DEFAULT_WORKSPACE_ID) ?? workspaces[0])?.id ?? DEFAULT_WORKSPACE_ID;
+  const targetWorkspaceId = useStore((s) => existingWorkspaceId(s, s.activeWorkspaceId));
   const devices = useStore((s) => s.activeDevices);
   const activeId = useStore((s) => s.activeId);
   const allSessions = useStore((s) => s.allSessions);

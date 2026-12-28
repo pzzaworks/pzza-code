@@ -7,7 +7,7 @@ import { rowAgent } from "./LiveSessionIcon";
 import { busySessions, closeRefreshSessions, refreshLocalSessions, refreshSelectedSessions, settleQuietAgents, useSessionRefresh, type ProgramRestart } from "../state/sessionRefresh";
 import { isSessionTile, useStore } from "../state/store";
 import { sessionConnection } from "../connection";
-import { DEFAULT_WORKSPACE_ID, wsKeyOf, type Workspace } from "../workspaces";
+import { tileWorkspaceId, type Workspace } from "../workspaces";
 import { fetchPaneOutputActivity, fetchPortDetails, fetchSessionActivity, type PortDetails, type SessionActivity } from "../serverApi";
 import { sessionAgent } from "../../server/lib/session-agents.js";
 
@@ -122,15 +122,16 @@ function useWorkspaceOf(): (session: string) => string | null {
   const tiles = useStore(state => state.tiles);
   const connection = useStore(state => state.connection);
   const sessionWs = useStore(state => state.sessionWs);
+  const defaultWorkspaceId = useStore(state => state.defaultWorkspaceId);
   return useMemo(() => {
     const byName = new Map<string, string>();
     for (const tile of tiles.filter(isSessionTile)) {
       if (sessionConnection(tile.host, connection).host) continue;
       const name = tile.session ?? tile.name;
-      if (!byName.has(name)) byName.set(name, sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID);
+      if (!byName.has(name)) byName.set(name, tileWorkspaceId({ sessionWs, defaultWorkspaceId }, tile));
     }
     return (session: string) => byName.get(session) ?? null;
-  }, [tiles, connection, sessionWs]);
+  }, [tiles, connection, sessionWs, defaultWorkspaceId]);
 }
 
 // A checkbox that shows "some" for a partly chosen group.

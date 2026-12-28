@@ -19,7 +19,7 @@ import { readRecentFolders } from "../folderShortcuts";
 import { requestNewSession } from "../state/newSession";
 import { DICTATION_SUPPORTED } from "../state/dictation";
 import { confirmEditorDiscard } from "../editorChanges";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "../workspaces";
+import { ALL_WORKSPACE_ID, tileInWorkspace, tileWorkspaceId, visibleWorkspaces } from "../workspaces";
 import { useWorkspaceIconSet, workspaceIcon } from "../workspaceIcons";
 import { AUTO_COLUMNS } from "../grid/autoLayout";
 import { deviceForHost, deviceHost, deviceNameFor } from "../devices";
@@ -133,6 +133,8 @@ function usePaletteItems(open: boolean): PaletteItem[] {
   const activeWorkspaceId = useStore(s => s.activeWorkspaceId);
   const activeId = useStore(s => s.activeId);
   const sessionWs = useStore(s => s.sessionWs);
+  const defaultWorkspaceId = useStore(s => s.defaultWorkspaceId);
+  const showAllWorkspace = useStore(s => s.showAllWorkspace);
   const hiddenTiles = useStore(s => s.hiddenTiles);
   const devices = useStore(s => s.devices);
   const activeDevices = useStore(s => s.activeDevices);
@@ -148,9 +150,10 @@ function usePaletteItems(open: boolean): PaletteItem[] {
   return useMemo(() => {
     if (!open) return [];
     const command = (action: string, args: Record<string, unknown> = {}) => () => runLocalAppCommand(action, args);
-    const workspaceOf = (tile: (typeof tiles)[number]) => sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID;
-    const workspaceName = (id: string) => workspaces.find(entry => entry.id === id)?.name ?? "Main";
-    const visible = tiles.filter(tile => (activeWorkspaceId === ALL_WORKSPACE_ID || workspaceOf(tile) === activeWorkspaceId) &&
+    const assignment = { workspaces, sessionWs, defaultWorkspaceId };
+    const workspaceOf = (tile: (typeof tiles)[number]) => tileWorkspaceId(assignment, tile);
+    const workspaceName = (id: string) => workspaces.find(entry => entry.id === id)?.name ?? "";
+    const visible = tiles.filter(tile => tileInWorkspace(assignment, activeWorkspaceId, tile) &&
       !hiddenTiles.includes(tile.id) && !(isSessionTile(tile) && tile.host && deviceForHost(devices, tile.host)?.disabled));
     const items: PaletteItem[] = [];
 
@@ -167,11 +170,13 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     const counts = new Map<string, number>();
     for (const tile of tiles) counts.set(workspaceOf(tile), (counts.get(workspaceOf(tile)) ?? 0) + 1);
     const count = (n: number) => `${n} session${n === 1 ? "" : "s"}`;
-    items.push({ id: "ws:all", group: "workspaces", icon: LayoutGrid, label: "All", detail: [activeWorkspaceId === ALL_WORKSPACE_ID ? "Current" : null, count(tiles.length)].filter(Boolean).join(" · "),
+    if (showAllWorkspace) items.push({ id: "ws:all", group: "workspaces", icon: LayoutGrid, label: "All", detail: [activeWorkspaceId === ALL_WORKSPACE_ID ? "Current" : null, count(tiles.filter(tile => tileInWorkspace(assignment, ALL_WORKSPACE_ID, tile)).length)].filter(Boolean).join(" · "),
       shortcut: altBadge(0), keywords: "every workspace", run: command("set_workspace", { workspaceId: ALL_WORKSPACE_ID }) });
-    workspaces.forEach((workspace, index) => items.push({ id: `ws:${workspace.id}`, group: "workspaces", icon: workspaceIcon(workspace.icon), label: workspace.name,
-      detail: [workspace.id === activeWorkspaceId ? "Current" : null, count(counts.get(workspace.id) ?? 0)].filter(Boolean).join(" · "),
-      shortcut: index < 9 ? altBadge(index + 1) : undefined, run: command("set_workspace", { workspaceId: workspace.id }) }));
+    // The digits follow the tabs, so hidden workspaces have none (see WorkspaceTabs).
+    const tabs = visibleWorkspaces(workspaces);
+    for (const workspace of workspaces) items.push({ id: `ws:${workspace.id}`, group: "workspaces", icon: workspaceIcon(workspace.icon), label: workspace.name,
+      detail: [workspace.id === activeWorkspaceId ? "Current" : null, workspace.hidden ? "Hidden" : null, count(counts.get(workspace.id) ?? 0)].filter(Boolean).join(" · "),
+      shortcut: !workspace.hidden && tabs.indexOf(workspace) < 9 ? altBadge(tabs.indexOf(workspace) + 1) : undefined, run: command("set_workspace", { workspaceId: workspace.id }) });
 
     const action = (id: string, icon: IconType | LucideIcon, label: string, run: () => unknown, extra: Partial<PaletteItem> = {}) =>
       items.push({ id: `action:${id}`, group: "actions", icon, label, run, ...extra });
@@ -288,7 +293,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     for (const section of HELP_SECTIONS) for (const topic of section.topics) items.push({ id: `help:${topic}`, group: "help", icon: section.icon, label: helpLabel(topic),
       detail: section.label, keywords: `docs guide ${topic} ${helpPage(topic).title}`, run: command("open_help", { topic }) });
     return items;
-  }, [open, tiles, tileTitles, workspaces, activeWorkspaceId, activeId, sessionWs, hiddenTiles, devices, activeDevices, allSessions, tileCode, themeId, semiTransparent, grayscale, spacing, columns, prompts, iconSet]);
+  }, [open, tiles, tileTitles, workspaces, activeWorkspaceId, activeId, sessionWs, defaultWorkspaceId, showAllWorkspace, hiddenTiles, devices, activeDevices, allSessions, tileCode, themeId, semiTransparent, grayscale, spacing, columns, prompts, iconSet]);
 }
 
 interface Props {

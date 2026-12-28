@@ -213,7 +213,7 @@ function dropStyle(tab: Rect, width = 288): CSSProperties {
 
 /**
  * The fieldnotes workspace's settings, open under its tab. fieldnotes is the
- * default workspace (renamed), which the app never offers to delete.
+ * only workspace here, and the app never offers to hide or delete the last one.
  */
 export function WorkspaceMenu({
   tab,

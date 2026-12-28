@@ -3,7 +3,9 @@ import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runti
 function _createMdxContent(props) {
   const _components = {
     a: "a",
+    code: "code",
     p: "p",
+    pre: "pre",
     strong: "strong",
     ...props.components
   }, {Kbd, SetupDemo} = _components;
@@ -11,6 +13,16 @@ function _createMdxContent(props) {
   if (!SetupDemo) _missingMdxReference("SetupDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(SetupDemo, {}), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.a, {
+        href: "/api/download/macos",
+        children: "Download PzzaCode"
+      }), " for a Mac with Apple Silicon, or install it with Homebrew:"]
+    }), "\n", _jsx(_components.pre, {
+      children: _jsx(_components.code, {
+        className: "language-bash",
+        children: "brew install --cask pzzaworks/tap/pzzacode\n"
+      })
+    }), "\n", _jsxs(_components.p, {
       children: ["The first time you open PzzaCode, a short setup fills the window before anything else. It takes about a minute and walks you through what this machine needs, one step at a time, with ", _jsx(_components.strong, {
         children: "Back"
       }), " and ", _jsx(_components.strong, {

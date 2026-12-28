@@ -74,7 +74,7 @@
    projects, links, device sessions, saved prompts): every item is its own
    rounded surface a few pixels from the next, not a flush strip between
    divider lines. Form rows (a plain .settings-row) keep the page rhythm. */
-.settings-hub-content :is(.notification-list > .notification-row, .bar-item-list > .bar-item-row, .mcp-list > .mcp-row, .pj-card, .dv-list > .dv-list-row, .about-links > .about-resource, .prompt-list > .prompt-row) { border: 1px solid var(--hairline); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-alt) 22%, transparent); }
+.settings-hub-content :is(.notification-list > .notification-row, .bar-item-list > .bar-item-row, .ws-set-list > .ws-set-row, .mcp-list > .mcp-row, .pj-card, .dv-list > .dv-list-row, .about-links > .about-resource, .prompt-list > .prompt-row) { border: 1px solid var(--hairline); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-alt) 22%, transparent); }
 /* Items that open something answer the pointer. */
 .settings-hub-content :is(.notification-list > .notification-row, .about-links > .about-resource, .pj-card) { transition: background 120ms, border-color 120ms; }
 .settings-hub-content :is(.notification-list > .notification-row, .about-links > .about-resource):hover { border-color: var(--hairline-strong); background: color-mix(in srgb, var(--surface-alt) 45%, transparent); }
@@ -411,6 +411,24 @@
 .settings-hub-content .bar-item-label { display: flex; flex: 1 1 auto; flex-direction: column; gap: 1px; min-width: 0; font-size: var(--fs-md); }
 .settings-hub-content .bar-item-row .switch:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .settings-hub-content .bar-item-list { transition: none; } }
+/* Workspaces (Settings > General): All and every workspace as a row with its
+   switch, edited in place like its tab's own settings; below, each
+   workspace's snapshots, folded. */
+.settings-hub-content .ws-set-intro { margin-bottom: 12px; }
+.settings-hub-content .ws-set-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.settings-hub-content .ws-set-row { padding: 8px 12px 8px 10px; }
+.settings-hub-content .ws-set-line { display: flex; align-items: center; gap: 12px; }
+.settings-hub-content .ws-set-copy { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; min-width: 0; }
+.settings-hub-content .ws-set-row :is(.ws-name, .ws-name-input, .ws-set-all-name) { flex: 0 1 auto; max-width: 100%; margin: 0 0 0 -5px; padding: 1px 5px; font-size: var(--fs-md); font-weight: 500; line-height: 1.45; }
+.settings-hub-content .ws-set-row .ws-name-input { width: 100%; padding: 0 4px; }
+.settings-hub-content .ws-set-all-icon { display: inline-flex; flex: 0 0 34px; align-items: center; justify-content: center; height: 34px; color: var(--muted); }
+.settings-hub-content .ws-set-row.is-hidden :is(.ws-chip-avatar, .ws-set-copy) { opacity: 0.55; }
+.settings-hub-content .ws-set-actions { display: flex; flex: 0 0 auto; gap: 2px; }
+.settings-hub-content .ws-set-row .switch:disabled { opacity: 0.5; cursor: default; }
+.settings-hub-content .ws-set-row .ws-picker { margin: 12px 0 4px; }
+.settings-hub-content .ws-set-snapshots { display: grid; gap: 10px; }
+.settings-hub-content .ws-set-snapshots .snap-actions { flex-wrap: wrap; }
+.settings-hub-content .ws-set-snapshots .snap-actions .btn { flex: 0 0 auto; }
 /* Light: setup cards sit in the panel's own surface instead of a solid white
    that glares against the translucent Settings glass. */
 :root[data-appearance="light"] .setup-settings {

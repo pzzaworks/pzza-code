@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     li: "li",
     p: "p",
     strong: "strong",
@@ -21,7 +22,10 @@ function _createMdxContent(props) {
       children: ["\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "General"
-        }), ": Appearance (theme, grayscale, the animated background, spacing and transparency), Menu buttons, Terminal and Saved prompts. On a Mac also Dictation, and Power, which keeps agents running while the Mac would sleep."]
+        }), ": Appearance (theme, grayscale, the animated background, spacing and transparency), ", _jsx(_components.a, {
+          href: "/docs/workspaces",
+          children: "Workspaces"
+        }), " (hide, reorder, export and their snapshots), Menu buttons, Terminal and Saved prompts. On a Mac also Dictation, and Power, which keeps agents running while the Mac would sleep."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Notifications"

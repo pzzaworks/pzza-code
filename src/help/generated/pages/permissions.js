@@ -38,7 +38,9 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Running terminals only pick up new permissions once you press ", _jsx(_components.strong, {
         children: "Refresh sessions"
-      }), ": output, folders and agent chats come back, but programs running in them stop. Its dialog can also refresh only the sessions you choose, or with ", _jsx(_components.strong, {
+      }), ": output, folders and agent chats come back, but programs running in them stop. A Claude Code session in ", _jsx(_components.strong, {
+        children: "Bypass"
+      }), " comes back in Bypass, and one that asks for permission still asks. Its dialog can also refresh only the sessions you choose, or with ", _jsx(_components.strong, {
         children: "Refresh idle"
       }), " only those at a prompt or with an idle agent, but new permissions need ", _jsx(_components.strong, {
         children: "Refresh all"

@@ -12,59 +12,61 @@ import page6 from "./pages/palette.js";
 import page7 from "./pages/settings.js";
 import page8 from "./pages/run-multiple-claude-code-sessions.js";
 import page9 from "./pages/claude-code-git-worktrees.js";
-import page10 from "./pages/compare-claude-code-and-codex.js";
-import page11 from "./pages/send-one-prompt-to-multiple-agents.js";
-import page12 from "./pages/run-claude-code-over-ssh.js";
-import page13 from "./pages/keep-claude-code-running.js";
-import page14 from "./pages/claude-code-permission-prompts.js";
-import page15 from "./pages/track-claude-code-usage-limits.js";
-import page16 from "./pages/move-claude-code-session-to-another-machine.js";
-import page17 from "./pages/migrate-from-conductor.js";
-import page18 from "./pages/tiles.js";
-import page19 from "./pages/controls.js";
-import page20 from "./pages/detach.js";
-import page21 from "./pages/focus.js";
-import page22 from "./pages/layout.js";
-import page23 from "./pages/spacing.js";
-import page24 from "./pages/workspaces.js";
-import page25 from "./pages/snapshots.js";
-import page26 from "./pages/restore.js";
-import page27 from "./pages/broadcast.js";
-import page28 from "./pages/git.js";
-import page29 from "./pages/ci.js";
-import page30 from "./pages/shared-branch.js";
-import page31 from "./pages/worktrees.js";
-import page32 from "./pages/land.js";
-import page33 from "./pages/changes.js";
-import page34 from "./pages/review.js";
-import page35 from "./pages/links.js";
-import page36 from "./pages/paths.js";
-import page37 from "./pages/paste.js";
-import page38 from "./pages/drop.js";
-import page39 from "./pages/find.js";
-import page40 from "./pages/search.js";
-import page41 from "./pages/prompts.js";
-import page42 from "./pages/editor.js";
-import page43 from "./pages/tasks.js";
-import page44 from "./pages/best-of-n.js";
-import page45 from "./pages/quickchat.js";
-import page46 from "./pages/agent-tools.js";
-import page47 from "./pages/notifications.js";
-import page48 from "./pages/usage.js";
-import page49 from "./pages/session-usage.js";
-import page50 from "./pages/multiaccount.js";
-import page51 from "./pages/handoff.js";
-import page52 from "./pages/dictation.js";
-import page53 from "./pages/languages.js";
-import page54 from "./pages/devices.js";
-import page55 from "./pages/devices-hub.js";
-import page56 from "./pages/sync.js";
-import page57 from "./pages/ports.js";
-import page58 from "./pages/rdp.js";
-import page59 from "./pages/mcp.js";
-import page60 from "./pages/shortcuts.js";
-import page61 from "./pages/terminal-keys.js";
-import page62 from "./pages/tips.js";
+import page10 from "./pages/use-claude-code-and-codex-together.js";
+import page11 from "./pages/compare-claude-code-and-codex.js";
+import page12 from "./pages/send-one-prompt-to-multiple-agents.js";
+import page13 from "./pages/run-claude-code-over-ssh.js";
+import page14 from "./pages/keep-claude-code-running.js";
+import page15 from "./pages/claude-code-permission-prompts.js";
+import page16 from "./pages/track-claude-code-usage-limits.js";
+import page17 from "./pages/use-two-claude-code-accounts.js";
+import page18 from "./pages/move-claude-code-session-to-another-machine.js";
+import page19 from "./pages/migrate-from-conductor.js";
+import page20 from "./pages/tiles.js";
+import page21 from "./pages/controls.js";
+import page22 from "./pages/detach.js";
+import page23 from "./pages/focus.js";
+import page24 from "./pages/layout.js";
+import page25 from "./pages/spacing.js";
+import page26 from "./pages/workspaces.js";
+import page27 from "./pages/snapshots.js";
+import page28 from "./pages/restore.js";
+import page29 from "./pages/broadcast.js";
+import page30 from "./pages/git.js";
+import page31 from "./pages/ci.js";
+import page32 from "./pages/shared-branch.js";
+import page33 from "./pages/worktrees.js";
+import page34 from "./pages/land.js";
+import page35 from "./pages/changes.js";
+import page36 from "./pages/review.js";
+import page37 from "./pages/links.js";
+import page38 from "./pages/paths.js";
+import page39 from "./pages/paste.js";
+import page40 from "./pages/drop.js";
+import page41 from "./pages/find.js";
+import page42 from "./pages/search.js";
+import page43 from "./pages/prompts.js";
+import page44 from "./pages/editor.js";
+import page45 from "./pages/tasks.js";
+import page46 from "./pages/best-of-n.js";
+import page47 from "./pages/quickchat.js";
+import page48 from "./pages/agent-tools.js";
+import page49 from "./pages/notifications.js";
+import page50 from "./pages/usage.js";
+import page51 from "./pages/session-usage.js";
+import page52 from "./pages/multiaccount.js";
+import page53 from "./pages/handoff.js";
+import page54 from "./pages/dictation.js";
+import page55 from "./pages/languages.js";
+import page56 from "./pages/devices.js";
+import page57 from "./pages/devices-hub.js";
+import page58 from "./pages/sync.js";
+import page59 from "./pages/ports.js";
+import page60 from "./pages/rdp.js";
+import page61 from "./pages/mcp.js";
+import page62 from "./pages/shortcuts.js";
+import page63 from "./pages/terminal-keys.js";
+import page64 from "./pages/tips.js";
 
 /** Every page's compiled content, by its docs slug. */
 export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
@@ -78,57 +80,59 @@ export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
   "settings": page7,
   "run-multiple-claude-code-sessions": page8,
   "claude-code-git-worktrees": page9,
-  "compare-claude-code-and-codex": page10,
-  "send-one-prompt-to-multiple-agents": page11,
-  "run-claude-code-over-ssh": page12,
-  "keep-claude-code-running": page13,
-  "claude-code-permission-prompts": page14,
-  "track-claude-code-usage-limits": page15,
-  "move-claude-code-session-to-another-machine": page16,
-  "migrate-from-conductor": page17,
-  "tiles": page18,
-  "controls": page19,
-  "detach": page20,
-  "focus": page21,
-  "layout": page22,
-  "spacing": page23,
-  "workspaces": page24,
-  "snapshots": page25,
-  "restore": page26,
-  "broadcast": page27,
-  "git": page28,
-  "ci": page29,
-  "shared-branch": page30,
-  "worktrees": page31,
-  "land": page32,
-  "changes": page33,
-  "review": page34,
-  "links": page35,
-  "paths": page36,
-  "paste": page37,
-  "drop": page38,
-  "find": page39,
-  "search": page40,
-  "prompts": page41,
-  "editor": page42,
-  "tasks": page43,
-  "best-of-n": page44,
-  "quickchat": page45,
-  "agent-tools": page46,
-  "notifications": page47,
-  "usage": page48,
-  "session-usage": page49,
-  "multiaccount": page50,
-  "handoff": page51,
-  "dictation": page52,
-  "languages": page53,
-  "devices": page54,
-  "devices-hub": page55,
-  "sync": page56,
-  "ports": page57,
-  "rdp": page58,
-  "mcp": page59,
-  "shortcuts": page60,
-  "terminal-keys": page61,
-  "tips": page62,
+  "use-claude-code-and-codex-together": page10,
+  "compare-claude-code-and-codex": page11,
+  "send-one-prompt-to-multiple-agents": page12,
+  "run-claude-code-over-ssh": page13,
+  "keep-claude-code-running": page14,
+  "claude-code-permission-prompts": page15,
+  "track-claude-code-usage-limits": page16,
+  "use-two-claude-code-accounts": page17,
+  "move-claude-code-session-to-another-machine": page18,
+  "migrate-from-conductor": page19,
+  "tiles": page20,
+  "controls": page21,
+  "detach": page22,
+  "focus": page23,
+  "layout": page24,
+  "spacing": page25,
+  "workspaces": page26,
+  "snapshots": page27,
+  "restore": page28,
+  "broadcast": page29,
+  "git": page30,
+  "ci": page31,
+  "shared-branch": page32,
+  "worktrees": page33,
+  "land": page34,
+  "changes": page35,
+  "review": page36,
+  "links": page37,
+  "paths": page38,
+  "paste": page39,
+  "drop": page40,
+  "find": page41,
+  "search": page42,
+  "prompts": page43,
+  "editor": page44,
+  "tasks": page45,
+  "best-of-n": page46,
+  "quickchat": page47,
+  "agent-tools": page48,
+  "notifications": page49,
+  "usage": page50,
+  "session-usage": page51,
+  "multiaccount": page52,
+  "handoff": page53,
+  "dictation": page54,
+  "languages": page55,
+  "devices": page56,
+  "devices-hub": page57,
+  "sync": page58,
+  "ports": page59,
+  "rdp": page60,
+  "mcp": page61,
+  "shortcuts": page62,
+  "terminal-keys": page63,
+  "tips": page64,
 };

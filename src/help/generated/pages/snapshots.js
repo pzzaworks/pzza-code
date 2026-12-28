@@ -11,7 +11,9 @@ function _createMdxContent(props) {
     children: [_jsx(SnapshotDemo, {}), "\n", _jsxs(_components.p, {
       children: ["A snapshot remembers a workspace: each session's device, folder, agent and mode, the branch it was on, and the layout (tile order, sizes, titles, hidden tiles, open editors and columns). To find them, click the active workspace tab and unfold ", _jsx(_components.strong, {
         children: "Snapshots"
-      }), "."]
+      }), ", or open ", _jsx(_components.strong, {
+        children: "Settings > Workspaces"
+      }), " for those of every workspace, deleted ones included."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Save current"
@@ -27,7 +29,7 @@ function _createMdxContent(props) {
         children: "Copy to share"
       }), " on the snapshot, then ", _jsx(_components.strong, {
         children: "Paste snapshot"
-      }), " in PzzaCode on the other machine to add it there."]
+      }), " in PzzaCode on the other machine to add it there. In Settings you can also export a snapshot to a file and import it again."]
     }), "\n", _jsxs(_components.p, {
       children: ["You do not have to remember to save. Every workspace keeps an ", _jsx(_components.strong, {
         children: "Auto-saved"

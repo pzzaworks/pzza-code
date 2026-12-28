@@ -1,12 +1,12 @@
-import type { Tile, TileCodeLayout, TransparencyOptions, useStore } from "./state/store";
-import { wsKeyOf } from "./workspaces";
+import type { TileCodeLayout, TransparencyOptions, useStore } from "./state/store";
+import { tileInWorkspace, tileWorkspaceId, wsKeyOf } from "./workspaces";
 import { findTheme } from "./theme/themes";
 import { APP_COMMANDS, validateAppCommand } from "../server/lib/app-control-schema.js";
 
 export type AppControlStore = Pick<ReturnType<typeof useStore.getState>,
   | "tiles" | "activeId" | "activeWorkspaceId" | "connection" | "sessionWs" | "hiddenTiles" | "tileTitles" | "tileCode" | "workspaceColumns" | "defaultColumns"
   | "setActive" | "setWorkspace" | "unhideTile" | "toggleTileCode" | "setTileCodeRoot" | "setTileCodePath" | "setTileCodeLayout" | "setColumns" | "openSession" | "openWindow"
-  | "workspaces" | "addWorkspace" | "removeWorkspace" | "renameWorkspace" | "setWorkspaceIcon" | "setWorkspaceColor" | "reorderWorkspace" | "assignSession"
+  | "workspaces" | "defaultWorkspaceId" | "showAllWorkspace" | "setShowAllWorkspace" | "setWorkspaceHidden" | "addWorkspace" | "removeWorkspace" | "renameWorkspace" | "setWorkspaceIcon" | "setWorkspaceColor" | "reorderWorkspace" | "assignSession"
   | "hideTile" | "closeTile" | "reorderTile" | "setTileSpan" | "tileSpan" | "devices" | "activeDevices" | "addDevice" | "removeDevice" | "renameDevice" | "setHost" | "loadSessions"
   | "refreshing"
   | "themeId" | "setTheme" | "fontSize" | "setFontSize" | "cursorBlink" | "setCursorBlink" | "copyOnSelect" | "setCopyOnSelect" | "terminalScrollbar" | "setTerminalScrollbar" | "idleShade" | "setIdleShade" | "osc52Clipboard" | "setOsc52Clipboard"
@@ -15,7 +15,6 @@ export type AppControlStore = Pick<ReturnType<typeof useStore.getState>,
 export interface AppControlContext {
   getState(): AppControlStore;
   hasUnsavedEditor(tileId: string): boolean;
-  defaultWorkspaceId: string;
   allWorkspaceId: string;
   isWorkspaceIcon?(icon: string): boolean;
   executeRuntime?(action: string, args: Record<string, unknown>): unknown;
@@ -32,10 +31,6 @@ function layout(value: unknown): TileCodeLayout {
   if (value !== "full" && value !== "side-by-side" && value !== "stacked") throw new Error("Unknown panel layout.");
   return value;
 }
-function workspaceFor(state: AppControlStore, tile: Tile, fallback: string): string {
-  const key = wsKeyOf(tile);
-  return state.sessionWs[key] ?? fallback;
-}
 
 export function appControlSnapshot(context: AppControlContext) {
   const state = context.getState();
@@ -43,6 +38,9 @@ export function appControlSnapshot(context: AppControlContext) {
     actions: Object.keys(APP_COMMANDS),
     runtime: context.readRuntime?.() ?? {},
     workspaces: state.workspaces ?? [],
+    // Where sessions without a workspace of their own belong.
+    defaultWorkspaceId: state.defaultWorkspaceId,
+    allWorkspaceShown: state.showAllWorkspace,
     devices: state.devices?.map(({ id, name, host, user, disabled }) => ({ id, name, host, user, disabled: !!disabled })) ?? [],
     appearance: { theme: state.themeId, fontSize: state.fontSize, cursorBlink: state.cursorBlink, copyOnSelect: state.copyOnSelect, scrollbar: state.terminalScrollbar, dimIdleSessions: state.idleShade, osc52Clipboard: state.osc52Clipboard, semiTransparent: state.semiTransparent, grayscale: state.grayscale, animatedBackground: state.animatedBackground, spacing: state.spacing, ...state.transparencyOptions },
     sessionsRefreshing: state.refreshing ?? false,
@@ -59,7 +57,7 @@ export function appControlSnapshot(context: AppControlContext) {
         ...(tile.kind === "file"
           ? tile.folder !== undefined ? { kind: "folder" as const, folder: tile.folder, host: tile.host ?? "" } : { kind: "file" as const, file: tile.file, host: tile.host ?? "" }
           : { kind: "session" as const, session: tile.session ?? tile.name, window: tile.window, host: tile.host ?? state.connection.host ?? "" }),
-        workspaceId: workspaceFor(state, tile, context.defaultWorkspaceId),
+        workspaceId: tileWorkspaceId(state, tile),
         hidden: state.hiddenTiles.includes(tile.id),
         // Sizes are kept per workspace: this is the one the active workspace lays it out with.
         span: state.tileSpan[state.activeWorkspaceId]?.[tile.id] ?? { c: 1, r: 1 },
@@ -88,12 +86,22 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
   const icon = args.icon === undefined ? undefined : text(args.icon, "icon");
   if (icon !== undefined && !context.isWorkspaceIcon?.(icon)) throw new Error("Unknown workspace icon.");
   switch (action) {
-    case "set_workspace": state.setWorkspace(workspace(args.workspaceId, true)); return appControlSnapshot(context);
+    case "set_workspace":
+      if (args.workspaceId === context.allWorkspaceId && !state.showAllWorkspace) throw new Error("All is turned off. Turn it on with configure_workspace first.");
+      state.setWorkspace(workspace(args.workspaceId, true));
+      return appControlSnapshot(context);
     case "create_workspace":
       state.addWorkspace(text(args.name, "name"), icon, args.color as string | undefined);
       return appControlSnapshot(context);
     case "configure_workspace": {
+      if (args.workspaceId === context.allWorkspaceId) {
+        if (args.name !== undefined || icon !== undefined || args.color !== undefined) throw new Error("All can only be hidden or shown.");
+        if (args.hidden !== undefined) state.setShowAllWorkspace(!args.hidden);
+        return appControlSnapshot(context);
+      }
       const id = workspace(args.workspaceId);
+      if (args.hidden === true && state.workspaces.every(item => item.id === id || item.hidden)) throw new Error("The last visible workspace cannot be hidden.");
+      if (args.hidden !== undefined) state.setWorkspaceHidden(id, args.hidden as boolean);
       if (args.name !== undefined) state.renameWorkspace(id, args.name as string);
       if (icon !== undefined) state.setWorkspaceIcon(id, icon);
       if (args.color !== undefined) state.setWorkspaceColor(id, args.color as string);
@@ -101,7 +109,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
     }
     case "delete_workspace": {
       const id = workspace(args.workspaceId);
-      if (id === context.defaultWorkspaceId || state.workspaces.find(item => item.id === id)?.system || state.workspaces.length < 2) throw new Error("The default or system workspace cannot be deleted.");
+      if (state.workspaces.length < 2) throw new Error("The last workspace cannot be deleted.");
       state.removeWorkspace(id);
       return appControlSnapshot(context);
     }
@@ -210,8 +218,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
   // A file or folder tile has no terminal: its editor only ever fills the tile.
   if (tile.kind === "file" && nextLayout && nextLayout !== "full") throw new Error("A file or folder tile has no terminal to split with. Open a terminal in it first.");
   const focus = () => {
-    const workspace = workspaceFor(state, tile, context.defaultWorkspaceId);
-    if (state.activeWorkspaceId !== context.allWorkspaceId && state.activeWorkspaceId !== workspace) state.setWorkspace(workspace);
+    if (!tileInWorkspace(state, state.activeWorkspaceId, tile)) state.setWorkspace(tileWorkspaceId(state, tile));
     if (state.hiddenTiles.includes(id)) state.unhideTile(id);
     state.setActive(id);
   };

@@ -23,7 +23,7 @@ import { ContextMenu } from "../ui/ContextMenu";
 import { Modal } from "../ui/Modal";
 import { Tooltip } from "../ui/Tooltip";
 import { useWorkspaceIconSet, workspaceIcon } from "../workspaceIcons";
-import { DEFAULT_WORKSPACE_ID, wsKeyOf } from "../workspaces";
+import { tileWorkspaceId } from "../workspaces";
 import { bridgeStoreToMain } from "./storeBridge";
 import { DockIcon } from "./DockIcon";
 import "./TileWindow.css";
@@ -55,7 +55,7 @@ const UNSAVED_POLL_MS = 1000;
 function currentWorkspace(tileId: string): string {
   const state = useStore.getState();
   const tile = sessionTileById(state.tiles, tileId);
-  return tile ? state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID : DEFAULT_WORKSPACE_ID;
+  return tile ? tileWorkspaceId(state, tile) : state.defaultWorkspaceId;
 }
 
 /** Puts the tile back in the grid, once any unsaved edits here are saved or let go. */
@@ -180,7 +180,7 @@ function ReattachMenu({ tileId, onMove }: { tileId: string; onMove: (workspaceId
   const workspaces = useStore((state) => state.workspaces);
   const current = useStore((state) => {
     const tile = sessionTileById(state.tiles, tileId);
-    return tile ? state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID : DEFAULT_WORKSPACE_ID;
+    return tile ? tileWorkspaceId(state, tile) : state.defaultWorkspaceId;
   });
   useWorkspaceIconSet();
   useEffect(() => {

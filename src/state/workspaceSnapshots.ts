@@ -6,7 +6,7 @@ import { runLocalAppCommand } from "../appControl";
 import { fetchGitStatus } from "../serverApi";
 import { agentCanContinue, sessionAgent, sessionAgentCommand, type SessionAgentChoice } from "../../server/lib/session-agents.js";
 import { runningAgent, sessionAtShell } from "../ui/LiveSessionIcon";
-import { DEFAULT_WORKSPACE_ID, wsKeyOf } from "../workspaces";
+import { tileWorkspaceId } from "../workspaces";
 import { localSessionWorkRunning } from "./localSessionWork";
 import {
   SNAPSHOT_LIMIT_MESSAGE,
@@ -83,7 +83,7 @@ function captureWorkspace(state: AppState, workspaceId: string): (Pick<Workspace
   const input = {
     // Snapshots relaunch sessions; file tiles are not part of them.
     tiles: state.tiles.filter(isSessionTile),
-    workspaceOf: (tile: AppState["tiles"][number]) => state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID,
+    workspaceOf: (tile: AppState["tiles"][number]) => tileWorkspaceId(state, tile),
     workspaceId,
     devices: state.devices,
     sessionPaths: Object.fromEntries(state.allSessions.map(session => [session.name, session.path])),
@@ -181,6 +181,31 @@ export function importWorkspaceSnapshot(text: string, workspaceId: string): Work
   return snapshot;
 }
 
+/**
+ * The workspace as it is now, as a snapshot that is not saved (see
+ * workspaceTransfer), with what its auto-save knows about branches, folders
+ * and agents. Null when it has no sessions.
+ */
+export function currentWorkspaceSnapshot(workspaceId: string, name: string): WorkspaceSnapshot | null {
+  const captured = captureWorkspace(useStore.getState(), workspaceId);
+  if (!captured) return null;
+  const autoSaved = useWorkspaceSnapshots.getState().snapshots.find(snapshot => snapshot.auto && snapshot.workspaceId === workspaceId && snapshot.name === AUTO_SNAPSHOT_NAME);
+  const sessions = keepKnownDetails(captured.sessions, autoSaved?.sessions, captured.listedOnly);
+  return { id: crypto.randomUUID(), workspaceId, name: name.slice(0, 80), createdAt: Date.now(), sessions, ...(captured.columns !== undefined ? { columns: captured.columns } : {}) };
+}
+
+/** Adds imported snapshots, first ones first, while there is room for snapshots saved by hand. Returns how many were left out. */
+export function addImportedSnapshots(added: readonly WorkspaceSnapshot[]): number {
+  let snapshots = useWorkspaceSnapshots.getState().snapshots;
+  let left = 0;
+  for (const snapshot of added) {
+    if (canAddManualSnapshot(snapshots)) snapshots = [...snapshots, snapshot];
+    else left++;
+  }
+  if (left < added.length) persist(capSnapshots(snapshots));
+  return left;
+}
+
 // One auto-saved snapshot per workspace, replaced when the workspace changed
 // (branches, recorded afterwards, are not a change). It never forgets a
 // session's folder or agent that the live state lost (see keepKnownDetails),
@@ -200,7 +225,7 @@ function autoSave(state: AppState, workspaceId: string, name = AUTO_SNAPSHOT_NAM
 }
 
 // The state a snapshot is captured from (see captureWorkspace).
-const CAPTURED = ["tiles", "workspaces", "sessionWs", "devices", "allSessions", "tileSpan", "tileTitles", "hiddenTiles", "tileCode", "workspaceColumns", "defaultColumns"] as const satisfies readonly (keyof AppState)[];
+const CAPTURED = ["tiles", "workspaces", "defaultWorkspaceId", "sessionWs", "devices", "allSessions", "tileSpan", "tileTitles", "hiddenTiles", "tileCode", "workspaceColumns", "defaultColumns"] as const satisfies readonly (keyof AppState)[];
 
 /**
  * Keeps an auto-saved snapshot of every workspace: within a few minutes of a

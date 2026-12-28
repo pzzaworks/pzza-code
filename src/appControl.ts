@@ -15,7 +15,7 @@ import { executeAppControlRuntime, readAppControlRuntime, runAppControlExecution
 import { ensureWorkspaceIcon, hasIcon } from "./workspaceIcons";
 import { HAS_TAURI } from "./tauriEnv";
 import { hasUnsavedEditors } from "./editorChanges";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID } from "./workspaces";
+import { ALL_WORKSPACE_ID } from "./workspaces";
 import { executeAppControl, type AppControlContext } from "./appControlCommands";
 import { pollAppControl, registerAppControl, reportAppControl, unregisterAppControl, type AppControlOutcome } from "./serverApi";
 
@@ -25,7 +25,6 @@ function storedEnabled(): boolean {
 const context: AppControlContext = {
   getState: useStore.getState,
   hasUnsavedEditor: (id) => hasUnsavedEditors([id]),
-  defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
   allWorkspaceId: ALL_WORKSPACE_ID,
   isWorkspaceIcon: hasIcon,
   executeRuntime: executeAppControlRuntime,

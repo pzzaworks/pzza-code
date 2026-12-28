@@ -17,7 +17,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Click it to open the panel. Each agent gets a card with its cost, its input, output and cache tokens, and a ", _jsx(_components.strong, {
         children: "Context"
-      }), " bar with how much of its context window it has used. Claude Code and Codex show the bar with a percentage, while Gemini, Qwen, Kimi and Pi show their context as a token count. Costs are API price estimates from local token counts, not what you are billed."]
+      }), " bar with how much of its context window it has used. Claude Code and Codex show the bar with a percentage, while Gemini, Qwen, Kimi and Pi show their context as a token count. A Claude model released after your version of PzzaCode still shows both: its context window is assumed to match the current Claude models, its cost is estimated from the previous model of its family, and the tooltip says when a value is assumed. Costs are API price estimates from local token counts, not what you are billed."]
     }), "\n", _jsx(_components.h2, {
       id: "compact",
       children: "Compact"
@@ -54,7 +54,7 @@ function _createMdxContent(props) {
         children: "Cost"
       }), " and the ", _jsx(_components.strong, {
         children: "Context"
-      }), " meter in the status bar. With several agents, the meter follows the fullest context (", _jsx(_components.strong, {
+      }), " meter in this session's status bar; every session keeps its own choice. With several agents, the meter follows the fullest context (", _jsx(_components.strong, {
         children: "Auto"
       }), "); click the dot next to another agent's context bar to keep that one in the status bar instead. Turn the whole item off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"

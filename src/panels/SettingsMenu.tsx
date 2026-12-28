@@ -11,6 +11,7 @@ import { setPushToTalk, setPushToTalkMode, usePushToTalk } from "../state/pushTo
 import dictationLicenses from "../dictation-licenses.txt?raw";
 import { ThemeSelect } from "./ThemeSettings";
 import { PromptSettings } from "./PromptSettings";
+import { WorkspacesSettings } from "./WorkspacesSettings";
 import { DictationLanguageSelect, SpeechLanguagesSelect } from "../ui/DictationLanguageSelect";
 import type { GeneralSection } from "./settingsSections";
 import { Select } from "../ui/Select";
@@ -25,6 +26,7 @@ export function SettingsMenu({ section }: { section: GeneralSection }) {
   return (
     <div className="settings-page general-settings">
       {section === "appearance" && <AppearanceSection />}
+      {section === "workspaces" && <WorkspacesSettings />}
       {section === "bars" && <BarsSection />}
       {section === "terminal" && <TerminalSection />}
       {section === "prompts" && <PromptSettings />}

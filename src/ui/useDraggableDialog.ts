@@ -1,12 +1,17 @@
 import { useEffect, type RefObject } from "react";
 
-// Lets people move a dialog by its title bar. The offset lives in the CSS
+// Lets people move a dialog by its title bar, and put it back where it opened
+// with a double-click on it. The offset lives in the CSS
 // `translate` property, which composes with the dialog's own `transform`
 // open animation, and is dropped when the dialog closes, so every dialog
 // opens centered again. Controls in the title bar (Close) keep their clicks.
 const INTERACTIVE = "button, input, select, textarea, a[href], [role='button'], [contenteditable='true']";
 // Room kept between a dragged dialog and the window edges.
 const MARGIN = 8;
+// Pointer capture and a prevented pointerdown make native dblclick unreliable
+// across engines, so two presses close in time and space count as one.
+const DOUBLE_PRESS_MS = 400;
+const DOUBLE_PRESS_PX = 6;
 
 interface Offset { x: number; y: number }
 
@@ -25,6 +30,9 @@ export function useDraggableDialog(open: boolean, dialog: RefObject<HTMLElement>
     if (!open || !element || !handle) return;
     let offset: Offset = { x: 0, y: 0 };
     let drag: { pointerId: number; startX: number; startY: number; from: Offset } | null = null;
+    let lastPress: { time: number; x: number; y: number } | null = null;
+    const nearLastPress = (event: PointerEvent) => !!lastPress &&
+      Math.abs(event.clientX - lastPress.x) <= DOUBLE_PRESS_PX && Math.abs(event.clientY - lastPress.y) <= DOUBLE_PRESS_PX;
 
     const place = (next: Offset) => {
       // Where the dialog would sit with no offset, so the bounds stay right
@@ -44,12 +52,22 @@ export function useDraggableDialog(open: boolean, dialog: RefObject<HTMLElement>
       if (event.target instanceof Element && event.target.closest(INTERACTIVE)) return;
       // No text selection, and no mousedown reaching the backdrop's close-on-click.
       event.preventDefault();
+      const now = performance.now();
+      if (lastPress && now - lastPress.time <= DOUBLE_PRESS_MS && nearLastPress(event)) {
+        lastPress = null;
+        offset = { x: 0, y: 0 };
+        element.style.translate = "";
+        return;
+      }
+      lastPress = { time: now, x: event.clientX, y: event.clientY };
       handle.setPointerCapture(event.pointerId);
       drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, from: offset };
       element.classList.add("is-dragging");
     };
     const onPointerMove = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.pointerId) return;
+      // A press that moved the dialog is not half of a double-click.
+      if (!nearLastPress(event)) lastPress = null;
       place({ x: drag.from.x + event.clientX - drag.startX, y: drag.from.y + event.clientY - drag.startY });
     };
     const onPointerEnd = (event: PointerEvent) => {

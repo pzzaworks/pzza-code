@@ -7,7 +7,7 @@ import { createSessionInApp, sessionNameBase, takenSessionNames, uniqueSessionNa
 import { runningAgent, sessionAtShell } from "../ui/LiveSessionIcon";
 import { runLocalAppCommand } from "../appControl";
 import { tileGitTarget } from "../tileGit";
-import { DEFAULT_WORKSPACE_ID, wsKeyOf } from "../workspaces";
+import { tileWorkspaceId } from "../workspaces";
 import { sessionAgent, sessionAgentCommand, sessionAgentResumeIdCommand, validAgentAccount } from "../../server/lib/session-agents.js";
 import type { AgentSessionRow } from "../../server/lib/agent-sessions.js";
 
@@ -269,7 +269,7 @@ export async function resumeInNewTile({ host, row, mode, loaded = [], anchorTile
   const account = accountChoice(row);
   if (!device || !agent || "reason" in account) throw new Error("This conversation cannot be resumed.");
   const anchor = anchorTileId ? state.tiles.find((tile) => tile.id === anchorTileId) : undefined;
-  const destination = workspaceId ?? (anchor ? state.sessionWs[wsKeyOf(anchor)] ?? DEFAULT_WORKSPACE_ID : undefined);
+  const destination = workspaceId ?? (anchor ? tileWorkspaceId(state, anchor) : undefined);
   const folder = resumeFolder(row);
   const name = uniqueSessionName(sessionNameBase(folderName(folder) || agent.id), takenSessionNames(deviceHost(device)));
   const chosen = validMode(row.agent, mode);

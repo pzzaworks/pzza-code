@@ -5,7 +5,7 @@ import { Check, LayoutGrid, Plus } from "lucide-react";
 import { useStore } from "../state/store";
 import { Modal } from "../ui/Modal";
 import { useExclusiveMenu } from "../ui/menuBus";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, WORKSPACE_COLORS, wsKeyOf } from "../workspaces";
+import { ALL_WORKSPACE_ID, WORKSPACE_COLORS, tileWorkspaceId, visibleWorkspaces } from "../workspaces";
 import { altBadge, digitFromCode, NEW_WORKSPACE_SHORTCUT } from "../shortcuts";
 import { useWorkspaceIconSet, workspaceIcon, DEFAULT_WORKSPACE_ICON } from "../workspaceIcons";
 import { IconPicker, WorkspaceSettings } from "../lazySurfaces";
@@ -34,6 +34,8 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
   const addWorkspace = useStore((s) => s.addWorkspace);
   const assignSession = useStore((s) => s.assignSession);
   const sessionWs = useStore((s) => s.sessionWs);
+  const defaultWorkspaceId = useStore((s) => s.defaultWorkspaceId);
+  const showAll = useStore((s) => s.showAllWorkspace);
   const tiles = useStore((s) => s.tiles);
   const tileTitles = useStore((s) => s.tileTitles);
   const unreadTiles = useNotifications(useShallow(unreadTileIds));
@@ -41,16 +43,17 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
   // Sessions waiting on the user, per workspace: a tile waits while it owns an
   // unread terminal notification (the same rule that turns its status dot
   // green, "notify" in TileStatus). Several notices from one tile count once.
-  // "All" counts every waiting tile since it shows every workspace at once.
+  // "All" counts what it shows: the waiting tiles of every visible workspace.
   // Notices left behind by a closed tile no longer belong to a session.
   const waitingWorkspaces = useMemo(() => {
-    const byTileId = new Map(tiles.map((tile) => [tile.id, sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID]));
+    const byTileId = new Map(tiles.map((tile) => [tile.id, tileWorkspaceId({ sessionWs, defaultWorkspaceId }, tile)]));
+    const hiddenIds = new Set(workspaces.filter((workspace) => workspace.hidden).map((workspace) => workspace.id));
     const tilesByWs = new Map<string, Set<string>>();
     const all = new Set<string>();
     for (const tileId of unreadTiles) {
       const wsId = byTileId.get(tileId);
       if (!wsId) continue;
-      all.add(tileId);
+      if (!hiddenIds.has(wsId)) all.add(tileId);
       const waiting = tilesByWs.get(wsId) ?? new Set<string>();
       waiting.add(tileId);
       tilesByWs.set(wsId, waiting);
@@ -58,7 +61,10 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
     const counts = new Map<string, number>([[ALL_WORKSPACE_ID, all.size]]);
     for (const [wsId, waiting] of tilesByWs) counts.set(wsId, waiting.size);
     return counts;
-  }, [tiles, sessionWs, unreadTiles]);
+  }, [tiles, sessionWs, defaultWorkspaceId, workspaces, unreadTiles]);
+  // The tabs: every visible workspace, and a hidden one only while it is open
+  // (from search, a notification or Settings).
+  const tabs = useMemo(() => workspaces.filter((workspace) => !workspace.hidden || workspace.id === workspaceId), [workspaces, workspaceId]);
   const waitingBadge = (wsId: string, name: string) => {
     const count = waitingWorkspaces.get(wsId) ?? 0;
     if (!count) return null;
@@ -91,7 +97,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
     scrollRef.current
       ?.querySelector<HTMLElement>(".ws-tab-active")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [workspaceId, workspaces]);
+  }, [workspaceId, tabs]);
 
   // Position the strip from the real edges of the brand and the tool cluster.
   // It is centered on the bar whenever the tabs fit that way; when they only
@@ -146,7 +152,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
       scroll.removeEventListener("scroll", markEdges);
       window.removeEventListener("resize", measure);
     };
-  }, [workspaces]);
+  }, [tabs, showAll]);
   // The tab a dragged tile is over (the tile drag itself runs in Canvas).
   const dragOver = useTileDragTarget((s) => s.overWorkspace);
   const [workspaceDrop, setWorkspaceDrop] = useState<{ id: string; placement: "before" | "after" } | null>(null);
@@ -190,13 +196,13 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
     return () => window.removeEventListener("mousedown", onDown);
   }, [closeMenus]);
 
-  // Alt/Option + number switches workspaces: 0 = All, 1..9 = the Nth workspace.
+  // Alt/Option + number switches workspaces: 0 = All, 1..9 = the Nth visible workspace.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || !e.altKey) return;
       const n = digitFromCode(e.code);
       if (n === null) return;
-      const target = n === 0 ? ALL_WORKSPACE_ID : workspaces[n - 1]?.id;
+      const target = n === 0 ? (showAll ? ALL_WORKSPACE_ID : undefined) : visibleWorkspaces(workspaces)[n - 1]?.id;
       if (!target) return;
       e.preventDefault();
       e.stopPropagation();
@@ -205,7 +211,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [workspaces, setWorkspace]);
+  }, [workspaces, showAll, setWorkspace]);
 
   const submitAdd = () => {
     if (!name.trim()) return;
@@ -231,7 +237,8 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
     const drop = state.drop;
     if (!drop) return;
     useTileDragTarget.setState({ drop: null });
-    const current = useStore.getState().sessionWs[drop.session] ?? DEFAULT_WORKSPACE_ID;
+    const { sessionWs: assigned, defaultWorkspaceId: fallback } = useStore.getState();
+    const current = assigned[drop.session] ?? fallback;
     if (current !== drop.wsId) setPending(drop);
   }), []);
 
@@ -277,7 +284,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
           if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && scroll.scrollWidth > scroll.clientWidth) scroll.scrollLeft += event.deltaY;
         }}
       >
-      <div
+      {showAll ? <div
         className={`ws-tab ${workspaceId === ALL_WORKSPACE_ID ? "ws-tab-active" : ""}`}
         draggable={false}
         onClick={() => {
@@ -292,10 +299,11 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
         </span>
         <span className="ws-tab-name">All</span>
         <kbd className="kbd ws-kbd">{altBadge(0)}</kbd>
-      </div>
+      </div> : null}
 
-      {workspaces.map((w, i) => {
+      {tabs.map((w) => {
         const Icon = workspaceIcon(w.icon);
+        const digit = visibleWorkspaces(workspaces).indexOf(w) + 1;
         const active = w.id === workspaceId;
         return (
           <div key={w.id} className="ws-tab-wrap">
@@ -337,7 +345,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
                 setAddOpen(false);
                 openSettingsFor(w.id, e.currentTarget.getBoundingClientRect());
               }}
-              title={w.name}
+              title={w.hidden ? `${w.name} (hidden)` : w.name}
               onDragOver={(e) => {
                 if (e.dataTransfer.types.includes(WORKSPACE_DND) && draggedWorkspace.current) {
                   e.preventDefault();
@@ -361,7 +369,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
                 {waitingBadge(w.id, w.name)}
               </span>
               <span className="ws-tab-name">{w.name}</span>
-              {i < 9 ? <kbd className="kbd ws-kbd">{altBadge(i + 1)}</kbd> : null}
+              {digit >= 1 && digit <= 9 ? <kbd className="kbd ws-kbd">{altBadge(digit)}</kbd> : null}
             </div>
           </div>
         );

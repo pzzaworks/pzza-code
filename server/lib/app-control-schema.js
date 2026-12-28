@@ -39,7 +39,7 @@ export const APP_COMMANDS = {
   set_columns: command("Set the active workspace grid width.", {
     columns: {"type":"integer","minimum":1,"maximum":8},
   }, ["columns"]),
-  set_workspace: command("Activate an existing workspace, including All.", {
+  set_workspace: command("Activate an existing workspace, including All while it is shown. A hidden workspace shows its tab for as long as it is active.", {
     workspaceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
   }, ["workspaceId"]),
   create_workspace: command("Create and activate a workspace.", {
@@ -47,13 +47,14 @@ export const APP_COMMANDS = {
     icon: {"type":"string","minLength":1,"maxLength":80,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
     color: {"type":"string","minLength":1,"maxLength":7,"pattern":"^#[0-9a-fA-F]{6}$"},
   }, ["name"]),
-  configure_workspace: command("Rename a workspace or change its icon and color.", {
+  configure_workspace: command("Rename a workspace, change its icon and color, or hide or show it. A hidden workspace leaves the tabs and All, and its sessions keep running; one always stays visible. For All (__all__) only hidden applies.", {
     workspaceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
     name: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
     icon: {"type":"string","minLength":1,"maxLength":80,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
     color: {"type":"string","minLength":1,"maxLength":7,"pattern":"^#[0-9a-fA-F]{6}$"},
+    hidden: {"type":"boolean"},
   }, ["workspaceId"]),
-  delete_workspace: command("Delete a non-default workspace and move its sessions to Main; sessions keep running.", {
+  delete_workspace: command("Delete any workspace but the last. Its sessions move to the default workspace (get_state defaultWorkspaceId; the first visible one left when the default is deleted) and keep running.", {
     workspaceId: {"type":"string","minLength":1,"maxLength":128,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},
   }, ["workspaceId"]),
   reorder_workspace: command("Move a workspace before or after another; All stays first.", {

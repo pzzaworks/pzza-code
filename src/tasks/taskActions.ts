@@ -2,7 +2,7 @@ import { isSessionTile, sessionTileById, useStore } from "../state/store";
 import { useCheckpointsUi } from "../checkpoints";
 import { createSessionInApp, creationIdle, enqueueLaunch, WORKTREE_COLLISION } from "../sessionActions";
 import { deviceHost } from "../devices";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID } from "../workspaces";
+import { existingWorkspaceId, tileInWorkspace, tileWorkspaceId } from "../workspaces";
 import { hasPendingPermission } from "../state/permissionPrompts";
 import { sendPromptToTile } from "../terminal/broadcast";
 import { openTileChangesView, openWebPage } from "../tileGit";
@@ -91,8 +91,7 @@ function freeSlug(base: string, host: string, agents: readonly string[], elsewhe
 
 function workspaceForNewTiles(): string {
   const state = useStore.getState();
-  const active = state.activeWorkspaceId;
-  return active === ALL_WORKSPACE_ID || !state.workspaces.some((item) => item.id === active) ? DEFAULT_WORKSPACE_ID : active;
+  return existingWorkspaceId(state, state.activeWorkspaceId);
 }
 
 function newCandidate(host: string, name: string, agent: AgentPick): TaskCandidate {
@@ -309,8 +308,8 @@ export async function reconcileTaskLaunches(): Promise<void> {
 // Brings an open tile forward: its workspace, unhidden, active (the canvas scrolls to it).
 function activateTile(tileId: string): void {
   const current = useStore.getState();
-  const workspace = current.sessionWs[tileId] ?? DEFAULT_WORKSPACE_ID;
-  if (current.activeWorkspaceId !== ALL_WORKSPACE_ID && current.activeWorkspaceId !== workspace) current.setWorkspace(workspace);
+  const tile = current.tiles.find((entry) => entry.id === tileId);
+  if (tile && !tileInWorkspace(current, current.activeWorkspaceId, tile)) current.setWorkspace(tileWorkspaceId(current, tile));
   if (current.hiddenTiles.includes(tileId)) current.unhideTile(tileId);
   current.setActive(tileId);
 }
@@ -320,7 +319,7 @@ export function revealCandidate(task: Task, candidate: TaskCandidate): void {
   const state = useStore.getState();
   if (!state.tiles.some((tile) => tile.id === candidate.tileId)) {
     if (!candidate.worktree) throw new Error("This attempt never got a session.");
-    state.assignSession(candidate.tileId, state.workspaces.some((item) => item.id === task.workspaceId) ? task.workspaceId : DEFAULT_WORKSPACE_ID);
+    state.assignSession(candidate.tileId, existingWorkspaceId(state, task.workspaceId));
     state.openSession(candidate.session, candidate.worktree, task.host);
   }
   activateTile(candidate.tileId);

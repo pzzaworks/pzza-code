@@ -9,7 +9,7 @@ import { registerUnsavedDraft } from "./state/unsavedWork";
 import { sessionTileById, useStore } from "./state/store";
 import { HAS_TAURI } from "./tauriEnv";
 import { tileIdOfLabel, tileWindowFrameKey, tileWindowLabel } from "./windowRole";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
+import { ALL_WORKSPACE_ID, tileWorkspaceId, wsKeyOf } from "./workspaces";
 
 // Detached session windows, from the main window's side. A tile detached from
 // the grid (store.detachedTiles) gets a window that shows only that tile
@@ -57,15 +57,15 @@ type RefreshState = ReturnType<typeof useSessionRefresh.getState>;
 
 /**
  * State each window keeps for itself: which tile and workspace it has active,
- * what it sees, and its own dialogs. Everything else comes from the main window.
+ * what is maximized, what it sees, and its own dialogs. Everything else comes from the main window.
  */
 export const TILE_WINDOW_LOCAL_STATE: ReadonlySet<string> = new Set<keyof StoreState>([
-  "activeWorkspaceId", "activeId", "tileObserved", "settingsOpen", "wizardOpen", "setupVisible", "showPorts",
+  "activeWorkspaceId", "activeId", "fullTiles", "tileObserved", "settingsOpen", "wizardOpen", "setupVisible", "showPorts",
   "transparencyNotice", "refreshNonce",
 ]);
 /** Actions on that state: a tile window runs them only for itself. */
 export const TILE_WINDOW_LOCAL_ACTIONS: ReadonlySet<string> = new Set<keyof StoreState>([
-  "setActive", "setTileObserved", "clearTileObserved", "setSettingsOpen", "setWizardOpen", "setSetupVisible", "togglePorts",
+  "setActive", "setFullTile", "setTileObserved", "clearTileObserved", "setSettingsOpen", "setWizardOpen", "setSetupVisible", "togglePorts",
   "setTransparencyNotice", "setWorkspace", "seedPreview",
 ]);
 /** Actions only the main window runs (they read the devices and save what they find). */
@@ -169,7 +169,7 @@ const isPointer = (value: unknown): value is TileWindowPointer =>
 function tileWorkspace(tileId: string): string {
   const state = useStore.getState();
   const tile = sessionTileById(state.tiles, tileId);
-  return tile ? state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID : DEFAULT_WORKSPACE_ID;
+  return tile ? tileWorkspaceId(state, tile) : state.defaultWorkspaceId;
 }
 
 /** Puts a detached tile back in the grid, in `workspaceId`; with `show`, shows it there. */
@@ -177,7 +177,7 @@ function reattach({ tileId, workspaceId, show }: TileWindowReattach): void {
   const state = useStore.getState();
   const tile = sessionTileById(state.tiles, tileId);
   const workspace = state.workspaces.some((entry) => entry.id === workspaceId) ? workspaceId : null;
-  if (tile && workspace && (state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID) !== workspace) state.assignSession(wsKeyOf(tile), workspace);
+  if (tile && workspace && tileWorkspaceId(state, tile) !== workspace) state.assignSession(wsKeyOf(tile), workspace);
   state.reattachTile(tileId);
   if (!show || !tile) return;
   if (workspace) state.setWorkspace(workspace);

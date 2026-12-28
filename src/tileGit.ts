@@ -2,7 +2,7 @@ import { fetchGitChanges, fetchGitRemote, fetchGitStatus, type GitChanges, type 
 import { openUrl } from "./forward";
 import { HAS_TAURI } from "./tauriEnv";
 import { fileTileFolder, isFileTile, useStore } from "./state/store";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
+import { tileInWorkspace, tileWorkspaceId } from "./workspaces";
 import { gitFactsSentence, type GitFactsPullRequest } from "./gitFacts";
 
 // Git actions on the folder a tile works in, shared by the tile footer, the
@@ -36,8 +36,7 @@ export function openTileChangesView(tileId: string, folder: string): void {
   const state = useStore.getState();
   const tile = state.tiles.find((candidate) => candidate.id === tileId);
   if (!tile) return;
-  const workspace = state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID;
-  if (state.activeWorkspaceId !== ALL_WORKSPACE_ID && state.activeWorkspaceId !== workspace) state.setWorkspace(workspace);
+  if (!tileInWorkspace(state, state.activeWorkspaceId, tile)) state.setWorkspace(tileWorkspaceId(state, tile));
   if (state.hiddenTiles.includes(tileId)) state.unhideTile(tileId);
   state.openTileChanges(tileId, folder);
 }

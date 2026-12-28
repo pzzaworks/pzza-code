@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isSessionTile, sessionTileById, useStore, type Session } from "./state/store";
 import { deviceForHost, deviceHost } from "./devices";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
+import { ALL_WORKSPACE_ID, existingWorkspaceId, tileWorkspaceId } from "./workspaces";
 import { SessionRenameRefused, createSession, fetchPreviousNames, fetchSessionActivity, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
 import { notify, retargetNotifications } from "./state/notifications";
 import { moveSessionAgents, rememberSessionAgent, useSessionAgents } from "./state/sessionAgents";
@@ -100,7 +100,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
   const host = deviceHost(device);
   if (host && !/^[A-Za-z0-9._][A-Za-z0-9._@-]{0,127}$/.test(host)) throw new Error("This device has an unsupported SSH host.");
   const selected = input.workspaceId ?? state.activeWorkspaceId;
-  const workspaceId = selected === ALL_WORKSPACE_ID ? DEFAULT_WORKSPACE_ID : selected;
+  const workspaceId = selected === ALL_WORKSPACE_ID ? state.defaultWorkspaceId : selected;
   if (!state.workspaces.some(item => item.id === workspaceId)) throw new Error("Choose an existing workspace.");
   if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.length > 4096 || /[\u0000-\u001f\u007f]/.test(input.cwd))) throw new Error("Choose an absolute working directory.");
   if (useSessionCreation.getState().operation?.status === "running") throw new Error("A session is already being created. Wait for its result.");
@@ -111,7 +111,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
       const result = await createSession(name, input.cwd, input.account, host, input.agent, input.worktree, input.worktree ? input.base : undefined, input.deviceSetup);
       const cwd = result.cwd ?? input.cwd;
       const current = useStore.getState();
-      const destination = current.workspaces.some(item => item.id === workspaceId) ? workspaceId : DEFAULT_WORKSPACE_ID;
+      const destination = existingWorkspaceId(current, workspaceId);
       const tileId = host ? `${host}::${name}` : name;
       // The device just created this name, so anything kept for an earlier,
       // closed tile of a session with the same name is not this one's.
@@ -184,7 +184,7 @@ export async function moveAgentToWorktree(input: { tileId: string; session: stri
 
   const base = sessionNameBase(input.session);
   const taken = takenSessionNames(deviceHost(device));
-  const workspaceId = useStore.getState().sessionWs[wsKeyOf(source)] ?? DEFAULT_WORKSPACE_ID;
+  const workspaceId = tileWorkspaceId(useStore.getState(), source);
   // A worktree left behind by an earlier session keeps its name; the next free suffix is tried instead.
   for (let attempt = 1, tried = 0; tried < 5; attempt++) {
     const name = `${base}-wt${attempt > 1 ? `-${attempt}` : ""}`;

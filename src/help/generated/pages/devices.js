@@ -33,7 +33,7 @@ function _createMdxContent(props) {
         children: "Add device"
       }), "."]
     }), "\n", _jsxs(_components.p, {
-      children: ["PzzaCode only uses the SSH access you already have. Over that connection it installs the PzzaCode agent on the machine, along with Node.js, tmux and any other tool the agent needs that is missing there, and then adds the device. When the install needs the machine's sudo password, a terminal opens for you to type it, and the device is added once the install finishes. Does the machine already run the agent? ", _jsx(_components.strong, {
+      children: ["The machine can be a Mac with Apple Silicon or a Linux box. PzzaCode only uses the SSH access you already have. Over that connection it installs the PzzaCode agent on the machine, along with Node.js, tmux and any other tool the agent needs that is missing there, and then adds the device. When the install needs the machine's sudo password, a terminal opens for you to type it, and the device is added once the install finishes. Does the machine already run the agent? ", _jsx(_components.strong, {
         children: "Already set up?"
       }), " opens a short form instead: a ", _jsx(_components.strong, {
         children: "Name"

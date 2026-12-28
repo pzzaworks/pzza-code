@@ -5,7 +5,7 @@ import { HAS_TAURI } from "./tauriEnv";
 import { IS_MAC } from "./shortcuts";
 import { fileBaseName, fileFolder, isFileTile, isFolderTile, useStore, validFilePath } from "./state/store";
 import { THIS_MAC, deviceForHost } from "./devices";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID } from "./workspaces";
+import { existingWorkspaceId } from "./workspaces";
 import { createSessionInApp, creationIdle, enqueueLaunch, sessionNameBase, takenSessionNames, uniqueSessionName } from "./sessionActions";
 import { fetchDoctor, fetchGitChanges } from "./serverApi";
 import { notify } from "./state/notifications";
@@ -120,9 +120,8 @@ export function folderTileFor(folder: string): string | null {
 
 // New tiles go to the active workspace; All stands for the default one.
 export function targetWorkspace(): string {
-  const { activeWorkspaceId, workspaces } = useStore.getState();
-  const selected = activeWorkspaceId === ALL_WORKSPACE_ID ? DEFAULT_WORKSPACE_ID : activeWorkspaceId;
-  return workspaces.some((workspace) => workspace.id === selected) ? selected : DEFAULT_WORKSPACE_ID;
+  const state = useStore.getState();
+  return existingWorkspaceId(state, state.activeWorkspaceId);
 }
 
 const AGENT_WAIT_MS = 120000;
@@ -260,7 +259,7 @@ export function fileTileTerminal(tileId: string): FileTileTerminal | null {
   const state = useStore.getState();
   const tile = state.tiles.find((entry) => entry.id === tileId);
   if (!tile || !isFileTile(tile)) return null;
-  const workspaceId = state.sessionWs[tileId] ?? DEFAULT_WORKSPACE_ID;
+  const workspaceId = state.sessionWs[tileId] ?? state.defaultWorkspaceId;
   const host = tile.host ?? "";
   if (isFolderTile(tile)) return { kind: "folder", cwd: tile.folder, name: tile.name, workspaceId, host };
   const file = validFilePath(state.tileCode[tileId]?.path) ?? tile.file;

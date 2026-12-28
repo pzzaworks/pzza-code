@@ -110,6 +110,22 @@ test("a new session forgets what a closed tile of the same name left behind, nev
   assert.deepEqual(state.tileSpan["ws-a"].work, { c: 2, r: 1 });
 });
 
+test("the cost and context a status bar shows are each session's own, and follow its rename", async (t) => {
+  const { useStore, saved } = await loadStore(t, { ...seed, "pzza.tileUsage.hidden": { api: ["cost", "context"], gone: ["cost"], other: ["price"], "work::w::1": "cost" } });
+  const state = () => useStore.getState();
+  assert.deepEqual(state().tileUsageHidden, { api: ["cost", "context"], gone: ["cost"] });
+  state().setTileUsageShown("work", "cost", false);
+  assert.deepEqual(state().tileUsageHidden.work, ["cost"]);
+  assert.equal(state().tileUsageHidden.other, undefined, "other sessions keep showing it");
+  // The new name takes its own choice along, not a closed session's.
+  state().renameSessionTiles("", "work", "api");
+  assert.deepEqual(state().tileUsageHidden, { api: ["cost"], gone: ["cost"] });
+  state().forgetTileState(["gone", "api"]);
+  assert.deepEqual(saved("pzza.tileUsage.hidden"), { api: ["cost"] });
+  state().setTileUsageShown("api", "cost", true);
+  assert.deepEqual(saved("pzza.tileUsage.hidden"), {});
+});
+
 test("session names reserved for the app's own sessions are refused", async () => {
   const { normalizeSessionName } = await import("../lib/session-name.js");
   for (const name of ["pzza-v-1", "pzza-v-anything", "pzza-quick-chat", " pzza-quick-chat "]) {

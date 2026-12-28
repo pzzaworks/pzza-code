@@ -1,6 +1,6 @@
 import { isSessionTile, useStore } from "./state/store";
 import { deviceForHost, deviceHost, deviceNameFor, type Device } from "./devices";
-import { DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
+import { tileWorkspaceId } from "./workspaces";
 import {
   fetchAgentSessions, fetchPaneLines, fetchSessionActivity, handoffSession, killSession,
   type Account, type HandoffCarry, type HandoffResult, type SessionActivity,
@@ -355,7 +355,7 @@ export async function runHandoff(plan: HandoffPlan, target: HandoffTarget, onPha
   onPhase?.("start");
   const state = useStore.getState();
   const source = state.tiles.find((tile) => tile.id === plan.tileId);
-  const workspaceId = source ? state.sessionWs[wsKeyOf(source)] ?? DEFAULT_WORKSPACE_ID : undefined;
+  const workspaceId = source ? tileWorkspaceId(state, source) : undefined;
   const name = uniqueSessionName(sessionNameBase(plan.session), takenSessionNames(to));
   let launch: SessionAgentChoice | undefined;
   if (agent) {

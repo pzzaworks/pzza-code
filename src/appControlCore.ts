@@ -13,7 +13,7 @@ import { createSessionInApp, useSessionCreation, type SessionCreationInput } fro
 import { sessionAgent, validAgentAccount } from "../server/lib/session-agents.js";
 import { HAS_TAURI } from "./tauriEnv";
 import { relaunchApp } from "./updater";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "./workspaces";
+import { ALL_WORKSPACE_ID, normalizeWorkspaces, tileWorkspaceId } from "./workspaces";
 import { deleteWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotSummaries, useWorkspaceSnapshots } from "./state/workspaceSnapshots";
 import { usePrompts } from "./state/prompts";
 import { usePower } from "./state/power";
@@ -53,7 +53,10 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
   let options: ConfirmationOptions | undefined;
   if (action === "delete_workspace") {
     const workspace = state.workspaces.find(item => item.id === args.workspaceId);
-    if (workspace) options = { title: "Delete workspace?", message: `Delete ${workspace.name}? Its sessions will move to Main and keep running.`, confirmLabel: "Delete workspace", danger: true };
+    const remaining = state.workspaces.filter(item => item !== workspace);
+    const heir = normalizeWorkspaces(remaining, state.defaultWorkspaceId);
+    // The last workspace cannot be deleted: the command refuses it unasked.
+    if (workspace && remaining.length) options = { title: "Delete workspace?", message: `Delete ${workspace.name}? Its sessions will move to ${heir.workspaces.find(item => item.id === heir.defaultWorkspaceId)?.name} and keep running.`, confirmLabel: "Delete workspace", danger: true };
   } else if (action === "remove_device") {
     const device = state.devices.find(item => item.id === args.deviceId);
     if (device) options = { title: "Remove device?", message: `Remove ${device.name} from this app?`, note: "The machine and its sessions are not deleted.", confirmLabel: "Remove device", danger: true };
@@ -222,7 +225,7 @@ export function initCoreAppControlHandlers(): () => void {
       if (state.recording) throw new Error("Stop or cancel the current recording before starting another.");
       // Dictated words would reach the prompt, where a digit or "y" can answer it.
       if (hasPendingPermission(tile.id)) throw new Error(DICTATION_AWAITING_APPROVAL);
-      store.setWorkspace(store.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID);
+      store.setWorkspace(tileWorkspaceId(store, tile));
       store.unhideTile(tile.id); store.setActive(tile.id);
       return begin("dictation_start", async () => { await state.start(tile.id); if (useDictation.getState().recording?.phase === "error") throw new Error("Voice input could not start."); });
     },

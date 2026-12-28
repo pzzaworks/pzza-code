@@ -66,7 +66,7 @@ import {
   sessionIcon,
   type TileStatus,
 } from "../sessionMeta";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "../workspaces";
+import { existingWorkspaceId, tileInWorkspace, tileWorkspaceId, wsKeyOf } from "../workspaces";
 import { useWorkspaceIconSet, workspaceIcon } from "../workspaceIcons";
 import { digitFromCode, IS_MAC, isTileModifier, tileBadge } from "../shortcuts";
 import { useDictation } from "../state/dictation";
@@ -622,7 +622,10 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const refreshingSessions = useSessionRefresh((s) => s.sessions);
   const sessionWs = useStore((s) => s.sessionWs);
   const activeWorkspaceId = useStore((s) => s.activeWorkspaceId);
+  const defaultWorkspaceId = useStore((s) => s.defaultWorkspaceId);
   const workspaces = useStore((s) => s.workspaces);
+  // What decides each tile's workspace (see tileWorkspaceId).
+  const assignment = useMemo(() => ({ workspaces, sessionWs, defaultWorkspaceId }), [workspaces, sessionWs, defaultWorkspaceId]);
   const statusBarShown = useStore((s) => !s.hiddenBarItems.includes(STATUS_BAR_ID));
   const hiddenTiles = useStore((s) => s.hiddenTiles);
   // Tiles in their own window (src/tileWindows.ts) leave the grid but stay
@@ -660,10 +663,10 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     // unregistering its target.
     if (!source) return;
     if (activeId !== recordingTileId || hiddenTiles.includes(recordingTileId) ||
-        (activeWorkspaceId !== ALL_WORKSPACE_ID && (sessionWs[wsKeyOf(source)] ?? DEFAULT_WORKSPACE_ID) !== activeWorkspaceId)) {
+        !tileInWorkspace(assignment, activeWorkspaceId, source)) {
       void useDictation.getState().cancel();
     }
-  }, [recordingTileId, activeId, hiddenTiles, activeWorkspaceId, sessionWs, tiles]);
+  }, [recordingTileId, activeId, hiddenTiles, activeWorkspaceId, assignment, tiles]);
 
   // Columns are per-workspace; the active workspace decides the grid.
   const columns = workspaceColumns[activeWorkspaceId] ?? defaultColumns;
@@ -714,13 +717,6 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     setStatuses(shownStatuses.current);
   }, []);
 
-  // One maximized tile fills the canvas; the rest stay mounted but hidden.
-  const [fullId, setFullId] = useState<string | null>(null);
-  useEffect(() => {
-    // Programmatic tile focus must reveal the target even if another tile was
-    // maximized locally in the canvas.
-    if (activeId && fullId && activeId !== fullId) setFullId(null);
-  }, [activeId, fullId]);
   // The title being edited: what it showed when editing began, and whether
   // the device is renaming it right now.
   const [renaming, setRenaming] = useState<{ id: string; val: string; initial: string; pending?: boolean } | null>(null);
@@ -740,14 +736,27 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
 
   const wsTiles = windowTileId !== undefined ? tiles : tiles.filter(
     (t) =>
-      (activeWorkspaceId === ALL_WORKSPACE_ID ||
-        (sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === activeWorkspaceId) &&
+      tileInWorkspace(assignment, activeWorkspaceId, t) &&
       !hiddenTiles.includes(t.id) &&
       !detachedTiles.includes(t.id) &&
       // Sessions on a disabled device stay running there but leave the grid,
       // and so do file and folder tiles on it.
       !(t.host && deviceForHost(devices, t.host)?.disabled),
   );
+
+  // One maximized tile fills the canvas; the rest stay mounted but hidden.
+  // Every workspace (and All) keeps its own, so switching away and back finds
+  // it as it was left; a tile that does not show here cannot fill it.
+  const savedFull = useStore((s) => s.fullTiles[s.activeWorkspaceId]);
+  const setFullTile = useStore((s) => s.setFullTile);
+  const fullId = windowTileId === undefined && savedFull !== undefined && wsTiles.some((t) => t.id === savedFull) ? savedFull : null;
+  const setFullId = useCallback((id: string | null) => setFullTile(useStore.getState().activeWorkspaceId, id), [setFullTile]);
+  useEffect(() => {
+    // Programmatic tile focus must reveal the target even if another tile was
+    // maximized locally in the canvas. (A switch to a workspace with a
+    // maximized tile makes that tile the active one, see setWorkspace.)
+    if (activeId && fullId && activeId !== fullId) setFullId(null);
+  }, [activeId, fullId, setFullId]);
 
   // The grid runs at half resolution: every column unit is at least two CSS
   // grid tracks and every row unit two row tracks, so a tile can span half a
@@ -860,7 +869,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       e.stopPropagation();
       const from = state.tiles.findIndex((tile) => tile.id === state.activeId);
       const next = candidates.find((tile) => state.tiles.indexOf(tile) > from) ?? candidates[0];
-      if (state.activeWorkspaceId !== ALL_WORKSPACE_ID) state.setWorkspace(state.sessionWs[wsKeyOf(next)] ?? DEFAULT_WORKSPACE_ID);
+      if (!tileInWorkspace(state, state.activeWorkspaceId, next)) state.setWorkspace(tileWorkspaceId(state, next));
       state.unhideTile(next.id);
       pointerIntent.current = null;
       activateTile(next.id);
@@ -1155,16 +1164,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const noneVisible = wsTiles.length === 0;
   const animatedBackground = useStore((s) => s.animatedBackground);
 
-  // A maximized tile only maximizes within its own workspace. Switching to a
-  // different workspace must show that workspace normally, not a blank grid
-  // (the maximized tile lives elsewhere and the maximize gate would otherwise
-  // hide every tile here); returning to its workspace restores the maximize.
-  const fullTile = fullId ? tiles.find((t) => t.id === fullId) : undefined;
-  const fullInActiveWs =
-    !!fullTile &&
-    (activeWorkspaceId === ALL_WORKSPACE_ID ||
-      (sessionWs[wsKeyOf(fullTile)] ?? DEFAULT_WORKSPACE_ID) === activeWorkspaceId);
-  const effFull = windowTileId ?? (fullInActiveWs ? fullId : null);
+  const effFull = windowTileId ?? fullId;
   // Saved spans: a row unit is the height the auto layout gives a row, set
   // from the live canvas height. With 1fr rows the tracks in use stretched to
   // fill the canvas, so a lone tile (or a lone row) never got shorter when
@@ -1249,12 +1249,12 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     setDuplicating(source.id);
     setDuplicateError(null);
     const host = source.host ?? connection.host ?? undefined;
-    const workspace = sessionWs[wsKeyOf(source)] ?? DEFAULT_WORKSPACE_ID;
+    const workspace = tileWorkspaceId(assignment, source);
     try {
       const copy = await duplicateSession(source.session ?? source.name, source.window, host);
       const store = useStore.getState();
       const id = host ? `${host}::${copy.name}` : copy.name;
-      store.assignSession(id, store.workspaces.some((entry) => entry.id === workspace) ? workspace : DEFAULT_WORKSPACE_ID);
+      store.assignSession(id, existingWorkspaceId(store, workspace));
       // The copy shows its own tmux name ("<name> Copy"), never a label that
       // differs from it, nor one an earlier tile of that name left behind.
       store.forgetTileState([id]);
@@ -1279,10 +1279,10 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [effFull]);
+  }, [effFull, setFullId]);
 
   // A terminal tile is renamed on its device (its tmux session or window); a
-  // renamed session's tiles stay maximized or selected under their new ids. A
+  // renamed session's tiles stay selected (and maximized, see renameSessionTiles) under their new ids. A
   // file or folder tile only has a display name. Resolves to the tile's id and
   // the name it now has.
   const rename = async (tile: Tile, value: string): Promise<{ tileId: string; name: string }> => {
@@ -1304,13 +1304,12 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   };
 
   // Renamed tiles (here, in another window, or on another Mac) stay
-  // maximized or selected under their new ids.
+  // selected under their new ids.
   useEffect(() => {
     const onRenamed = (event: Event) => {
       const moved = movedTilesOf(event);
       if (!moved) return;
       const next = (id: string) => (Object.hasOwn(moved, id) ? moved[id] : id);
-      setFullId((current) => (current === null ? current : next(current)));
       setSelectedIds((current) => current.map(next));
     };
     // An attach that followed a renamed session: the device's tiles follow too.
@@ -1386,13 +1385,16 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     const reveal = (id: unknown) => {
       const target = requireTile(id);
       const state = useStore.getState();
-      state.setWorkspace(state.sessionWs[wsKeyOf(target)] ?? DEFAULT_WORKSPACE_ID);
+      state.setWorkspace(tileWorkspaceId(state, target));
       state.unhideTile(target.id); state.setActive(target.id);
       return target;
     };
     const maximize = (args: { tileId?: unknown; enabled?: unknown }) => {
       const target = args.enabled ? reveal(args.tileId) : requireTile(args.tileId);
-      if (args.enabled || canvasControl.current.fullId === target.id) setFullId(args.enabled ? target.id : null);
+      const { activeWorkspaceId: shown, fullTiles, setFullTile: setFull } = useStore.getState();
+      if (args.enabled) setFull(shown, target.id);
+      // Restored wherever it is maximized, on screen or not.
+      else for (const [workspaceId, tileId] of Object.entries(fullTiles)) if (tileId === target.id) setFull(workspaceId, null);
       return { tileId: target.id, enabled: args.enabled };
     };
     const cleanups = [
@@ -1409,10 +1411,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           (item.session ?? item.name) === (current.session ?? current.name) && (current.window === undefined || item.window === current.window));
         if (hasUnsavedEditors(affected.map(item => item.id))) throw new Error("Save or explicitly discard affected editor buffers before terminating this session.");
         const outcome = await terminateTile(current, sessionConnection(current.host, state.connection).host ?? "");
-        for (const item of affected) {
-          if (canvasControl.current.fullId === item.id) setFullId(null);
-          useStore.getState().closeTile(item.id);
-        }
+        for (const item of affected) useStore.getState().closeTile(item.id);
         // A window that had already closed only loses its tile.
         return outcome === "already-closed" ? { terminated: [], closed: affected.map(item => item.id), alreadyClosed: true } : { terminated: affected.map(item => item.id) };
       }),
@@ -1489,7 +1488,6 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            if (fullId === t.id) setFullId(null);
             detachTile(t.id);
           }}
         >
@@ -1513,7 +1511,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       menu: {
         code: { label: codeLabel, icon: FileCode, on: codeOpen, onSelect: () => toggleCode() },
         duplicate: { label: "Duplicate session", icon: Copy, disabled: duplicating !== null, onSelect: () => { void duplicate(t).catch(() => {}); } },
-        ...(HAS_TAURI ? { detach: { label: "Detach into its own window", icon: PictureInPicture2, onSelect: () => { if (fullId === t.id) setFullId(null); detachTile(t.id); } } } : {}),
+        ...(HAS_TAURI ? { detach: { label: "Detach into its own window", icon: PictureInPicture2, onSelect: () => detachTile(t.id) } } : {}),
       },
       bodyClass: codeOpen ? `tile-body-code-${tileCode[t.id]?.layout ?? "side-by-side"}` : "",
       body: <>
@@ -1535,7 +1533,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
         </ErrorBoundary>}
         <WorkTracker tileId={t.id} session={base} window={t.window} host={t.host} />
         {/* Never over the tile in use, an open editor or an approval that waits. */}
-        {idleShade && visible && activeId !== t.id && fullId !== t.id && !codeOpen && !pendingPermissions[t.id] ? <IdleVeil session={base} window={t.window} host={t.host} /> : null}
+        <IdleVeil session={base} window={t.window} host={t.host} onScreen={visible} off={!idleShade || activeId === t.id || fullId === t.id || codeOpen || !!pendingPermissions[t.id]} />
         {codeOpen ? <TileCodePanel tileId={t.id} /> : null}
         {codeOpen ? <CodeSplitHandle tileId={t.id} /> : null}
       </>,
@@ -1562,7 +1560,6 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     const close = () => {
       void confirmEditorDiscard([t.id]).then((confirmed) => {
         if (!confirmed) return;
-        if (fullId === t.id) setFullId(null);
         closeTile(t.id);
       });
     };
@@ -1604,7 +1601,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
 
   const tile = (t: Tile) => {
     const wsColor = workspaces.find(
-      (w) => w.id === (sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID),
+      (w) => w.id === tileWorkspaceId(assignment, t),
     )?.color;
     const status = statuses[t.id] ?? "idle";
     // Grey by default; solid green only while this tile owns unread
@@ -1620,10 +1617,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       setFullId(isFull ? null : t.id);
     };
     const toggleMove = (anchor: DOMRect) => setMoveFor(moveFor?.id === t.id ? null : { id: t.id, x: anchor.right, y: anchor.bottom });
-    const hide = () => {
-      if (fullId === t.id) setFullId(null);
-      hideTile(t.id);
-    };
+    const hide = () => hideTile(t.id);
     // Hiding a terminal keeps its session running; a file tile simply stays open.
     const hideLabel = isFileTile(t) ? "Hide" : "Hide (keeps running)";
     const borderBg = wsColor
@@ -1646,9 +1640,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     // Visible only when in the active workspace, not hidden, and (if a tile is
     // maximized) the maximized one. Everything else is display:none but stays
     // mounted.
-    const tileWs = sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID;
-    const inWorkspace =
-      activeWorkspaceId === ALL_WORKSPACE_ID || tileWs === activeWorkspaceId;
+    const tileWs = tileWorkspaceId(assignment, t);
+    const inWorkspace = tileInWorkspace(assignment, activeWorkspaceId, t);
     const visible = windowTileId !== undefined || (inWorkspace && !hiddenTiles.includes(t.id) && !detachedTiles.includes(t.id) && (!effFull || isFull));
     const isSelected = visible && selectedIds.includes(t.id);
     const parts = isFileTile(t) ? fileParts(t) : sessionParts(t, visible, tileWs);
@@ -1918,10 +1911,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
                   (current.window === undefined || tile.window === current.window));
                 if (!await confirmEditorDiscard(affected.map((tile) => tile.id))) return;
                 const close = () => {
-                  for (const tile of affected) {
-                    if (fullId === tile.id) setFullId(null);
-                    closeTile(tile.id);
-                  }
+                  for (const tile of affected) closeTile(tile.id);
                 };
                 try {
                   // A window that had already closed (409) only loses its tiles.
@@ -1967,7 +1957,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
                 {(() => {
                   const target = tiles.find((x) => x.id === moveFor.id);
                   const key = target ? wsKeyOf(target) : "";
-                  const current = sessionWs[key] ?? DEFAULT_WORKSPACE_ID;
+                  const current = target ? tileWorkspaceId(assignment, target) : undefined;
                   // A terminal tile can also move to another device, or be handed
                   // over to another agent or account (see sessionMove.ts).
                   const session = !!target && isSessionTile(target);

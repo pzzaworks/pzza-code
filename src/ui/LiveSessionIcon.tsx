@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { trackWork } from "../state/lastWorked";
 import type { SessionActivity } from "../serverApi";
 import { readSessionActivity } from "../terminal/sessionActivityCache";
@@ -214,13 +214,27 @@ export function WorkTracker({ tileId, session, window: windowIndex, host }: { ti
  * The shade over an idle tile: its terminal darkens under a sleeping icon and
  * "idle". Only for an agent or a shell at its prompt, since a quiet dev server
  * or an open editor is still in use. The pointer lifts it (.idle-veil in
- * global.css); the caller leaves it off the tile being used.
+ * global.css); the caller turns it off on the tile being used.
+ *
+ * It fades in only over a tile that goes idle while it is on screen. It stays
+ * mounted off screen, so a tile that comes into view idle (a workspace
+ * switch, a restored grid, the app starting) is shaded from its first frame.
  */
-export function IdleVeil({ session, window: windowIndex, host }: { session: string; window?: number; host?: string }) {
+export function IdleVeil({ session, window: windowIndex, host, onScreen, off }: { session: string; window?: number; host?: string; onScreen: boolean; off: boolean }) {
   const row = useSessionActivity(session, windowIndex, host);
   const working = useSessionWorking(row, session, windowIndex, host);
-  if (!row || working !== false || !(rowAgent(row) || SHELLS.has(programName(row.command)))) return null;
-  return <div className="idle-veil" aria-hidden="true">
+  const known = !!row && working !== undefined;
+  const shaded = known && !off && working === false && !!(rowAgent(row) || SHELLS.has(programName(row.command)));
+  // How the shade came up: undefined until the first answer, "clear" while the
+  // tile was seen without it.
+  const entrance = useRef<"clear" | "fade" | "instant">();
+  if (known) {
+    if (!shaded) entrance.current = "clear";
+    else if (!onScreen || entrance.current === undefined) entrance.current = "instant";
+    else if (entrance.current === "clear") entrance.current = "fade";
+  }
+  if (!shaded) return null;
+  return <div className={`idle-veil ${entrance.current === "fade" ? "idle-veil-in" : ""}`} aria-hidden="true">
     <div className="idle-veil-card">
       <LiveSessionIcon session={session} window={windowIndex} host={host} size={40} onShade />
       <span className="idle-veil-z"><i>z</i><i>z</i><i>z</i></span>

@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import { build } from "esbuild";
+
+// The store, app commands and workspace transfer as the app runs them, on an
+// in-memory localStorage.
+async function loadApp(t, seed) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "pzza-workspaces-test-"));
+  const globals = new Map(["navigator", "localStorage", "window", "self"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  t.after(async () => {
+    for (const [key, descriptor] of globals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+  const storage = new Map(Object.entries(seed).map(([key, value]) => [key, JSON.stringify(value)]));
+  const page = new EventTarget();
+  for (const key of ["window", "self"]) Object.defineProperty(globalThis, key, { configurable: true, value: page });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "" } });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key),
+  } });
+  const outfile = path.join(dir, "app.mjs");
+  await build({
+    stdin: {
+      contents: `export { useStore } from "./src/state/store.ts"; export * from "./src/workspaces.ts"; export { executeAppControl } from "./src/appControlCommands.ts";
+        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots } from "./src/state/workspaceSnapshots.ts";`,
+      resolveDir: process.cwd(), loader: "ts",
+    },
+    outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", loader: { ".css": "empty", ".svg": "empty", ".png": "empty" },
+  });
+  const app = await import(pathToFileURL(outfile).href);
+  return { ...app, state: () => app.useStore.getState(), saved: (key) => JSON.parse(storage.get(key) ?? "null") };
+}
+
+const seed = {
+  "pzza.workspaces": [{ id: "devbox", name: "Main" }, { id: "ws-a", name: "Work" }, { id: "ws-b", name: "People" }],
+  "pzza.tiles": [{ id: "loose", name: "loose" }, { id: "main", name: "main" }, { id: "a1", name: "a1" }, { id: "a2", name: "a2" }, { id: "b1", name: "b1" }],
+  "pzza.sessionWs": { main: "devbox", a1: "ws-a", a2: "ws-a", b1: "ws-b" },
+};
+const workspaceOf = (app, id) => app.tileWorkspaceId(app.state(), app.state().tiles.find((tile) => tile.id === id));
+
+test("Main can be deleted like any other workspace, until one is left", async (t) => {
+  const app = await loadApp(t, seed);
+  assert.equal(app.state().defaultWorkspaceId, "devbox");
+  app.state().removeWorkspace("devbox");
+  assert.deepEqual(app.state().workspaces.map((workspace) => workspace.id), ["ws-a", "ws-b"]);
+  // Its sessions, assigned or not, go to the new default one, which opens.
+  assert.equal(app.state().defaultWorkspaceId, "ws-a");
+  assert.equal(app.state().activeWorkspaceId, "ws-a");
+  assert.equal(workspaceOf(app, "loose"), "ws-a");
+  assert.equal(workspaceOf(app, "main"), "ws-a");
+  assert.equal(app.saved("pzza.defaultWorkspace"), "ws-a");
+  // Reordering never moves the sessions without a workspace of their own.
+  app.state().reorderWorkspace("ws-b", "ws-a", "before");
+  assert.equal(workspaceOf(app, "loose"), "ws-a");
+
+  app.state().removeWorkspace("ws-a");
+  assert.equal(workspaceOf(app, "a1"), "ws-b");
+  app.state().removeWorkspace("ws-b");
+  assert.deepEqual(app.state().workspaces.map((workspace) => workspace.id), ["ws-b"], "the last one stays");
+});
+
+test("a deleted Main stays deleted on the next start, and a stale default is replaced", async (t) => {
+  const app = await loadApp(t, { "pzza.workspaces": [{ id: "ws-a", name: "Work", hidden: true }, { id: "ws-b", name: "People" }], "pzza.defaultWorkspace": "gone" });
+  assert.deepEqual(app.state().workspaces.map((workspace) => workspace.id), ["ws-a", "ws-b"]);
+  assert.equal(app.state().defaultWorkspaceId, "ws-b", "never a hidden one");
+  assert.equal(app.state().activeWorkspaceId, "ws-b");
+});
+
+test("a list with nothing visible or nothing at all is made usable", async (t) => {
+  const app = await loadApp(t, { "pzza.workspaces": [{ id: "ws-a", name: "Work", hidden: true }] });
+  assert.equal(app.state().workspaces[0].hidden, undefined);
+  assert.deepEqual(app.normalizeWorkspaces([], undefined), { workspaces: [{ id: "devbox", name: "Main", short: "M" }], defaultWorkspaceId: "devbox" });
+});
+
+test("a hidden workspace leaves All and keeps its sessions; the last visible one stays", async (t) => {
+  const app = await loadApp(t, seed);
+  app.state().setWorkspaceHidden("devbox", true);
+  assert.equal(app.state().defaultWorkspaceId, "ws-a", "the default is never hidden");
+  assert.equal(app.state().activeWorkspaceId, "ws-a");
+  // The sessions it held without an assignment stay with it.
+  assert.equal(workspaceOf(app, "loose"), "devbox");
+  const inAll = () => app.state().tiles.filter((tile) => app.tileInWorkspace(app.state(), app.ALL_WORKSPACE_ID, tile)).map((tile) => tile.id);
+  assert.deepEqual(inAll(), ["a1", "a2", "b1"]);
+  // It still opens, for instance from a notification.
+  app.state().revealTile("main");
+  assert.equal(app.state().activeWorkspaceId, "devbox");
+
+  app.state().setWorkspaceHidden("ws-a", true);
+  app.state().setWorkspaceHidden("ws-b", true);
+  assert.deepEqual(app.visibleWorkspaces(app.state().workspaces).map((workspace) => workspace.id), ["ws-b"]);
+  app.state().setWorkspaceHidden("devbox", false);
+  assert.deepEqual(inAll(), ["loose", "main", "b1"]);
+  assert.equal(app.saved("pzza.workspaces").find((workspace) => workspace.id === "ws-a").hidden, true);
+
+  // Deleting the only visible one shows another.
+  app.state().setWorkspaceHidden("devbox", true);
+  app.state().removeWorkspace("ws-b");
+  assert.equal(app.visibleWorkspaces(app.state().workspaces).length, 1);
+});
+
+test("All can be turned off, and is left when it is", async (t) => {
+  const app = await loadApp(t, seed);
+  app.state().setWorkspace(app.ALL_WORKSPACE_ID);
+  app.state().setShowAllWorkspace(false);
+  assert.equal(app.state().activeWorkspaceId, "devbox");
+  app.state().setWorkspace(app.ALL_WORKSPACE_ID);
+  assert.equal(app.state().activeWorkspaceId, "devbox");
+  assert.equal(app.saved("pzza.showAllWorkspace"), false);
+  app.state().setShowAllWorkspace(true);
+  app.state().setWorkspace(app.ALL_WORKSPACE_ID);
+  assert.equal(app.state().activeWorkspaceId, app.ALL_WORKSPACE_ID);
+});
+
+test("a workspace comes back with the tile it was left maximized on", async (t) => {
+  const app = await loadApp(t, seed);
+  app.state().setWorkspace("ws-a");
+  app.state().setActive("a2");
+  app.state().setFullTile("ws-a", "a2");
+  app.state().setWorkspace("ws-b");
+  assert.equal(app.state().activeId, "b1");
+  assert.equal(app.state().fullTiles["ws-b"], undefined, "the other workspace shows its grid");
+  app.state().setWorkspace("ws-a");
+  // Active again, so the canvas does not take the switch for a focus on another tile.
+  assert.equal(app.state().activeId, "a2");
+  assert.deepEqual(app.state().fullTiles, { "ws-a": "a2" });
+
+  // It follows a rename, and ends when the tile is hidden, moved away or closed.
+  app.state().renameSessionTiles("", "a2", "a3");
+  assert.deepEqual(app.state().fullTiles, { "ws-a": "a3" });
+  app.state().hideTile("a3");
+  assert.deepEqual(app.state().fullTiles, {});
+  app.state().unhideTile("a3");
+  app.state().setFullTile("ws-a", "a3");
+  app.state().setFullTile(app.ALL_WORKSPACE_ID, "a3");
+  app.state().assignSession("a3", "ws-b");
+  assert.deepEqual(app.state().fullTiles, { [app.ALL_WORKSPACE_ID]: "a3" });
+  app.state().closeTile("a3");
+  assert.deepEqual(app.state().fullTiles, {});
+});
+
+test("app commands hide, show and delete workspaces under the same rules", async (t) => {
+  const app = await loadApp(t, seed);
+  const context = { getState: app.useStore.getState, hasUnsavedEditor: () => false, allWorkspaceId: app.ALL_WORKSPACE_ID };
+  const run = (action, args) => app.executeAppControl(action, args, context);
+  assert.equal(run("delete_workspace", { workspaceId: "devbox" }).defaultWorkspaceId, "ws-a");
+  run("configure_workspace", { workspaceId: "ws-b", hidden: true });
+  assert.throws(() => run("configure_workspace", { workspaceId: "ws-a", hidden: true }), /last visible/);
+  assert.equal(run("configure_workspace", { workspaceId: "__all__", hidden: true }).allWorkspaceShown, false);
+  assert.throws(() => run("set_workspace", { workspaceId: "__all__" }), /turned off/);
+  assert.throws(() => run("configure_workspace", { workspaceId: "__all__", name: "Every" }), /only be hidden/);
+  run("delete_workspace", { workspaceId: "ws-b" });
+  assert.throws(() => run("delete_workspace", { workspaceId: "ws-a" }), /last workspace/);
+});
+
+test("exported workspaces import next to the existing ones with their sessions as snapshots", async (t) => {
+  const app = await loadApp(t, {
+    ...seed,
+    "pzza.workspaces": [{ id: "devbox", name: "Main" }, { id: "ws-a", name: "Work", icon: "Briefcase", color: "#2ac3de", hidden: true }],
+    "pzza.wsColumns": { "ws-a": 3 },
+    "pzza.sessionWs": { a1: "ws-a", a2: "ws-a" },
+    "pzza.workspaceSnapshots.v1": [
+      { id: "s1", workspaceId: "ws-a", name: "Evening", createdAt: 5, sessions: [{ deviceId: "this-mac", host: "", session: "a1", cwd: "/tmp" }] },
+      { id: "s2", workspaceId: "ws-a", name: "Auto-saved", createdAt: 6, auto: true, sessions: [{ deviceId: "this-mac", host: "", session: "a1" }] },
+    ],
+  });
+  const text = app.exportAllWorkspaces();
+  assert.ok(!text.includes("ws-a"), "no local ids");
+  const result = app.importAllWorkspaces(text);
+  assert.deepEqual(result, { workspaces: ["Main 2", "Work 2"], snapshots: 3, leftOut: 0 });
+  const [, , main, work] = app.state().workspaces;
+  assert.deepEqual({ ...work, id: "" }, { id: "", name: "Work 2", short: "W2", icon: "Briefcase", color: "#2ac3de", hidden: true });
+  assert.notEqual(main.id, work.id);
+  assert.equal(app.state().workspaceColumns[work.id], 3);
+  assert.equal(app.state().activeWorkspaceId, "devbox", "nothing opens");
+  const added = app.useWorkspaceSnapshots.getState().snapshots.filter((snapshot) => snapshot.workspaceId === work.id);
+  assert.deepEqual(added.map((snapshot) => [snapshot.name, snapshot.sessions.map((entry) => entry.session)]), [["Exported sessions", ["a1", "a2"]], ["Evening", ["a1"]]]);
+});
+
+test("an import is validated: other files are refused and bad entries dropped", async (t) => {
+  const app = await loadApp(t, seed);
+  const parse = (value) => app.parseWorkspaces(typeof value === "string" ? value : JSON.stringify(value), () => "id", 1);
+  for (const value of ["not json", "null", {}, { format: "pzzacode.workspaces", version: 2, workspaces: [] }]) assert.throws(() => parse(value), /not workspaces exported/);
+  assert.throws(() => parse({ format: "pzzacode.workspace-snapshot", version: 1 }), /single snapshot/);
+  assert.throws(() => parse({ format: "pzzacode.workspaces", version: 1, workspaces: [{ name: " " }, 3] }), /no workspaces/);
+  assert.deepEqual(parse({ format: "pzzacode.workspaces", version: 1, workspaces: [{ name: "A\nB", icon: "<x>", color: "url(x)", hidden: "yes", columns: 99, snapshots: [{ name: "x" }] }] }),
+    [{ name: "A B", snapshots: [] }]);
+});

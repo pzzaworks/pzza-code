@@ -6,6 +6,7 @@ mod shutdown;
 mod menu;
 mod open_files;
 mod open_panel;
+mod save_panel;
 mod pane_mode;
 mod pane_programs;
 mod appearance;
@@ -500,6 +501,7 @@ fn app_builder() -> tauri::Builder<tauri::Wry> {
             temperatures::mac_temperatures,
             open_files::take_opened_files,
             open_panel::pick_and_open,
+            save_panel::save_text_file,
             open_files::default_editor_status,
             open_files::set_default_editor,
         ])

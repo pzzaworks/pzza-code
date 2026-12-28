@@ -5,7 +5,7 @@ import { hasPendingPermission } from "../state/permissionPrompts";
 import { paneForeground } from "../terminal/permissionForeground";
 import { useNotifications } from "../state/notifications";
 import { fetchSessions, scanDevice } from "../serverApi";
-import { DEFAULT_WORKSPACE_ID } from "../workspaces";
+import { existingWorkspaceId } from "../workspaces";
 import { agentTakesPrompt, sessionAgent, SESSION_PROMPT_MAX_LENGTH } from "../../server/lib/session-agents.js";
 import { fetchTaskStats } from "./taskApi";
 import { useTasks, type ChainPreset, type ChainRole, type ChainStep, type Task, type TaskChain } from "./taskStore";
@@ -247,7 +247,7 @@ async function launchStep(taskId: string, index: number, session: string): Promi
     // Sessions are created one at a time, after any task launch or new session in progress.
     const tileId = await enqueueLaunch(async () => { await creationIdle(); return createSessionInApp({
       name: session, deviceId: item.deviceId, cwd: candidate.worktree,
-      workspaceId: useStore.getState().workspaces.some((workspace) => workspace.id === item.workspaceId) ? item.workspaceId : DEFAULT_WORKSPACE_ID,
+      workspaceId: existingWorkspaceId(useStore.getState(), item.workspaceId),
       agent: { id: step.agent.id, mode: step.agent.mode, ...(step.agent.account ? { account: step.agent.account } : {}), ...(takes && step.instruction ? { prompt: step.instruction } : {}) },
     }); });
     useTasks.getState().updateCandidate(taskId, candidate.id, { session, tileId, agent: step.agent, promptDelivery: takes ? "command" : "pending" });
@@ -368,7 +368,7 @@ export async function reconcileChains(): Promise<void> {
         const tileId = tileIdOf(item.host, handoff.session);
         const state = useStore.getState();
         if (!state.tiles.some((tile) => tile.id === tileId) && candidate?.worktree) {
-          state.assignSession(tileId, state.workspaces.some((workspace) => workspace.id === item.workspaceId) ? item.workspaceId : DEFAULT_WORKSPACE_ID);
+          state.assignSession(tileId, existingWorkspaceId(state, item.workspaceId));
           state.openSession(handoff.session, candidate.worktree, item.host);
         }
         const step = steps[handoff.step];

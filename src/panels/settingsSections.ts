@@ -7,13 +7,14 @@ import { PERMISSIONS_SUPPORTED } from "../state/permissions";
 // need the list.
 export const generalSections = [
   { id: "appearance", label: "Appearance" },
+  { id: "workspaces", label: "Workspaces" },
   { id: "bars", label: "Menu buttons" },
   { id: "terminal", label: "Terminal" },
   { id: "prompts", label: "Saved prompts" },
   ...(DICTATION_SUPPORTED ? [{ id: "dictation" as const, label: "Dictation" }] : []),
   ...(POWER_SUPPORTED ? [{ id: "power" as const, label: "Power" }] : []),
 ] as const;
-export type GeneralSection = "appearance" | "bars" | "terminal" | "prompts" | "dictation" | "power";
+export type GeneralSection = "appearance" | "workspaces" | "bars" | "terminal" | "prompts" | "dictation" | "power";
 
 // The Security settings pages: what PzzaCode needs on this machine, one page
 // per group. The permission pages exist only where macOS permissions do; the

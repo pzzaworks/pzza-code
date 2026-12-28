@@ -340,8 +340,8 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   useEffect(() => {
     if (!loading && spinning && window.matchMedia("(prefers-reduced-motion: reduce)").matches) setSpinning(false);
   }, [loading, spinning]);
-  const showCost = useStore((state) => state.tileUsageShowCost);
-  const showContext = useStore((state) => state.tileUsageShowContext);
+  const showCost = useStore((state) => !state.tileUsageHidden[tileId]?.includes("cost"));
+  const showContext = useStore((state) => !state.tileUsageHidden[tileId]?.includes("context"));
   // Each agent's auto compact percent, by autoCompactKey; any on keeps this tile reading.
   const autoSettings = useStore((state) => state.tileUsageAutoCompact);
   const autoOn = useSessionAutoCompact(host, session);
@@ -621,8 +621,8 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
           </>}
           <div className="usage-footer tile-usage-footer">
             <span>Status bar</span>
-            <span className="tile-usage-toggle">Cost <Switch small on={showCost} onToggle={() => useStore.getState().setTileUsageShowCost(!showCost)} title="Show cost in the status bar" /></span>
-            <span className="tile-usage-toggle">Context <Switch small on={showContext} onToggle={() => useStore.getState().setTileUsageShowContext(!showContext)} title="Show context in the status bar" /></span>
+            <span className="tile-usage-toggle">Cost <Switch small on={showCost} onToggle={() => useStore.getState().setTileUsageShown(tileId, "cost", !showCost)} title="Show cost in this session's status bar" /></span>
+            <span className="tile-usage-toggle">Context <Switch small on={showContext} onToggle={() => useStore.getState().setTileUsageShown(tileId, "context", !showContext)} title="Show context in this session's status bar" /></span>
           </div>
         </div>
       </div>,

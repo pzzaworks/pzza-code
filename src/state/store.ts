@@ -15,11 +15,14 @@ import { moveTileWindowFrame, TILE_WINDOW_TILE_ID } from "../windowRole";
 import { validHiddenBarItems, type BarItemId } from "../barItems";
 import {
   ALL_WORKSPACE_ID,
-  DEFAULT_WORKSPACES,
-  DEFAULT_WORKSPACE_ID,
+  INITIAL_WORKSPACES,
   markFor,
+  normalizeWorkspaces,
+  tileInWorkspace,
+  tileWorkspaceId,
   wsKeyOf,
   type Workspace,
+  type WorkspaceState,
 } from "../workspaces";
 import { DEFAULT_DEVICES, THIS_MAC, cleanDeviceName, type Device } from "../devices";
 import { QUICK_CHAT_SESSION, tileTitle } from "../sessionMeta";
@@ -179,13 +182,14 @@ const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
 const SCROLLBAR_KEY = "pzza.terminalScrollbar";
 const IDLE_SHADE_KEY = "pzza.idleShade";
-const TILE_USAGE_COST_KEY = "pzza.tileUsage.showCost";
-const TILE_USAGE_CONTEXT_KEY = "pzza.tileUsage.showContext";
+const TILE_USAGE_HIDDEN_KEY = "pzza.tileUsage.hidden";
 const TILE_USAGE_AUTO_COMPACT_KEY = "pzza.tileUsage.autoCompact";
 // Agents with an auto compact percent kept at most; the oldest settings go first.
 const AUTO_COMPACT_LIMIT = 64;
 const AUTO_TRUST_KEY = "pzza.autoTrustFolders";
 const WORKSPACES_KEY = "pzza.workspaces";
+const DEFAULT_WORKSPACE_KEY = "pzza.defaultWorkspace";
+const SHOW_ALL_WORKSPACE_KEY = "pzza.showAllWorkspace";
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -218,6 +222,12 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 const optionalText = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const bool = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
+/** What a tile's status bar usage button can show: the session's cost and its context meter. */
+export type TileUsageItem = "cost" | "context";
+const parseTileUsageHidden = (value: unknown): TileUsageItem[] | undefined => {
+  const items = Array.isArray(value) ? (["cost", "context"] as const).filter((item) => value.includes(item)) : [];
+  return items.length ? items : undefined;
+};
 // A whole percent an auto compact can start at.
 const autoCompactPercent = (value: unknown): number | undefined => (typeof value === "number" && Number.isInteger(value) && value >= 10 && value <= 99 ? value : undefined);
 
@@ -252,14 +262,8 @@ function parseWorkspace(value: unknown): Workspace | undefined {
   if (!isFields(value) || !text(value.id) || value.id === ALL_WORKSPACE_ID || !text(value.name)) return undefined;
   return {
     id: value.id, name: value.name, short: text(value.short) ? value.short : markFor(value.name),
-    ...(text(value.icon) ? { icon: value.icon } : {}), ...(text(value.color) ? { color: value.color } : {}), ...(value.system === true ? { system: true } : {}),
+    ...(text(value.icon) ? { icon: value.icon } : {}), ...(text(value.color) ? { color: value.color } : {}), ...(value.hidden === true ? { hidden: true } : {}),
   };
-}
-
-// The default workspace always exists: sessions without a workspace of their
-// own belong to it, and a deleted workspace's sessions move to it.
-function withDefaultWorkspace(workspaces: Workspace[]): Workspace[] {
-  return workspaces.some((workspace) => workspace.id === DEFAULT_WORKSPACE_ID) ? workspaces : [...DEFAULT_WORKSPACES, ...workspaces];
 }
 
 // A window tile whose window id is missing or not yet tied to its session.
@@ -464,11 +468,27 @@ interface ConsoleState {
   setHost: (host: string | null) => void;
 
   workspaces: Workspace[];
+  // See WorkspaceState: where sessions without a workspace of their own belong.
+  defaultWorkspaceId: string;
+  // The All tab; turned off in Settings > Workspaces.
+  showAllWorkspace: boolean;
+  setShowAllWorkspace: (shown: boolean) => void;
   activeWorkspaceId: string;
+  /** Shows a workspace, or All while it is on. A hidden one shows its tab for as long as it is active. */
   setWorkspace: (id: string) => void;
+  // The tile maximized over the canvas in each workspace, and in All (by
+  // workspace id), so each comes back the way it was left. Not persisted.
+  fullTiles: Record<string, string>;
+  /** Maximizes a tile in a workspace; null restores its grid. */
+  setFullTile: (workspaceId: string, tileId: string | null) => void;
   reorderWorkspace: (id: string, targetId: string, placement: "before" | "after") => void;
   addWorkspace: (name: string, icon?: string, color?: string) => void;
+  /** Adds workspaces after the others without opening one (see workspaceTransfer). Returns their ids, in order. */
+  importWorkspaces: (added: readonly { name: string; icon?: string; color?: string; hidden?: boolean; columns?: number }[]) => string[];
+  /** Deletes any workspace but the last; its sessions keep running in the default one. */
   removeWorkspace: (id: string) => void;
+  /** Hides or shows a workspace. The last visible one stays. */
+  setWorkspaceHidden: (id: string, hidden: boolean) => void;
   renameWorkspace: (id: string, name: string) => void;
   setWorkspaceIcon: (id: string, icon: string) => void;
   setWorkspaceColor: (id: string, color: string) => void;
@@ -566,11 +586,10 @@ interface ConsoleState {
   // Darken idle sessions you are not in, under a sleeping icon. On by default.
   idleShade: boolean;
   setIdleShade: (v: boolean) => void;
-  // What a tile's status bar usage button shows: the session cost and a context meter.
-  tileUsageShowCost: boolean;
-  setTileUsageShowCost: (v: boolean) => void;
-  tileUsageShowContext: boolean;
-  setTileUsageShowContext: (v: boolean) => void;
+  // What each tile's status bar usage button leaves out, by tile id; a tile
+  // not listed shows both.
+  tileUsageHidden: Record<string, TileUsageItem[]>;
+  setTileUsageShown: (id: string, item: TileUsageItem, shown: boolean) => void;
   // The percent of its context each agent is compacted at on its own, by
   // autoCompactKey (device, session, pane and agent); an agent not listed is off.
   tileUsageAutoCompact: Record<string, number>;
@@ -698,11 +717,12 @@ const initialDevices = ((): Device[] => {
   return [savedName ? { ...THIS_MAC, name: savedName } : THIS_MAC, ...withoutMac];
 })();
 
-// The saved workspaces, always with the default one (installs that deleted it
-// before it was protected get it back, with the sessions that pointed to it).
-const initialWorkspaces = withDefaultWorkspace(
-  uniqueById(loadValid(WORKSPACES_KEY, listOf(parseWorkspace), DEFAULT_WORKSPACES))
+// The saved workspaces. Until a default is saved it is the first launch's own
+// workspace, which held every session without a workspace of its own.
+const { workspaces: initialWorkspaces, defaultWorkspaceId: initialDefaultWorkspaceId } = normalizeWorkspaces(
+  uniqueById(loadValid(WORKSPACES_KEY, listOf(parseWorkspace), INITIAL_WORKSPACES))
     .map((w) => (w.name === "main" ? { ...w, name: "Main", short: "M" } : w)),
+  loadValid(DEFAULT_WORKSPACE_KEY, (value) => (text(value) ? value : undefined), INITIAL_WORKSPACES[0].id),
 );
 
 // Session assignments to workspaces that no longer exist would hide those
@@ -719,11 +739,20 @@ function deviceLists(devices: Device[]): Pick<ConsoleState, "devices" | "activeD
 }
 
 /** The tiles a workspace shows on the canvas, in order. */
-function shownTileIds(state: Pick<ConsoleState, "tiles" | "sessionWs" | "hiddenTiles" | "detachedTiles">, workspaceId: string): string[] {
+function shownTileIds(state: WorkspaceState & Pick<ConsoleState, "tiles" | "hiddenTiles" | "detachedTiles">, workspaceId: string): string[] {
   return state.tiles.filter((t) =>
-    (workspaceId === ALL_WORKSPACE_ID || (state.sessionWs[wsKeyOf(t)] ?? DEFAULT_WORKSPACE_ID) === workspaceId) &&
+    tileInWorkspace(state, workspaceId, t) &&
     !state.hiddenTiles.includes(t.id) && !state.detachedTiles.includes(t.id)).map((t) => t.id);
 }
+
+// Restores every workspace these tiles are maximized in (they left the grid
+// or moved); the original object when there is none.
+function withoutFullTiles(fullTiles: Record<string, string>, ids: readonly string[]): Record<string, string> {
+  const kept = Object.entries(fullTiles).filter(([, tileId]) => !ids.includes(tileId));
+  return kept.length === Object.keys(fullTiles).length ? fullTiles : Object.fromEntries(kept);
+}
+
+const newWorkspaceId = (offset = 0): string => `ws-${(Date.now() + offset).toString(36)}`;
 
 export const useStore = create<ConsoleState>((set, get) => ({
   // On unless the user turned it off: a saved false is kept.
@@ -783,15 +812,33 @@ export const useStore = create<ConsoleState>((set, get) => ({
   },
 
   workspaces: initialWorkspaces,
-  activeWorkspaceId: DEFAULT_WORKSPACE_ID,
+  defaultWorkspaceId: initialDefaultWorkspaceId,
+  showAllWorkspace: load<unknown>(SHOW_ALL_WORKSPACE_KEY, true) !== false,
+  setShowAllWorkspace: (shown) => {
+    persist(SHOW_ALL_WORKSPACE_KEY, shown);
+    set({ showAllWorkspace: shown });
+    if (!shown && get().activeWorkspaceId === ALL_WORKSPACE_ID) get().setWorkspace(get().defaultWorkspaceId);
+  },
+  activeWorkspaceId: initialDefaultWorkspaceId,
+  fullTiles: {},
+  setFullTile: (workspaceId, tileId) => set((state) => {
+    if ((state.fullTiles[workspaceId] ?? null) === tileId) return state;
+    const fullTiles = { ...state.fullTiles };
+    if (tileId === null) delete fullTiles[workspaceId];
+    else fullTiles[workspaceId] = tileId;
+    return { fullTiles };
+  }),
   setWorkspace: (id) => {
+    if (id === ALL_WORKSPACE_ID && !get().showAllWorkspace) return;
     set((state) => {
-      // Another workspace opens on the session that worked there last. With
-      // none, the active tile stays when it shows there, else its first tile
-      // is active: nothing focused after a switch feels dead.
+      // A workspace left with a maximized tile comes back to it. Otherwise it
+      // opens on the session that worked there last. With none, the active
+      // tile stays when it shows there, else its first tile is active:
+      // nothing focused after a switch feels dead.
       const visible = shownTileIds(state, id);
+      const full = visible.includes(state.fullTiles[id]) ? state.fullTiles[id] : undefined;
       const worked = id === state.activeWorkspaceId ? undefined : lastWorkedTile(visible);
-      const active = worked ?? (state.activeId !== null && visible.includes(state.activeId) ? state.activeId : visible[0]);
+      const active = full ?? worked ?? (state.activeId !== null && visible.includes(state.activeId) ? state.activeId : visible[0]);
       return {
         activeWorkspaceId: id,
         refreshNonce: state.refreshNonce + 1,
@@ -812,32 +859,72 @@ export const useStore = create<ConsoleState>((set, get) => ({
   addWorkspace: (name, icon, color) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const id = `ws-${Date.now().toString(36)}`;
+    const id = newWorkspaceId();
     const ws: Workspace = { id, name: trimmed, short: markFor(trimmed), icon, color };
     const workspaces = [...get().workspaces, ws];
     persist(WORKSPACES_KEY, workspaces);
     set({ workspaces });
     get().setWorkspace(id);
   },
+  importWorkspaces: (added) => {
+    const entries = added.flatMap((entry) => (entry.name.trim() ? [{ ...entry, name: entry.name.trim() }] : []));
+    if (!entries.length) return [];
+    const state = get();
+    const ids = entries.map((_entry, index) => newWorkspaceId(index));
+    const workspaces = [...state.workspaces, ...entries.map((entry, index): Workspace => ({
+      id: ids[index], name: entry.name, short: markFor(entry.name), icon: entry.icon, color: entry.color, ...(entry.hidden ? { hidden: true } : {}),
+    }))];
+    const workspaceColumns = { ...state.workspaceColumns };
+    entries.forEach((entry, index) => { if (entry.columns !== undefined) workspaceColumns[ids[index]] = entry.columns; });
+    persist(WORKSPACES_KEY, workspaces);
+    persist(WSCOLUMNS_KEY, workspaceColumns);
+    set({ workspaces, workspaceColumns });
+    return ids;
+  },
   removeWorkspace: (id) => {
-    // Built-in workspaces and the default one (where unassigned and moved
-    // sessions belong) are undeletable, as in app control.
-    if (id === DEFAULT_WORKSPACE_ID || get().workspaces.find((w) => w.id === id)?.system) return;
-    const workspaces = get().workspaces.filter((w) => w.id !== id);
-    if (workspaces.length === 0) return; // always keep at least one
-    // Move any sessions that were in the removed workspace back to the default.
-    const sessionWs = { ...get().sessionWs };
+    const state = get();
+    const remaining = state.workspaces.filter((w) => w.id !== id);
+    if (remaining.length === 0 || remaining.length === state.workspaces.length) return; // always keep at least one
+    // The default one's role, with the sessions that have no workspace of
+    // their own, passes to the first visible one left.
+    const { workspaces, defaultWorkspaceId } = normalizeWorkspaces(remaining, state.defaultWorkspaceId);
+    const sessionWs = { ...state.sessionWs };
     for (const k of Object.keys(sessionWs)) {
-      if (sessionWs[k] === id) sessionWs[k] = DEFAULT_WORKSPACE_ID;
+      if (sessionWs[k] === id) sessionWs[k] = defaultWorkspaceId;
     }
     // Its tile sizes go with it; a workspace made later never inherits them.
-    const tileSpan = { ...get().tileSpan };
+    const tileSpan = { ...state.tileSpan };
     delete tileSpan[id];
+    const fullTiles = { ...state.fullTiles };
+    delete fullTiles[id];
     persist(WORKSPACES_KEY, workspaces);
+    persist(DEFAULT_WORKSPACE_KEY, defaultWorkspaceId);
     persist(SESSIONWS_KEY, sessionWs);
     persist(TILESPAN_KEY, tileSpan);
-    set({ workspaces, sessionWs, tileSpan });
-    if (get().activeWorkspaceId === id) get().setWorkspace(workspaces[0].id);
+    set({ workspaces, defaultWorkspaceId, sessionWs, tileSpan, fullTiles });
+    if (state.activeWorkspaceId === id) get().setWorkspace(defaultWorkspaceId);
+  },
+  setWorkspaceHidden: (id, hidden) => {
+    const state = get();
+    const current = state.workspaces.find((w) => w.id === id);
+    if (!current || !!current.hidden === hidden) return;
+    if (hidden && state.workspaces.every((w) => w.id === id || w.hidden)) return; // always keep one visible
+    const { workspaces, defaultWorkspaceId } = normalizeWorkspaces(
+      state.workspaces.map((w) => (w.id === id ? { ...w, hidden: hidden || undefined } : w)), state.defaultWorkspaceId);
+    // The default workspace is never hidden, so another takes over. Sessions
+    // it held without an assignment stay with it, hidden.
+    let { sessionWs } = state;
+    if (defaultWorkspaceId !== state.defaultWorkspaceId) {
+      sessionWs = { ...sessionWs };
+      for (const tile of state.tiles) sessionWs[wsKeyOf(tile)] ??= id;
+      persist(SESSIONWS_KEY, sessionWs);
+    }
+    persist(WORKSPACES_KEY, workspaces);
+    persist(DEFAULT_WORKSPACE_KEY, defaultWorkspaceId);
+    set({ workspaces, defaultWorkspaceId, sessionWs });
+    if (hidden && state.activeWorkspaceId === id) get().setWorkspace(defaultWorkspaceId);
+    // All gains or loses these tiles: its active one must still show there.
+    else if (state.activeWorkspaceId === ALL_WORKSPACE_ID) get().setWorkspace(ALL_WORKSPACE_ID);
   },
 
   renameWorkspace: (id, name) => {
@@ -866,16 +953,20 @@ export const useStore = create<ConsoleState>((set, get) => ({
 
   sessionWs: initialSessionWs,
   assignSession: (name, wsId) => {
-    const sessionWs = { ...get().sessionWs, [name]: wsId };
+    const state = get();
+    const sessionWs = { ...state.sessionWs, [name]: wsId };
     persist(SESSIONWS_KEY, sessionWs);
-    set({ sessionWs });
+    // Moved, its tiles no longer fill the workspace they left (All still shows them).
+    const moved = new Set(state.tiles.filter((tile) => wsKeyOf(tile) === name && tileWorkspaceId(state, tile) !== wsId).map((tile) => tile.id));
+    const left = Object.entries(state.fullTiles).filter(([workspaceId, tileId]) => workspaceId === ALL_WORKSPACE_ID || !moved.has(tileId));
+    set({ sessionWs, ...(left.length < Object.keys(state.fullTiles).length ? { fullTiles: Object.fromEntries(left) } : {}) });
   },
 
   hiddenTiles: loadValid(HIDDEN_KEY, listOf((value) => (typeof value === "string" ? value : undefined)), []),
   hideTile: (name) => {
     const hiddenTiles = [...new Set([...get().hiddenTiles, name])];
     persist(HIDDEN_KEY, hiddenTiles);
-    set({ hiddenTiles });
+    set({ hiddenTiles, fullTiles: withoutFullTiles(get().fullTiles, [name]) });
   },
   unhideTile: (name) => {
     const hiddenTiles = get().hiddenTiles.filter((n) => n !== name);
@@ -888,7 +979,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     if (state.detachedTiles.includes(id) || !sessionTileById(state.tiles, id)) return;
     const detachedTiles = [...state.detachedTiles, id];
     persist(DETACHED_KEY, detachedTiles);
-    set({ detachedTiles });
+    set({ detachedTiles, fullTiles: withoutFullTiles(state.fullTiles, [id]) });
   },
   reattachTile: (id) => {
     const detachedTiles = get().detachedTiles.filter((entry) => entry !== id);
@@ -1032,6 +1123,8 @@ export const useStore = create<ConsoleState>((set, get) => ({
       for (const id of state.detachedTiles) if (renamedId(id) !== id) moveTileWindowFrame(id, renamedId(id));
       const tileCode = rekey(state.tileCode);
       const tileSpan = mapSpans(state.tileSpan, rekey);
+      const tileUsageHidden = rekey(state.tileUsageHidden);
+      persist(TILE_USAGE_HIDDEN_KEY, tileUsageHidden);
       persist(TILES_KEY, tiles);
       persist(TILETITLES_KEY, tileTitles);
       persist(SESSIONWS_KEY, sessionWs);
@@ -1040,8 +1133,9 @@ export const useStore = create<ConsoleState>((set, get) => ({
       persist(TILECODE_KEY, tileCode);
       persist(TILESPAN_KEY, tileSpan);
       return {
-        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan,
+        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan, tileUsageHidden,
         tileObserved: rekey(state.tileObserved), changesReveal: rekey(state.changesReveal),
+        fullTiles: Object.fromEntries(Object.entries(state.fullTiles).map(([workspaceId, id]) => [workspaceId, renamedId(id)])),
         activeId: state.activeId !== null ? renamedId(state.activeId) : null,
         refreshNonce: state.refreshNonce + 1,
       };
@@ -1064,7 +1158,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     set((state) => {
       // An open tile keeps its own state; only leftovers of closed ones go.
       const stale = ids.filter((id) => !state.tiles.some((tile) => tile.id === id));
-      if (!stale.some((id) => id in state.tileTitles || id in state.tileCode || Object.values(state.tileSpan).some((map) => Object.hasOwn(map, id)) || state.hiddenTiles.includes(id))) return {};
+      if (!stale.some((id) => id in state.tileTitles || id in state.tileCode || id in state.tileUsageHidden || Object.values(state.tileSpan).some((map) => Object.hasOwn(map, id)) || state.hiddenTiles.includes(id))) return {};
       const drop = <T,>(map: Record<string, T>): Record<string, T> => {
         const next = { ...map };
         for (const id of stale) delete next[id];
@@ -1072,13 +1166,15 @@ export const useStore = create<ConsoleState>((set, get) => ({
       };
       const tileTitles = drop(state.tileTitles);
       const tileCode = drop(state.tileCode);
+      const tileUsageHidden = drop(state.tileUsageHidden);
+      persist(TILE_USAGE_HIDDEN_KEY, tileUsageHidden);
       const tileSpan = dropTileSpans(state.tileSpan, stale);
       const hiddenTiles = state.hiddenTiles.filter((id) => !stale.includes(id));
       persist(TILETITLES_KEY, tileTitles);
       persist(TILECODE_KEY, tileCode);
       persist(TILESPAN_KEY, tileSpan);
       persist(HIDDEN_KEY, hiddenTiles);
-      return { tileTitles, tileCode, tileSpan, hiddenTiles };
+      return { tileTitles, tileCode, tileSpan, tileUsageHidden, hiddenTiles };
     }),
 
   tileSpan: loadTileSpans(),
@@ -1102,8 +1198,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
   autoArrange: (workspaceId) => {
     const state = get();
     // Only this workspace's sizes: the same tiles keep theirs in the others.
-    const visible = new Set(state.tiles.filter((tile) =>
-      workspaceId === ALL_WORKSPACE_ID || (state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID) === workspaceId).map((tile) => tile.id));
+    const visible = new Set(state.tiles.filter((tile) => tileInWorkspace(state, workspaceId, tile)).map((tile) => tile.id));
     const cleared = Object.keys(workspaceSpans(state.tileSpan, workspaceId)).filter((id) => visible.has(id)).length;
     const tileSpan = { ...state.tileSpan };
     delete tileSpan[workspaceId];
@@ -1136,15 +1231,15 @@ export const useStore = create<ConsoleState>((set, get) => ({
     persist(CURSOR_KEY, v);
     set({ cursorBlink: v });
   },
-  tileUsageShowCost: loadValid(TILE_USAGE_COST_KEY, bool, true),
-  setTileUsageShowCost: (v) => {
-    persist(TILE_USAGE_COST_KEY, v);
-    set({ tileUsageShowCost: v });
-  },
-  tileUsageShowContext: loadValid(TILE_USAGE_CONTEXT_KEY, bool, true),
-  setTileUsageShowContext: (v) => {
-    persist(TILE_USAGE_CONTEXT_KEY, v);
-    set({ tileUsageShowContext: v });
+  tileUsageHidden: loadValid(TILE_USAGE_HIDDEN_KEY, recordOf(parseTileUsageHidden), {}),
+  setTileUsageShown: (id, item, shown) => {
+    const tileUsageHidden = { ...get().tileUsageHidden };
+    const hidden = (tileUsageHidden[id] ?? []).filter((entry) => entry !== item);
+    if (!shown) hidden.push(item);
+    if (hidden.length) tileUsageHidden[id] = hidden;
+    else delete tileUsageHidden[id];
+    persist(TILE_USAGE_HIDDEN_KEY, tileUsageHidden);
+    set({ tileUsageHidden });
   },
   tileUsageAutoCompact: loadValid(TILE_USAGE_AUTO_COMPACT_KEY, recordOf(autoCompactPercent), {}),
   setTileUsageAutoCompact: (key, percent) => {
@@ -1352,7 +1447,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       persist(TILES_KEY, tiles);
       const tileObserved = { ...state.tileObserved };
       delete tileObserved[id];
-      return { tiles, activeId, tileObserved, refreshNonce: state.refreshNonce + 1 };
+      return { tiles, activeId, tileObserved, fullTiles: withoutFullTiles(state.fullTiles, [id]), refreshNonce: state.refreshNonce + 1 };
     }),
 
   openFileTile: (file, root, workspaceId, host) => {
@@ -1377,7 +1472,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     const state = get();
     const tile = state.tiles.find((entry) => entry.id === id);
     if (!tile) return;
-    state.setWorkspace(state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID);
+    state.setWorkspace(tileWorkspaceId(state, tile));
     if (state.hiddenTiles.includes(id)) state.unhideTile(id);
     get().setActive(id);
   },
@@ -1387,7 +1482,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       const session = state.tiles.find((tile) => tile.id === sessionId);
       if (!session || !isSessionTile(session) || !state.tiles.some((tile) => tile.id === fileId && isFileTile(tile))) return {};
       const tiles = state.tiles.filter((tile) => tile.id !== sessionId).map((tile) => (tile.id === fileId ? session : tile));
-      const sessionWs = { ...state.sessionWs, [wsKeyOf(session)]: state.sessionWs[fileId] ?? DEFAULT_WORKSPACE_ID };
+      const sessionWs = { ...state.sessionWs, [wsKeyOf(session)]: state.sessionWs[fileId] ?? state.defaultWorkspaceId };
       delete sessionWs[fileId];
       // The editor carries over as it was (root, open file, sizes), split so the
       // new terminal shows next to it.
@@ -1415,7 +1510,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       persist(TILESPAN_KEY, tileSpan);
       persist(TILETITLES_KEY, tileTitles);
       persist(HIDDEN_KEY, hiddenTiles);
-      return { tiles, sessionWs, tileCode, tileSpan, tileTitles, hiddenTiles, tileObserved, activeId: sessionId, refreshNonce: state.refreshNonce + 1 };
+      return { tiles, sessionWs, tileCode, tileSpan, tileTitles, hiddenTiles, tileObserved, fullTiles: withoutFullTiles(state.fullTiles, [fileId]), activeId: sessionId, refreshNonce: state.refreshNonce + 1 };
     }),
 
   // Move one tile to another tile's position (drag-to-reorder in the grid).

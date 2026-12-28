@@ -6,7 +6,7 @@ import { noteDetectedAgents, useSessionAgents } from "./sessionAgents";
 import { PERMISSIONS, PERMISSIONS_SUPPORTED, permissionStatuses, type PermissionId, type PermissionStatus } from "./permissions";
 import { autoSavedLocalAgents } from "./workspaceSnapshots";
 import { sessionConnection } from "../connection";
-import { ALL_WORKSPACE_ID, DEFAULT_WORKSPACE_ID, wsKeyOf } from "../workspaces";
+import { tileInWorkspace } from "../workspaces";
 import { fetchSessionActivity, type AgentLauncher, type SessionActivity } from "../serverApi";
 import { rowAgent } from "../ui/LiveSessionIcon";
 import { sessionAgentResumeCommand, type SessionAgentChoice } from "../../server/lib/session-agents.js";
@@ -172,7 +172,7 @@ export function snapshotAgents(covered: readonly AgentResume[], saved: ReadonlyM
   });
 }
 
-type CanvasState = Pick<ReturnType<typeof useStore.getState>, "tiles" | "connection" | "hiddenTiles" | "activeWorkspaceId" | "sessionWs">;
+type CanvasState = Pick<ReturnType<typeof useStore.getState>, "tiles" | "connection" | "hiddenTiles" | "activeWorkspaceId" | "sessionWs" | "workspaces" | "defaultWorkspaceId">;
 
 /**
  * Whether a local tile is on the canvas: in the active workspace and not
@@ -181,7 +181,7 @@ type CanvasState = Pick<ReturnType<typeof useStore.getState>, "tiles" | "connect
  */
 export function localTileOnCanvas(state: CanvasState): boolean {
   return state.tiles.filter(isSessionTile).some(tile => !sessionConnection(tile.host, state.connection).host && !state.hiddenTiles.includes(tile.id) &&
-    (state.activeWorkspaceId === ALL_WORKSPACE_ID || (state.sessionWs[wsKeyOf(tile)] ?? DEFAULT_WORKSPACE_ID) === state.activeWorkspaceId));
+    tileInWorkspace(state, state.activeWorkspaceId, tile));
 }
 
 function localTiles(): LocalTile[] {

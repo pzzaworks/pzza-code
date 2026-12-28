@@ -832,6 +832,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   action(HardDrive, `Settings: ${THIS_MAC.name}`, { keywords: "preferences device localhost" }),
   action(HardDrive, `Settings: ${DEVBOX.name}`, { keywords: "preferences device devbox" }),
   action(Palette, "Settings: Appearance", { keywords: "preferences general" }),
+  action(Settings, "Settings: Workspaces", { keywords: "preferences general" }),
   action(Settings, "Settings: Menu buttons", { keywords: "preferences general" }),
   action(Settings, "Settings: Terminal", { keywords: "preferences general" }),
   action(Settings, "Settings: Saved prompts", { keywords: "preferences general" }),
