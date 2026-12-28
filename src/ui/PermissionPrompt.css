@@ -52,7 +52,7 @@
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
-.perm-btn > span { overflow: hidden; text-overflow: ellipsis; }
+.perm-btn > span { overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
 .perm-btn > svg { flex: 0 0 auto; }
 .perm-btn:hover:not(:disabled) { border-color: var(--muted); background: var(--surface-alt); }
 .perm-btn:disabled { opacity: 0.45; cursor: default; }

@@ -5,7 +5,7 @@ import { redactTerminalOutput } from "./appControlTerminal";
 import { isDictationLanguage } from "./dictationLanguages";
 import { useNotifications, NOTIFICATION_EVENTS, type NotificationCategory, type NotificationEvent } from "./state/notifications";
 import { requestDesktopAlerts } from "./desktopNotifications";
-import { openNotice } from "./panels/Notifications";
+import { openNotice } from "./panels/noticeActions";
 import { confirmAction, type ConfirmationOptions } from "./ui/ConfirmDialog";
 import { hasUnsavedWork } from "./state/unsavedWork";
 import { isSessionTile, useStore } from "./state/store";

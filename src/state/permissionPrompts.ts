@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import {
   declinesPermission, detectPermissionPrompt, followPermissionPrompt, permissionAgentLabel, permissionAnswerPlan, permissionTitle,
-  sameDeclinedPermissionPrompt, samePermissionPrompt, screenWithHistory,
+  sameDeclinedPermissionPrompt, samePermissionPrompt, sameQuestionSet, screenWithHistory,
   type PermissionPrompt, type Screen,
 } from "../terminal/permissionPrompts";
 import { notify, useNotifications, type NoticeDevice, type PermissionOutcome } from "./notifications";
@@ -9,6 +9,7 @@ import { isSessionTile, useStore } from "./store";
 import { sessionDisplayName } from "../sessionMeta";
 import { noticeDeviceFor } from "../devices";
 import { createFolderTrustResponder } from "./folderTrust";
+import { holdTile } from "../terminal/tileHold";
 
 // Approval prompts that coding agents show in their terminals, answered from
 // the app. Each terminal registers a target that can read its visible screen
@@ -93,6 +94,9 @@ const BACKGROUND_SCAN_MS = 1000;
 // After keys were sent, the prompt should leave the screen within this time.
 const SENT_TIMEOUT_MS = 5000;
 const RECENT_BELL_MS = 15_000;
+// A hidden tile answered from the app stays attached this long, to see what
+// the agent asks next.
+const ANSWERED_HOLD_MS = 10_000;
 // A prompt whose pane could not be confirmed is checked again after this,
 // doubling up to the maximum.
 const RECHECK_MS = 2000;
@@ -149,13 +153,32 @@ function dropRecentBells(tileId: string): void {
   }
 }
 
+// What a notice shows of a prompt; a question's options stand for its body.
+function noticeText(prompt: PermissionPrompt): { title: string; body: string } {
+  const options = prompt.kind === "question" ? prompt.choices.filter(choice => choice.role === "answer").map(choice => choice.label).join(", ") : "";
+  return { title: permissionTitle(prompt), body: prompt.subject || options || prompt.question };
+}
+
+// The next of several questions asked together takes over the notice of the
+// one just answered, so they read as one conversation.
+function announceNext(tileId: string, entry: PendingPermission, prompt: PermissionPrompt): boolean {
+  const notifications = useNotifications.getState();
+  if (!entry.noticeId || !notifications.items.some(item => item.id === entry.noticeId)) return false;
+  const id = crypto.randomUUID();
+  notifications.update(entry.noticeId, { ...noticeText(prompt), action: { kind: "permission", promptId: id, agent: prompt.agent } });
+  usePermissionPrompts.setState(state => ({
+    pending: { ...state.pending, [tileId]: { id, tileId, prompt, noticeId: entry.noticeId, detectedAt: Date.now(), phase: "waiting" } },
+  }));
+  return true;
+}
+
 function announce(tileId: string, prompt: PermissionPrompt, focused: boolean): void {
   const id = crypto.randomUUID();
   dropRecentBells(tileId);
   clearUnoffered(tileId);
   const noticeId = notify({
     category: "terminal", event: "agent-permission",
-    title: permissionTitle(prompt), body: prompt.subject || prompt.question,
+    ...noticeText(prompt), agent: prompt.agent,
     ...noticeOrigin(tileId), target: { tileId },
     action: { kind: "permission", promptId: id, agent: prompt.agent },
     dedupeKey: `agent-permission:${id}`,
@@ -176,8 +199,8 @@ function announceUnoffered(tileId: string, prompt: PermissionPrompt, reason: str
   dropRecentBells(tileId);
   const noticeId = notify({
     category: "terminal", event: "agent-permission",
-    title: `${permissionAgentLabel(prompt.agent)}: Waiting for approval in the terminal`,
-    body: `${reason} Answer in the terminal.`,
+    title: `${permissionAgentLabel(prompt.agent)} waits for ${prompt.kind === "question" ? "an answer" : "approval"} in the terminal`,
+    body: `${reason} Answer in the terminal.`, agent: prompt.agent,
     ...noticeOrigin(tileId), target: { tileId },
     dedupeKey: `agent-permission-unoffered:${tileId}:${crypto.randomUUID()}`,
   });
@@ -197,9 +220,10 @@ function settle(tileId: string, prompt: PermissionPrompt | null, focused: boolea
   const kept = entry && prompt ? followPermissionPrompt(entry.prompt, prompt) : null;
   if (entry && kept) {
     // The same prompt redrawn: show it as it is on screen now.
-    if (entry.prompt !== kept && (entry.prompt.subject !== kept.subject || entry.prompt.selected !== kept.selected || entry.prompt.clipped !== kept.clipped || entry.prompt.cols !== kept.cols)) patch(tileId, { prompt: kept });
+    if (entry.prompt !== kept && (entry.prompt.subject !== kept.subject || entry.prompt.selected !== kept.selected || entry.prompt.clipped !== kept.clipped || entry.prompt.cols !== kept.cols || kept.choices.some((choice, index) => choice.checked !== entry.prompt.choices[index].checked))) patch(tileId, { prompt: kept });
     return;
   }
+  if (entry && prompt && sameQuestionSet(entry.prompt, prompt) && announceNext(tileId, entry, prompt)) return;
   if (entry) {
     patch(tileId, null);
     resolveNotice(entry, entry.phase === "waiting" ? "elsewhere" : "answered", entry.sentLabel);
@@ -485,8 +509,9 @@ async function freshPrompt(target: PermissionTarget, full: boolean, agent: strin
  * whose input is cut short on screen can only be declined. Once any
  * key went out, a step that fails locks the prompt instead of offering its
  * buttons again: the terminal is in a state the app did not plan for.
+ * `picked` holds the ticked options of a question with checkboxes.
  */
-export async function answerPermission(tileId: string, promptId: string, choiceId: string, feedback?: string): Promise<PermissionAnswer> {
+export async function answerPermission(tileId: string, promptId: string, choiceId: string, feedback?: string, picked?: readonly string[]): Promise<PermissionAnswer> {
   const entry = usePermissionPrompts.getState().pending[tileId];
   if (!entry || entry.id !== promptId) return "stale";
   if (entry.phase !== "waiting" || inFlight.has(tileId)) return "failed";
@@ -528,7 +553,7 @@ export async function answerPermission(tileId: string, promptId: string, choiceI
       return "stale";
     }
     // Plan from the screen as it is now (the highlight may have moved).
-    const plan = permissionAnswerPlan(current, choiceId, feedback);
+    const plan = permissionAnswerPlan(current, choiceId, feedback, picked);
     const choice = current.choices.find(option => option.id === choiceId);
     for (const step of plan) {
       if (step.kind === "send") {
@@ -536,7 +561,9 @@ export async function answerPermission(tileId: string, promptId: string, choiceI
         await target.send(step.data);
       } else if (!(await waitForScreen(target, step.until, step.timeoutMs))) throw new Error(step.failure);
     }
-    patch(tileId, { phase: "sent", sentLabel: choice?.label });
+    const ticked = picked?.length ? current.choices.filter(option => picked.includes(option.id)).map(option => option.label).join(", ") : undefined;
+    patch(tileId, { phase: "sent", sentLabel: ticked ?? choice?.label });
+    holdTile(tileId, ANSWERED_HOLD_MS);
     setTimeout(() => {
       const after = usePermissionPrompts.getState().pending[tileId];
       if (after?.id === promptId && after.phase === "sent") lock(tileId, after, "interrupted");

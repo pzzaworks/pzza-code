@@ -8,6 +8,8 @@
 const MAX_LENGTH = 220;
 // A rule or box edge an input area is drawn with.
 const RULE = /^\s*[─━═╭╮╰╯┌┐└┘│┃\s]+$/;
+// A row of a table or box the agent drew inside its message.
+const TABLE = /^\s*[┌├└│╭╰┃╔╠╚║]/;
 // Claude Code: a message line, a tool call, a tool result.
 const MESSAGE = /^⏺\s+(.*)$/;
 const TOOL_CALL = /^⏺\s+[\w.-]+\(/;
@@ -62,6 +64,7 @@ export function agentLastWords(lines: readonly string[], agent?: string): string
       // Continuation is indented a little; far-right status text and tool results are not.
       const indent = line.length - line.trimStart().length;
       if (indent < 1 || indent > 6 || line.trimStart().startsWith("⎿")) break;
+      if (TABLE.test(line)) continue;
       parts.push(line.trim());
     }
     const message = parts.join(" ");
@@ -81,6 +84,26 @@ export function agentLastWords(lines: readonly string[], agent?: string): string
 /** Whether the agent's last words ask the user something. */
 export function asksUser(words: string): boolean {
   return /\?\s*(\(.*\))?$/.test(words.trim());
+}
+
+// Turkish asks yes or no with this particle, close to the sentence's end.
+const TURKISH_YES_NO = /^m[ıiuü](?:y[ıiuü][mz]|s[ıiuü]n(?:[ıiuü]z)?)?$/u;
+const TURKISH_OPEN = new Set(["yoksa", "hangi", "hangisi", "hangisini", "ne", "nasıl", "nerede", "nereye", "kim", "kaç", "neden", "niye"]);
+const ENGLISH_YES_NO = /(?:^|[,:]\s*)(?:(?:so|and|also|then)\s+)?(?:should|shall|do|does|did|can|could|may|will|would|is|are|was|were|has|have|want|ready|ok|okay|sounds?|proceed|continue|go ahead)\b/u;
+const ENGLISH_OPEN = new Set(["which", "what", "where", "who", "why", "how", "or"]);
+
+/**
+ * Whether the agent's last words are a question that "Yes" or "No" answers,
+ * in English or Turkish. One that offers alternatives ("the minor version or
+ * only the patch?") is not, and neither is any it is unsure about.
+ */
+export function asksYesNo(words: string): boolean {
+  if (!asksUser(words)) return false;
+  const asked = words.trim().replace(/\s*\([^()]*\)$/u, "").toLocaleLowerCase("en").replace(/i\u0307/gu, "i");
+  const sentence = (asked.split(/(?<=[.!?…])\s+/u).pop() ?? "").replace(/\bor not\b/gu, "");
+  const tokens = sentence.split(/[^\p{L}]+/u).filter(Boolean);
+  if (tokens.slice(-3).some((token) => TURKISH_YES_NO.test(token))) return !tokens.some((token) => TURKISH_OPEN.has(token));
+  return ENGLISH_YES_NO.test(sentence) && !tokens.some((token) => ENGLISH_OPEN.has(token));
 }
 
 /**

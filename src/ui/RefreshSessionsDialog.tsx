@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Loader2, RefreshCw, SquareTerminal } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { Modal } from "./Modal";
 import { AgentIcon } from "../icons/AgentIcon";
 import { rowAgent } from "./LiveSessionIcon";
@@ -278,7 +279,7 @@ export function RefreshSessionsDialog() {
                   {needed ? null : <input type="checkbox" checked={chosen.has(row.name)} onChange={() => toggleAll([row.name])} />}
                   <span className="rs-name" title={row.name}>{row.name}</span>
                   {row.windows > 1 ? <span className="rs-windows">{row.windows} windows</span> : null}
-                  {row.agent ? <AgentStatus agent={row.agent} /> : !row.programs.length ? <span className="rs-status"><SquareTerminal size={12} aria-hidden="true" />shell</span> : null}
+                  {row.agent ? <AgentStatus agent={row.agent} /> : !row.programs.length ? <span className="rs-status"><TerminalIcon size={12} aria-hidden="true" />shell</span> : null}
                 </label>
                 {row.programs.map(program => program.command
                   ? <label key={program.pane} className="rs-program" title={`Typed again after the refresh: ${program.command}`}>

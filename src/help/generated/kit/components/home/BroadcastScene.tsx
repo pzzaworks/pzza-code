@@ -10,7 +10,8 @@
  * delivers what was typed.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Bot, MessageSquareText, Mic, Radio, SendHorizontal, SquareTerminal, X } from "lucide-react";
+import { Bot, MessageSquareText, Mic, Radio, SendHorizontal, X } from "lucide-react";
+import { TerminalIcon } from "./TerminalIcon";
 import { AgentMark, Term, Tile, type Agent } from "./AppUI";
 import { AnsiScreen } from "./ansi";
 import type { CaptureId } from "./captures";
@@ -239,7 +240,7 @@ export function BroadcastScene({ children }: { children?: ReactNode }) {
                   <ul className="broadcast-targets" aria-label="Selected sessions">
                     {tiles.map((tile) => (
                       <li key={tile.id} className="broadcast-chip" title={tile.name}>
-                        {tile.agent === "terminal" ? <SquareTerminal size={12} aria-hidden="true" /> : <AgentMark agent={tile.agent} size={12} />}
+                        {tile.agent === "terminal" ? <TerminalIcon size={12} aria-hidden="true" /> : <AgentMark agent={tile.agent} size={12} />}
                         <span className="broadcast-chip-name">{tile.name}</span>
                         <button
                           type="button"

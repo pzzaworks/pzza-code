@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Accessibility, Beer, Check, ChevronDown, Copy, ExternalLink, FileCode, HardDrive, Hexagon, Laptop, Loader2, LockOpen,
-  Mic, MonitorUp, RotateCcw, SquareTerminal, Workflow, X, type LucideIcon,
+  Mic, MonitorUp, RotateCcw, Workflow, X, type LucideIcon,
 } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { restartMessage, usePermissionControls, type PermissionControls } from "../panels/Permissions";
 import { PERMISSIONS, PERMISSIONS_SUPPORTED, type PermissionId, type PermissionStatus, type SetupItem } from "../state/permissions";
 import { installRequirement, refreshSetup, useSetup } from "../state/setup";
@@ -260,7 +261,7 @@ export function SetupRequirements() {
   if (!PERMISSIONS_SUPPORTED) {
     if (loading) return <Checking label="Looking for tmux" />;
     const tmuxRow = <ul className="tour-list">
-      <SetupRow icon={SquareTerminal} label="tmux" detail={doctor?.tmux ?? "Keeps terminals running when you close the app"}
+      <SetupRow icon={TerminalIcon} label="tmux" detail={doctor?.tmux ?? "Keeps terminals running when you close the app"}
         hint={doctor?.tmux ? undefined : "Install it with sudo apt install tmux or brew install tmux."}
         pill={doctor?.tmux ? { tone: "ok", text: "Ready" } : { tone: "action", text: "Needs action" }} />
     </ul>;
@@ -298,7 +299,7 @@ export function SetupRequirements() {
             pill={errors.homebrew ? { tone: "fail", text: "Failed" } : { tone: "action", text: "Needs action" }}
             action={<SmallButton primary loading={busy === "homebrew"} disabled={busy !== null} onClick={() => void installRequirement("homebrew")}>Install Homebrew</SmallButton>} />}
       {brewRow("node", Hexagon, "Node.js", "Runs the PzzaCode agent")}
-      {brewRow("tmux", SquareTerminal, "tmux", "Keeps terminals running after you quit")}
+      {brewRow("tmux", TerminalIcon, "tmux", "Keeps terminals running after you quit")}
     </ul>
     <CodingAgents agents={status.agents} />
   </div>;
@@ -373,7 +374,7 @@ export function SetupSummary() {
     <ul className="tour-list">
       <SetupRow icon={Laptop} label="Device agent" detail={loading ? "Checking" : doctor ? SERVER_HTTP : "Not reachable yet"}
         pill={loading ? { tone: "busy", text: "Checking" } : doctor ? { tone: "ok", text: "Ready" } : { tone: "fail", text: "Offline" }} />
-      <SetupRow icon={SquareTerminal} label="Requirements"
+      <SetupRow icon={TerminalIcon} label="Requirements"
         detail={ready ? (PERMISSIONS_SUPPORTED ? "Node.js and tmux are installed" : "tmux is installed")
           : busy ? "Finishing in the background" : "Some requirements are still missing"}
         pill={ready ? { tone: "ok", text: "Ready" } : busy ? { tone: "busy", text: "Installing" } : { tone: "action", text: "Needs action" }} />

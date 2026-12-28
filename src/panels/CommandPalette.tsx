@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 import {
   Activity, Bell, Blocks, CircleQuestionMark, Code2, Columns2, Columns3, Columns4, Container, Contrast, Copy, EthernetPort, EyeOff, FolderOpen, FolderSync, Gauge, GitCompare,
   HardDrive, Info, LayoutDashboard, LayoutGrid, Maximize2, MessageSquare, Mic, Minimize2, Minus, Monitor, Moon, Palette, Plus, Radio, RefreshCw, Rocket, Search,
-  Server, Settings, Sparkles, SquareDashed, SquareTerminal, Sun, Type, ShieldCheck, Wand2, FileText, Folder, type LucideIcon,
+  Server, Settings, Sparkles, SquareDashed, Sun, Type, ShieldCheck, Wand2, FileText, Folder, type LucideIcon,
 } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { fileTilePath, isFileTile, isFolderTile, isSessionTile, useStore } from "../state/store";
 import { NATIVE_OPEN_PANELS, openTerminalInFileTile, showOpenPanel } from "../openFiles";
 import { useModalFocus } from "../ui/Modal";
@@ -201,7 +202,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
       const name = sessionDisplayName(activeTile, tileTitles);
       const fullTileId = (readAppControlRuntime().canvas as { fullTileId?: string | null } | undefined)?.fullTileId ?? null;
       const maximized = fullTileId === activeTile.id;
-      action("open-terminal", SquareTerminal, "Open terminal here", () => openTerminalInFileTile(activeTile.id), { detail: name, keywords: "session shell convert file folder" });
+      action("open-terminal", TerminalIcon, "Open terminal here", () => openTerminalInFileTile(activeTile.id), { detail: name, keywords: "session shell convert file folder" });
       action("maximize", maximized ? Minimize2 : Maximize2, maximized ? "Restore tile" : "Maximize tile", command("set_fullscreen", { tileId: activeTile.id, enabled: !maximized }), { detail: name, keywords: "full screen focus mode" });
       action("hide", EyeOff, "Hide tile", command("hide_tile", { tileId: activeTile.id }), { detail: name, keywords: "keep open" });
     }

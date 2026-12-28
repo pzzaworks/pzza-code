@@ -203,12 +203,15 @@ export function LiveSessionIcon({ session, window: windowIndex, host, size = 14,
   return <span className={`live-icon${state}${agent ? ` ${agentMotion(agent)}` : ""}`} title={working === undefined ? tooltip : `${working ? "Working" : "Idle"}. ${tooltip}`} style={{ color }}>{agent ? <AgentCharacter id={agent} size={size} /> : <Icon size={size} />}</span>;
 }
 
+// The icon on an idle tile's shade, as wide for a shell as for an agent.
+const VEIL_ICON_SIZE = 40;
+
 /** A shell on an idle tile's shade: a quiet terminal window drawn for this size, its cursor breathing. */
 function SleepingTerminal() {
-  return <svg className="idle-terminal" width="56" height="42" viewBox="0 0 56 42" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-    <rect className="idle-terminal-window" x="0.75" y="0.75" width="54.5" height="40.5" rx="11" strokeWidth="1.25" />
-    <path d="M16.5 15l6 6-6 6" strokeWidth="1.75" />
-    <path className="idle-terminal-cursor" d="M28.5 27h10" strokeWidth="1.75" />
+  return <svg className="idle-terminal" width={VEIL_ICON_SIZE} height="30" viewBox="0 0 40 30" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+    <rect className="idle-terminal-window" x="0.75" y="0.75" width="38.5" height="28.5" rx="8" strokeWidth="1.25" />
+    <path d="M11.5 10.5l4.5 4.5-4.5 4.5" strokeWidth="1.75" />
+    <path className="idle-terminal-cursor" d="M20.5 19.5h7.5" strokeWidth="1.75" />
   </svg>;
 }
 
@@ -245,7 +248,7 @@ export function IdleVeil({ session, window: windowIndex, host, onScreen, off }: 
   if (!shaded) return null;
   return <div className={`idle-veil ${entrance.current === "fade" ? "idle-veil-in" : ""}`} aria-hidden="true">
     <div className="idle-veil-card">
-      {rowAgent(row) ? <LiveSessionIcon session={session} window={windowIndex} host={host} size={40} onShade /> : <SleepingTerminal />}
+      {rowAgent(row) ? <LiveSessionIcon session={session} window={windowIndex} host={host} size={VEIL_ICON_SIZE} onShade /> : <SleepingTerminal />}
       <span className="idle-veil-z"><i>z</i><i>z</i><i>z</i></span>
       <span className="idle-veil-label">idle</span>
     </div>

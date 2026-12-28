@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, ServerCog, SquareTerminal } from "lucide-react";
+import { Loader2, ServerCog } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { Modal } from "../ui/Modal";
 import { PathField } from "../ui/PathField";
 import { useStore } from "../state/store";
@@ -244,7 +245,7 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
         {/* Only when the terminal could not open (or was closed): open it again for the same run. */}
         {waitingForTerminal && terminalError && terminalRun ? (
           <button className="btn" onClick={() => void openInstallTerminal(terminalRun)} disabled={opening}>
-            {opening ? <Loader2 size={14} className="sw-spin" /> : <SquareTerminal size={14} />}
+            {opening ? <Loader2 size={14} className="sw-spin" /> : <TerminalIcon size={14} />}
             Open the terminal
           </button>
         ) : null}

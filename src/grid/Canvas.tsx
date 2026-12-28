@@ -34,11 +34,11 @@ import {
   PictureInPicture2,
   Plus,
   Send,
-  SquareTerminal,
   TriangleAlert,
   X,
   type LucideIcon,
 } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { fileTileFolder, fileTilePath, isFileTile, isSessionTile, sessionTileById, useStore, workspaceSpans, type FileTile, type Session, type Tile } from "../state/store";
 import { usePermissionPrompts } from "../state/permissionPrompts";
 import { openTerminalInFileTile, useFileTileConversions } from "../openFiles";
@@ -101,7 +101,7 @@ import { AsciiBackdrop } from "../ui/AsciiBackdrop";
 // but "terminal" (the Git ones once its folder is known); a file tile has
 // "terminal" (Open terminal here), move, fullscreen, hide and close.
 const HEADER_ACTIONS = [
-  { id: "terminal", Icon: SquareTerminal, group: "input" },
+  { id: "terminal", Icon: TerminalIcon, group: "input" },
   { id: "mic", Icon: Mic, group: "input" },
   { id: "code", Icon: FileCode, group: "input" },
   { id: "worktrees", Icon: FolderGit2, group: "git" },
@@ -1579,7 +1579,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
             void openTerminalInFileTile(t.id);
           }}
         >
-          {converting ? <Loader2 size={13} className="async-spinner" /> : <SquareTerminal size={13} />}
+          {converting ? <Loader2 size={13} className="async-spinner" /> : <TerminalIcon size={13} />}
         </button>),
         close: (<button
           className="tile-btn tile-btn-danger"

@@ -1,7 +1,8 @@
 import { LiveSessionIcon } from "../ui/LiveSessionIcon";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronRight, CornerDownLeft, Eye, FilePen, GitBranch, History, LayoutGrid, ListChecks, ShieldCheck, ShieldOff, Sparkles, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { ChevronRight, CornerDownLeft, Eye, FilePen, GitBranch, History, LayoutGrid, ListChecks, ShieldCheck, ShieldOff, Sparkles, X, type LucideIcon } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { fileTileFolder, isFileTile, isSessionTile, useStore } from "../state/store";
 import { tileTitle, sessionDisplayName } from "../sessionMeta";
 import { Select } from "../ui/Select";
@@ -254,7 +255,7 @@ export function SessionMenu({ close }: { close: () => void }) {
       {/* Command bar: one composer box for the name and, with an agent, its first prompt. */}
       <div className={`ns-composer ${agent && takesPrompt ? "has-prompt" : ""}`}>
         <div className="ns-composer-line">
-          <SquareTerminal size={16} className="muted-icon" />
+          <TerminalIcon size={16} className="muted-icon" />
           <input
             className="ns-input"
             disabled={creating}
@@ -333,7 +334,7 @@ export function SessionMenu({ close }: { close: () => void }) {
             chooseAgent(next ? agent?.id === next.id ? agent : { id: next.id, mode: next.defaultMode } : null);
           }}
           options={[
-            { value: "", label: "Terminal", icon: <SquareTerminal size={13} /> },
+            { value: "", label: "Terminal", icon: <TerminalIcon size={13} /> },
             ...agentSelectOptions().map((option) => ({ ...option, icon: <AgentIcon id={option.value} size={13} /> })),
           ]}
         />

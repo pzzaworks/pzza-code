@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, Folder, Loader2, MessagesSquare, SquareTerminal } from "lucide-react";
+import { ArrowRightLeft, Folder, Loader2, MessagesSquare } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { Modal } from "../ui/Modal";
 import { AsyncButton } from "../ui/AsyncButton";
 import { DeviceIcon } from "../ui/DeviceIcon";
@@ -175,7 +176,7 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
                 <div className="settings-row-copy">
                   <span>Running now</span>
                   <span className="sync-devices">
-                    <span>{plan.agent ? <AgentIcon id={plan.agent} size={13} /> : <SquareTerminal size={13} aria-hidden="true" />} {label(plan.agent)}</span>
+                    <span>{plan.agent ? <AgentIcon id={plan.agent} size={13} /> : <TerminalIcon size={13} aria-hidden="true" />} {label(plan.agent)}</span>
                     <span><DeviceIcon host={plan.host} /> {from}</span>
                     <span><Folder size={13} aria-hidden="true" /> {plan.folder}</span>
                   </span>
@@ -206,7 +207,7 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
                 <label className="settings-field"><span>Agent</span>
                   <Select value={agent ?? ""} ariaLabel="Target agent" disabled={busy} searchable
                     options={[
-                      ...(plan.agent ? [] : [{ value: "", label: "Terminal", icon: <SquareTerminal size={13} /> }]),
+                      ...(plan.agent ? [] : [{ value: "", label: "Terminal", icon: <TerminalIcon size={13} /> }]),
                       ...agentSelectOptions().map((option) => ({ ...option, sub: option.value === plan.agent ? "Same agent" : undefined, icon: <AgentIcon id={option.value} size={13} /> })),
                     ]}
                     onChange={(id) => { setTargetAgent(sessionAgent(id)?.id ?? null); setTargetMode(null); setAccountDir(undefined); setCarry(null); }} />

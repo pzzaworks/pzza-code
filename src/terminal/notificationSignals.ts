@@ -21,6 +21,8 @@ interface SignalOptions {
   isWrappedRow?: (row: number) => boolean;
 }
 
+/** The title of a bell that came without a message. */
+export const BELL_TITLE = "Terminal rang its bell";
 const CONTEXT_CHARS = 120;
 const MESSAGE_CHARS = 220;
 const OUTPUT_CHARS = 3000;
@@ -193,7 +195,7 @@ export function createTerminalSignals(
         if (disposed || exited || isFocused()) return;
         lastBell = now();
         const output = captureOutput();
-        emit("Terminal rang its bell", output ? safeText(output)
+        emit(BELL_TITLE, output ? safeText(output)
           : "No message was provided. Open this terminal to check what needs attention.", "terminal-bell");
       });
     },

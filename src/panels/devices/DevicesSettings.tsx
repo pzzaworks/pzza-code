@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, Download, EthernetPort, ExternalLink, FolderSync, HeartPulse, Info, KeyRound, LayoutDashboard, Monitor, Network, Pencil, Plus, RefreshCw, Search, ServerCog, Settings as SettingsIcon, SquarePlus, SquareTerminal, Trash2,
+  Activity, Download, EthernetPort, ExternalLink, FolderSync, HeartPulse, Info, KeyRound, LayoutDashboard, Monitor, Network, Pencil, Plus, RefreshCw, Search, ServerCog, Settings as SettingsIcon, SquarePlus, Trash2,
 } from "lucide-react";
+import { TerminalIcon } from "../../icons/TerminalIcon";
 import { useStore } from "../../state/store";
 import { THIS_MAC, DEVICE_NAME_MAX, deviceHost, noticeDeviceFor, type Device } from "../../devices";
 import { useDeviceHub } from "../../state/deviceHub";
@@ -230,7 +231,7 @@ export function DeviceSettingsPage({ deviceId, active, focus, focusKey, onClose,
       {remote ? <RemoteDesktopCard device={device} active={active} /> : null}
       {remote ? <PortsCard device={device} active={active} onClose={onClose} /> : null}
       <ProjectSyncCard device={device} onOpenSync={() => onOpenSection("sync")} />
-      <Card title="Sessions" icon={<SquareTerminal size={14} aria-hidden="true" />}><DeviceSessions device={device} active={active} /></Card>
+      <Card title="Sessions" icon={<TerminalIcon size={14} aria-hidden="true" />}><DeviceSessions device={device} active={active} /></Card>
       {!remote ? <Card id="dv-section-health" title="Setup & health" icon={<HeartPulse size={14} aria-hidden="true" />}><SetupHealth /></Card> : null}
     </>}
   </div>;

@@ -27,7 +27,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import {
   Activity,
   ArrowRightLeft,
-  ArrowUpRight,
   AudioLines,
   Bell,
   Blocks,
@@ -99,7 +98,6 @@ import {
   ShieldQuestion,
   Sparkles,
   SquareDashed,
-  SquareTerminal,
   Sun,
   TextSearch,
   TriangleAlert,
@@ -111,7 +109,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { AgentMark, Brand, Term, Tile, TopBar, Window, type Agent } from "./AppUI";
+import { TerminalIcon } from "./TerminalIcon";
+import { AgentMark, Brand, SessionIcon, Term, Tile, TopBar, Window, type Agent } from "./AppUI";
 import { DEVBOX, PANEL, Shot, THIS_MAC } from "./Chrome";
 import { AnsiScreen, answerLength, SPINNER, SPINNER_MS, TerminalLines, type Replay } from "./ansi";
 import type { CaptureId } from "./captures";
@@ -322,7 +321,8 @@ interface Notice {
   shown: string;
   read: boolean;
   review?: boolean;
-  related: boolean;
+  /** The agent it is about, whose logo stands by the title. */
+  agent: Agent;
   approval?: Approval;
 }
 
@@ -341,7 +341,7 @@ const NOTICES: Notice[] = [
     at: "2026-11-11T14:41:08",
     shown: "11/11/2026, 2:41:08 PM",
     read: false,
-    related: true,
+    agent: "claude",
     approval: {
       subject: "npm run build",
       choices: [
@@ -364,7 +364,7 @@ const NOTICES: Notice[] = [
     shown: "11/11/2026, 2:36:52 PM",
     read: false,
     review: true,
-    related: true,
+    agent: "claude",
   },
 ];
 
@@ -380,7 +380,7 @@ const WEB_FINISHED: Notice = {
   shown: "11/11/2026, 2:42:16 PM",
   read: false,
   review: true,
-  related: true,
+  agent: "claude",
 };
 
 /**
@@ -422,22 +422,23 @@ function PromptStatus({ phase }: { phase: PromptPhase }) {
 }
 
 /**
- * NoticeRow in the panel (not read-only): three lines of body, actions in the
- * corner. An approval shows its answers until it is answered (`phase`);
+ * NoticeRow in the panel (not read-only): the agent's logo by the title, three
+ * lines of body, and what can be done about it under them. An approval shows its answers until it is answered (`phase`);
  * `pressed` lights the answer being clicked and `entering` plays the row's arrival.
  */
 function NoticeRow({ item, phase = "waiting", pressed = false, entering = false }: { item: Notice; phase?: PromptPhase; pressed?: boolean; entering?: boolean }) {
-  const actions = 1 + (item.review ? 1 : 0) + (item.related ? 1 : 0);
   const permission = !!item.approval;
   const waiting = permission && phase !== "answered";
   const busy = phase === "sending" || phase === "sent";
   return (
     <article
       className={`notification-row ${item.read ? "" : "unread"} ${permission ? "notification-row-permission" : ""}${entering ? " pz-row-in" : ""}`}
-      style={{ "--notification-actions": actions } as CSSProperties}
     >
       <button type="button" className="notification-content">
         <span className="notification-title">
+          <span className="notification-agent">
+            <SessionIcon agent={item.agent} working={!!item.approval && !waiting} size={16} />
+          </span>
           <strong>{item.title}</strong>
           {!item.read ? <span className="notification-new">New</span> : null}
         </span>
@@ -463,16 +464,6 @@ function NoticeRow({ item, phase = "waiting", pressed = false, entering = false 
         </small>
       </button>
       <div className="notification-row-actions">
-        {item.review ? (
-          <button type="button" className="icon-btn notification-action" aria-label="Review changes" title="Review changes">
-            <FileDiff size={15} />
-          </button>
-        ) : null}
-        {item.related ? (
-          <button type="button" className="icon-btn notification-open" aria-label={`Open target for ${item.title}`} title="Open related activity">
-            <ArrowUpRight size={15} />
-          </button>
-        ) : null}
         <button type="button" className="dismiss-btn notification-dismiss" aria-label={`Dismiss ${item.title}`}>
           <X size={16} />
         </button>
@@ -507,6 +498,16 @@ function NoticeRow({ item, phase = "waiting", pressed = false, entering = false 
           <Check size={12} aria-hidden="true" />
           Answered “Yes” from here
         </p>
+      ) : null}
+      {item.review ? (
+        <div className="notice-foot">
+          <div className="notice-actions">
+            <button type="button" className="notice-btn">
+              <FileDiff size={13} aria-hidden="true" />
+              Review changes
+            </button>
+          </div>
+        </div>
       ) : null}
     </article>
   );
@@ -560,7 +561,7 @@ export function NotificationsPanel() {
           {waiting ? (
             <span className="perm-waiting-count" role="status">
               <ShieldQuestion size={12} aria-hidden="true" />
-              {waiting} waiting for approval
+              {waiting} waiting for you
             </span>
           ) : null}
           <button type="button" className="btn btn-sm">
@@ -854,7 +855,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   help(Bot, "Agents & modes", "Getting started", "agents"),
   help(Search, "Command palette", "Getting started", "palette"),
   help(Settings, "Settings map", "Getting started", "settings"),
-  help(SquareTerminal, "Sessions & tiles", "Workspace", "tiles"),
+  help(TerminalIcon, "Sessions & tiles", "Workspace", "tiles"),
   help(Boxes, "Tile controls", "Workspace", "controls"),
   help(PictureInPicture2, "Detached windows", "Workspace", "detach"),
   help(Focus, "Focus & attention", "Workspace", "focus"),

@@ -1,5 +1,6 @@
 import { createElement, type ComponentType, type CSSProperties } from "react";
-import { Activity, Container, FolderOpen, SquareTerminal } from "lucide-react";
+import { Activity, Container, FolderOpen } from "lucide-react";
+import { TerminalIcon } from "./icons/TerminalIcon";
 import type { EffectiveModelEvidence, EffectiveModelProvider } from "./serverApi";
 import { AgentIcon } from "./icons/AgentIcon";
 import { agentForProgram, sessionAgent, type SessionAgentId } from "../server/lib/session-agents.js";
@@ -117,12 +118,17 @@ export function sessionIcon(command?: string, effectiveProvider?: EffectiveModel
   if (["btop", "htop", "top"].includes(value)) return Activity;
   if (["yazi", "ranger", "nnn", "lf"].includes(value)) return FolderOpen;
   if (["docker", "lazydocker"].includes(value)) return Container;
-  return SquareTerminal;
+  return TerminalIcon;
 }
 
 // Brand colors where the app has always tinted the mark; other agents use the
 // surrounding text color.
 const AGENT_COLORS: Partial<Record<SessionAgentId, string>> = { claude: "#D97757", codex: "#10A37F", opencode: "#94A3B8" };
+
+/** The color an agent's mark is shown in, where the app tints it. */
+export function agentColor(id: SessionAgentId): string | undefined {
+  return AGENT_COLORS[id];
+}
 
 export function iconColor(command?: string, effectiveProvider?: EffectiveModelProvider | null): string | undefined {
   const agent = brandedAgent(command, effectiveProvider);

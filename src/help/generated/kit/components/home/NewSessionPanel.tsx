@@ -27,11 +27,11 @@ import {
   ShieldCheck,
   ShieldOff,
   Sparkles,
-  SquareTerminal,
   UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
+import { TerminalIcon } from "./TerminalIcon";
 import { AgentMark, agentLabel, type Agent } from "./AppUI";
 import { AGENTS, type AgentId } from "./agents";
 import { useDismiss } from "./Interactive";
@@ -287,7 +287,7 @@ function SelectButton({
   );
 }
 
-const agentIcon = (id: Agent) => (id === "terminal" ? <SquareTerminal size={13} /> : <AgentMark agent={id} size={13} />);
+const agentIcon = (id: Agent) => (id === "terminal" ? <TerminalIcon size={13} /> : <AgentMark agent={id} size={13} />);
 
 /* -------------------------------------------------------------- panel -- */
 
@@ -485,7 +485,7 @@ export function NewSessionPanel({ right, top, initialMenu = false }: { right: nu
           {/* Command bar: one composer box for the name and, with an agent, its first prompt. */}
           <div className={`ns-composer ${takesPrompt ? "has-prompt" : ""} ${typing ? "pz-typing" : ""}`}>
             <div className="ns-composer-line">
-              <SquareTerminal size={16} className="muted-icon" />
+              <TerminalIcon size={16} className="muted-icon" />
               <input
                 className="ns-input"
                 aria-label="New session name"

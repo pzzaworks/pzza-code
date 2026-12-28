@@ -102,6 +102,42 @@ function Choices({ entry }: { entry: PendingPermission }) {
   </div>;
 }
 
+/** An agent's question: its options as answers to click, or to tick and send. */
+function Question({ entry }: { entry: PendingPermission }) {
+  const { prompt } = entry;
+  const options = prompt.choices.filter(choice => choice.role === "answer");
+  const submit = prompt.choices.find(choice => choice.role === "answer-submit");
+  // What was clicked here; until then, what is ticked in the terminal.
+  const [ticked, setTicked] = useState<readonly string[] | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  useEffect(() => { setTicked(null); setSent(null); }, [entry.id]);
+  const busy = entry.phase !== "waiting";
+  const picked = submit ? ticked ?? options.filter(option => option.checked).map(option => option.id) : busy && sent ? [sent] : [];
+  const answer = (choice: PermissionChoice) => {
+    setSent(choice.id);
+    void answerPermission(entry.tileId, entry.id, choice.id, undefined, submit ? picked : undefined);
+  };
+  const { steps } = prompt;
+  return <div className="ask">
+    {steps ? <p className="ask-steps">{steps.done} of {steps.labels.length} questions answered</p> : null}
+    {options.length ? <div className="ask-options" role="group" aria-label={prompt.question}>
+      {options.map(option => {
+        const on = picked.includes(option.id);
+        return <button key={option.id} type="button" className={`ask-option${on ? " is-picked" : ""}`} disabled={busy}
+          {...(submit ? { role: "checkbox", "aria-checked": on } : {})}
+          onClick={() => {
+            if (submit) setTicked(on ? picked.filter(id => id !== option.id) : [...picked, option.id]);
+            else answer(option);
+          }}>
+          <span className="ask-key" aria-hidden="true">{on ? <Check size={12} /> : submit ? null : option.id}</span>
+          <span className="ask-label">{option.label}{option.detail ? <small>{option.detail}</small> : null}</span>
+        </button>;
+      })}
+    </div> : null}
+    {submit ? <div className="perm-choices"><button type="button" className="perm-btn perm-btn-allow" disabled={busy || !picked.length} onClick={() => answer(submit)}>{picked.length > 1 ? `Send ${picked.length} answers` : "Send answer"}</button></div> : null}
+  </div>;
+}
+
 const outcomeCopy: Record<PermissionOutcome, string> = {
   answered: "Answered from here",
   elsewhere: "Already answered in the terminal",
@@ -117,7 +153,7 @@ export function PermissionNoticeActions({ notice }: { notice: Notice }) {
   if (!action) return null;
   if (entry) return <div className="perm-notice">
     <Subject entry={entry} lines={3} />
-    <Choices entry={entry} />
+    {entry.prompt.kind === "question" && entry.prompt.choices.some(choice => choice.role === "answer") ? <Question entry={entry} /> : <Choices entry={entry} />}
     <Status entry={entry} />
   </div>;
   const outcome = action.outcome ?? "closed";

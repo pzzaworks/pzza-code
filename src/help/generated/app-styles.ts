@@ -8,6 +8,7 @@ import "../../grid/Worktrees.css";
 import "../../hub/DevicesHub.css";
 import "../../hub/FilesTab.css";
 import "../../panels/DevicesDropdown.css";
+import "../../panels/Notices.css";
 import "../../panels/QuickChat.css";
 import "../../panels/SettingsHub.css";
 import "../../panels/devices/DevicesSettings.css";

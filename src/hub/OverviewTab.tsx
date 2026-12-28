@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CircuitBoard, Cpu, EthernetPort, HardDrive, MemoryStick, Monitor as MonitorIcon, Network, Settings as SettingsIcon, SquareTerminal, Thermometer, Timer } from "lucide-react";
+import { AlertTriangle, CircuitBoard, Cpu, EthernetPort, HardDrive, MemoryStick, Monitor as MonitorIcon, Network, Settings as SettingsIcon, Thermometer, Timer } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import type { ReactNode } from "react";
 import type { DeviceGpu, DeviceStats } from "../deviceHubTypes";
 import type { Device } from "../devices";
@@ -58,7 +59,7 @@ function QuickActions({ device, os }: { device: Device; os: string | undefined }
   };
   return <div className="dh-actions-wrap">
     <div className="dh-actions" role="group" aria-label="Quick actions">
-      <AsyncButton className="btn btn-sm" icon={SquareTerminal} loading={busy === "terminal"} onClick={() => run("terminal", () => openNewSessionOn(device))}>New session</AsyncButton>
+      <AsyncButton className="btn btn-sm" icon={TerminalIcon} loading={busy === "terminal"} onClick={() => run("terminal", () => openNewSessionOn(device))}>New session</AsyncButton>
       {remoteDesktopAvailable(device, os) ? <AsyncButton className="btn btn-sm" icon={MonitorIcon} loading={busy === "desktop"} onClick={() => run("desktop", () => openRemoteDesktopOn(device))}>Remote desktop</AsyncButton> : null}
       <button type="button" className="btn btn-sm" onClick={openPortManager}><EthernetPort size={14} strokeWidth={1.9} aria-hidden="true" />Port manager</button>
       <button type="button" className="btn btn-sm" onClick={() => openDeviceSettings(device.id)}><SettingsIcon size={14} strokeWidth={1.9} aria-hidden="true" />Device settings</button>

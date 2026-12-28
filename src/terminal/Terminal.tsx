@@ -32,9 +32,13 @@ import { registerDictationTarget, useDictation } from "../state/dictation";
 import { createDictationComposition, separatedFromCaret } from "./dictationComposition";
 import { notify } from "../state/notifications";
 import { noticeDeviceFor } from "../devices";
-import { createTerminalSignals } from "./notificationSignals";
+import { BELL_TITLE, createTerminalSignals } from "./notificationSignals";
 import { agentSignalled } from "./agentFinished";
-import { createPermissionWatcher, hasPendingPermission } from "../state/permissionPrompts";
+import { registerHoldTarget, tileHeld } from "./tileHold";
+import { asksUser } from "./agentLastWords";
+import { runningAgent } from "../ui/LiveSessionIcon";
+import { sessionAgent } from "../../server/lib/session-agents.js";
+import { createPermissionWatcher, hasPendingPermission, usePermissionPrompts } from "../state/permissionPrompts";
 import { createFolderTrustResponder } from "../state/folderTrust";
 import { detectPermissionPrompt, type Screen } from "./permissionPrompts";
 import { paneForeground } from "./permissionForeground";
@@ -660,7 +664,12 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         const label = sessionDisplayName(tile ?? { id: tileId, name, session: name, host, window: win }, state.tileTitles)
           .replace(/[\x00-\x1f\x7f-\x9f]/g, "").slice(0, 100);
         const device = noticeDeviceFor(state.devices, tile?.host ?? host);
-        const noticeId = notify({ ...notification, source: label || "Terminal", device, body: notification.body });
+        // A bell says nothing by itself; who rang it does.
+        const agent = notification.event === "terminal-bell" ? runningAgent(name, win, host) : undefined;
+        const title = agent && notification.title === BELL_TITLE
+          ? `${sessionAgent(agent)?.label ?? "The agent"} ${asksUser(notification.body) ? "is asking you" : "is waiting for you"}`
+          : notification.title;
+        const noticeId = notify({ ...notification, title, agent, source: label || "Terminal", device, body: notification.body });
         if (notification.event === "terminal-bell") agentSignalled(tileId, noticeId);
       }, {
         attachment: true,
@@ -887,7 +896,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // will reach it, so it stays attached (or re-attaches) ahead of time
       // instead of reconnecting and repainting while it scrolls into view.
       let tileNear = tileVisible;
-      const keepAttached = () => (tileVisible || tileNear) && document.visibilityState === "visible";
+      // Hidden, it stays attached only while a notification needs it: its agent
+      // waits on a prompt that can be answered there, or a reply is on its way.
+      const heldAttached = () => tileHeld(tileId) || !!usePermissionPrompts.getState().pending[tileId];
+      const keepAttached = () => (tileVisible || tileNear || heldAttached()) && document.visibilityState === "visible";
       const output = createOutputScheduler({
         write: (bytes, consumed) => term.write(bytes, () => {
           // First parsed bytes after a snap fit: fade the cover if it ever
@@ -1389,12 +1401,13 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // Enter wait on a fresh look at the screen: on an approval prompt, the
       // text would land in the prompt and Enter would take its highlighted
       // choice, usually Yes. Without `submit` the text is only pasted.
-      const unregisterBroadcast = registerBroadcastTarget(tileId, (text, { submit = true } = {}) => enqueuePaste(async () => {
+      const unregisterBroadcast = registerBroadcastTarget(tileId, (text, { submit = true, beforeSubmit } = {}) => enqueuePaste(async () => {
         if (/[\n\t]/.test(text) && !term.modes.bracketedPasteMode) throw new Error("This terminal takes one line at a time; a shell would run each line on its own.");
         validateTerminalPaste(text, term.modes.bracketedPasteMode);
         if (await approvalShowing()) throw new PendingApprovalError(BROADCAST_PENDING_APPROVAL);
         await insert(text, false);
         if (!submit) return;
+        await beforeSubmit?.();
         if (await approvalShowing()) throw new PendingApprovalError(BROADCAST_APPROVAL_APPEARED);
         await sendRaw("\r");
       }), () => term.focus());
@@ -1412,6 +1425,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       });
       const permissionScanListener = permissionWatcher ? term.onWriteParsed(() => permissionWatcher.schedule()) : null;
       permissionWatcher?.schedule();
+      const unregisterHold = registerHoldTarget(tileId, { recheck: scheduleSuspendCheck, ready: () => !transportSuspended && connected() });
+      const unsubscribeWaiting = usePermissionPrompts.subscribe((state, previous) => {
+        if (!!state.pending[tileId] !== !!previous.pending[tileId]) scheduleSuspendCheck();
+      });
       // Quick Chat leaves approval prompts to the user, but its folder trust
       // prompt (Claude asks it in the home folder every launch) follows
       // Auto-trust folders like every other terminal. Output only arms a short
@@ -1569,6 +1586,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         unsubscribePreviewEnd();
         revealCleanup?.dispose();
         unregisterBroadcast();
+        unregisterHold();
+        unsubscribeWaiting();
         permissionScanListener?.dispose();
         permissionWatcher?.dispose();
         chatTrustListener?.dispose();

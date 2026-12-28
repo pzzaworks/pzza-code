@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleStop, Cpu, Eye, EyeOff, ExternalLink, Globe, LoaderCircle, Search, Server, Settings, SquareTerminal } from "lucide-react";
+import { CircleStop, Cpu, Eye, EyeOff, ExternalLink, Globe, LoaderCircle, Search, Server, Settings } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { AsyncButton } from "../ui/AsyncButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { useScrollEdges } from "../ui/useScrollEdges";
@@ -322,7 +323,7 @@ function PortRow({ entry, session, actions }: { entry: PortDetails; session: str
           <Globe size={10} aria-hidden="true" />Network
         </span> : null}
         {elsewhere.map(name => <span key={name} className="port-meta-session" title={`Also started in the session “${name}”`}>
-          <SquareTerminal size={10} aria-hidden="true" />{name}
+          <TerminalIcon size={10} aria-hidden="true" />{name}
         </span>)}
         {runs.map(run => <span key={run}>{run}</span>)}
         {uptime !== null ? <span title="How long it has been running">{formatUptime(uptime)}</span> : null}
@@ -377,7 +378,7 @@ function PortList({ entries, renderActions, onlySystemText }: {
         : shown.length === 0 ? <p className="settings-empty">No port matches “{query.trim()}”.</p>
         : groups.map(group => <section key={group.key} className="ports-group" aria-label={group.session ? `Session ${group.label}` : group.label}>
           {headed ? <div className={`ports-group-head${group.session ? " is-session" : ""}`}>
-            {group.session ? <SquareTerminal size={12} aria-hidden="true" /> : group.system ? <Cpu size={12} aria-hidden="true" /> : <Server size={12} aria-hidden="true" />}
+            {group.session ? <TerminalIcon size={12} aria-hidden="true" /> : group.system ? <Cpu size={12} aria-hidden="true" /> : <Server size={12} aria-hidden="true" />}
             <span className="ports-group-name">{group.label}</span>
             <span className="ports-group-count">{group.entries.length}</span>
           </div> : null}

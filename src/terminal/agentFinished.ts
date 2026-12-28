@@ -2,6 +2,7 @@ import { captureTurnCheckpoint } from "../checkpoints";
 import { noticeDeviceFor } from "../devices";
 import { fetchGitChanges, fetchSessionActivity } from "../serverApi";
 import { sessionDisplayName } from "../sessionMeta";
+import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { noticeAllowed, notify, useNotifications, type NoticeAction } from "../state/notifications";
 import { useSessionAgents } from "../state/sessionAgents";
 import { sessionTileById, useStore } from "../state/store";
@@ -45,26 +46,27 @@ export function agentSignalled(tileId: string, noticeId: string | undefined): vo
   });
 }
 
-// Whether a coding agent is in the foreground of the tile right now. Without
+// The coding agent in the foreground of the tile right now, if any. Without
 // an activity row for it, the agent the session was created with counts.
-async function agentInTile(tileId: string): Promise<boolean> {
+async function agentInTile(tileId: string): Promise<SessionAgentId | undefined> {
   const state = useStore.getState();
   const tile = sessionTileById(state.tiles, tileId);
-  if (!tile) return false;
+  if (!tile) return undefined;
   try {
     const rows = await fetchSessionActivity(tile.host ?? state.connection.host ?? (HAS_TAURI ? "" : undefined), AbortSignal.timeout(LOOKUP_TIMEOUT_MS));
     const session = tile.session ?? tile.name;
     const row = rows.find((entry) => entry.session === session && (tile.window === undefined ? entry.active : entry.window === tile.window));
-    if (row) return rowAgent(row) !== undefined;
+    if (row) return rowAgent(row);
   } catch { /* Fall back to the recorded agent below. */ }
-  return Boolean(useSessionAgents.getState().agents[tileId]);
+  return sessionAgent(useSessionAgents.getState().agents[tileId]?.id)?.id;
 }
 
 async function announce(tileId: string, noticeId: string | undefined): Promise<void> {
   // An agent waiting on an approval prompt has not finished.
   if (!noticeAllowed("terminal", "agent-finished") || hasPendingPermission(tileId)) return;
   const target = tileGitTarget(tileId);
-  if (!target || !(await agentInTile(tileId))) return;
+  const agent = target ? await agentInTile(tileId) : undefined;
+  if (!target || !agent) return;
   const changes = await fetchGitChanges(target.host, target.folder, AbortSignal.timeout(LOOKUP_TIMEOUT_MS));
   if (!changes.files.length || !noticeAllowed("terminal", "agent-finished") || hasPendingPermission(tileId)) return;
   const state = useStore.getState();
@@ -85,7 +87,7 @@ async function announce(tileId: string, noticeId: string | undefined): Promise<v
   notify({
     category: "terminal", event: "agent-finished", title, action,
     body: "The agent stopped and its folder has uncommitted changes. Review them before you commit.",
-    target: { tileId }, dedupeKey: `agent-finished:${tileId}`,
+    target: { tileId }, dedupeKey: `agent-finished:${tileId}`, agent,
     source: label, device: noticeDeviceFor(state.devices, tile.host),
   });
 }

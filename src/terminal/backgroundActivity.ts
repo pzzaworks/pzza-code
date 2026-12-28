@@ -6,6 +6,9 @@ import { isSessionTile, useStore, type Session } from "../state/store";
 import { outputWorking } from "../tasks/taskStatus";
 import { paneForeground } from "./permissionForeground";
 import { paneLines } from "./paneMode";
+import { detectPermissionPrompt } from "./permissionPrompts";
+import { holdTile } from "./tileHold";
+import { hasPendingPermission } from "../state/permissionPrompts";
 import { agentLastWords, asksUser, endsWithHousekeeping } from "./agentLastWords";
 import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
@@ -41,7 +44,8 @@ const dotted = new Set<string>();
 // compacting while idle: that is no turn to tell anyone about. `since` is when
 // the output started moving, so a status change after it (a turn quicker
 // than a poll) still counts.
-const agentTurns = new Map<string, { agent: SessionAgentId; since: number; movedAt: number; reports: boolean; busy: boolean }>();
+// `looked` is the `movedAt` its screen was last searched for a prompt at.
+const agentTurns = new Map<string, { agent: SessionAgentId; since: number; movedAt: number; reports: boolean; busy: boolean; looked?: number }>();
 // Slack for the device and this machine reading time a little apart.
 const CLOCK_SLACK_MS = 5000;
 
@@ -62,8 +66,8 @@ function hasUnreadBgDot(tileId: string): boolean {
 type Tile = Session;
 
 // One dot per hidden burst, and only for a tile that is still hidden.
-function dot(tile: Tile, activity: number, title: string, body: string): void {
-  if (useStore.getState().tileObserved[tile.id] !== false) return;
+function dot(tile: Tile, activity: number, title: string, body: string, agent?: SessionAgentId): void {
+  if (useStore.getState().tileObserved[tile.id] !== false || hasPendingPermission(tile.id)) return;
   if (dotted.has(tile.id) || hasUnreadBgDot(tile.id)) return;
   const live = useStore.getState();
   const label = sessionDisplayName(tile, live.tileTitles)
@@ -77,8 +81,26 @@ function dot(tile: Tile, activity: number, title: string, body: string): void {
     body,
     target: { tileId: tile.id },
     dedupeKey: `bg-activity:${tile.id}:${activity}`,
-    source: label || "Terminal", device,
+    source: label || "Terminal", device, agent,
   });
+}
+
+// Rows read from the bottom of a pane for a prompt.
+const PROMPT_ROWS = 60;
+// How long a tile found with a prompt stays attached for its terminal to read
+// it; from then on the prompt itself keeps it attached.
+const PROMPT_HOLD_MS = 15_000;
+
+/**
+ * Whether a hidden tile's agent stopped at a prompt. Its terminal is detached
+ * and cannot see it, so the pane is read once and, with a prompt there, the
+ * terminal is attached again: it raises the notice that can answer it.
+ */
+async function wakeForPrompt(tile: Tile, target: { host?: string; session: string; window?: number }, agent: SessionAgentId): Promise<boolean> {
+  const lines = await paneLines(target).catch(() => null);
+  if (!lines || !detectPermissionPrompt({ rows: lines.slice(-PROMPT_ROWS) }, agent)) return false;
+  holdTile(tile.id, PROMPT_HOLD_MS);
+  return true;
 }
 
 /**
@@ -93,12 +115,12 @@ async function announceTurn(tile: Tile, target: { host?: string; session: string
   if (lines && endsWithHousekeeping(lines)) return;
   const words = lines ? agentLastWords(lines, agent) : null;
   if (words && asksUser(words)) {
-    dot(tile, activity, `${label} is asking you`, words);
+    dot(tile, activity, `${label} is asking you`, words, agent);
   } else if (words) {
-    dot(tile, activity, `${label} finished its turn`, words);
+    dot(tile, activity, `${label} finished its turn`, words, agent);
   } else {
     dot(tile, activity, `${label} finished and may need you`,
-      `${label} stopped working while this tile was hidden. Open it to see where it left off.`);
+      `${label} stopped working while this tile was hidden. Open it to see where it left off.`, agent);
   }
 }
 
@@ -188,6 +210,7 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
             movedAt: now,
             reports: (turn?.reports ?? false) || status !== undefined,
             busy: (turn?.busy ?? false) || status === "busy",
+            looked: turn?.looked,
           });
           continue;
         }
@@ -196,7 +219,18 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
         continue;
       }
       lastSeen.set(tile.id, peak.activity);
-      if (!turn || outputWorking({ now, outputMovedAt: turn.movedAt })) continue;
+      // First sight of a tile that started out hidden: its agent may have been
+      // waiting since before the app opened.
+      if (previous === undefined && !hasPendingPermission(tile.id)) {
+        const pane = await paneForeground(host, session, tile.window, false).catch(() => null);
+        const agent = sessionAgent(pane?.agent)?.id;
+        if (agent) await wakeForPrompt(tile, { host, session, window: tile.window }, agent);
+      }
+      if (!turn || hasPendingPermission(tile.id) || outputWorking({ now, outputMovedAt: turn.movedAt })) continue;
+      if (turn.looked !== turn.movedAt) {
+        agentTurns.set(tile.id, { ...turn, looked: turn.movedAt });
+        if (await wakeForPrompt(tile, { host, session, window: tile.window }, turn.agent)) continue;
+      }
       // An agent that reports its state is asked again: quiet output with the
       // agent still busy is a long step (a build, a test run), not the end.
       let tookTurn = turn.busy;

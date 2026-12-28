@@ -8,7 +8,9 @@ import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agen
 // only when its question, its full option list and its key hint are all on
 // screen, so ordinary numbered lists in an answer never match.
 
-export type PermissionChoiceRole = "allow" | "allow-always" | "deny" | "deny-feedback";
+// The last three answer a question: one of its options, an answer typed by the
+// user, and the button that sends the ticked options.
+export type PermissionChoiceRole = "allow" | "allow-always" | "deny" | "deny-feedback" | "answer" | "answer-submit";
 export interface PermissionChoice {
   id: string;
   /** The option text as the agent shows it. */
@@ -18,8 +20,13 @@ export interface PermissionChoice {
   role: PermissionChoiceRole;
   /** The single key the agent names for this option, when it shows one. */
   key?: string;
+  /** What the agent says about an option of its question. */
+  detail?: string;
+  /** Whether an option with a checkbox is ticked. */
+  checked?: boolean;
 }
-export type PermissionKind = "command" | "edit" | "fetch" | "tool";
+/** What is asked for: leave to do something, or (question) an answer. */
+export type PermissionKind = "command" | "edit" | "fetch" | "tool" | "question";
 export interface PermissionPrompt {
   agent: SessionAgentId;
   kind: PermissionKind;
@@ -34,6 +41,8 @@ export interface PermissionPrompt {
   selected: number;
   /** Layout-independent identity of this prompt. */
   signature: string;
+  /** The questions asked together with this one, and how many are answered. */
+  steps?: { labels: string[]; done: number };
   /** Where the agent cut the input short on screen (an ellipsis there). */
   clipped?: "start" | "end";
   /** The pane width it was read at, when known. */
@@ -68,8 +77,10 @@ export type AnswerStep =
 
 interface PromptSpec {
   agent: SessionAgentId;
+  /** Reads the agent's questions rather than its approvals. */
+  question?: true;
   detect(screen: Screen): PermissionPrompt | null;
-  plan(prompt: PermissionPrompt, choice: PermissionChoice, feedback: string): AnswerStep[];
+  plan(prompt: PermissionPrompt, choice: PermissionChoice, feedback: string, picked: readonly string[]): AnswerStep[];
 }
 
 const SUBJECT_CHARS = 2000;
@@ -82,8 +93,9 @@ export function permissionAgentLabel(agent: SessionAgentId): string {
   return sessionAgent(agent)?.label ?? agent;
 }
 
-/** Notice title for a prompt: who asks and for what. */
+/** Notice title for a prompt: who asks and for what, or the question itself. */
 export function permissionTitle(prompt: PermissionPrompt): string {
+  if (prompt.kind === "question") return prompt.action;
   return `${permissionAgentLabel(prompt.agent)}: ${prompt.action}`;
 }
 
@@ -139,6 +151,12 @@ function sameFrame(a: PermissionPrompt, b: PermissionPrompt): boolean {
  */
 export function samePermissionPrompt(a: PermissionPrompt, b: PermissionPrompt): boolean {
   return !a.clipped && !b.clipped && sameFrame(a, b) && a.subject === b.subject;
+}
+
+/** Whether two prompts belong to one set of questions, asked one after the other. */
+export function sameQuestionSet(a: PermissionPrompt, b: PermissionPrompt): boolean {
+  return a.agent === b.agent && a.kind === "question" && b.kind === "question" && !!a.steps && !!b.steps
+    && a.steps.labels.join("\u0000") === b.steps.labels.join("\u0000");
 }
 
 /**
@@ -486,6 +504,121 @@ const claude: PromptSpec = {
 function cleanRowRight(row: string): string {
   return row.replace(/\s+$/u, "");
 }
+
+// Claude Code asking the user to choose: a divider, "Ask · <topic>" (or "Ask"
+// with one tab per question and Submit, a ✔ on the answered ones), the
+// question, numbered options with a description under each, and the key hint.
+// A digit picks its option at once. With checkboxes a digit ticks one, and
+// Submit is a row below the list. The last option is a text field once
+// highlighted. After several questions, the Submit tab lists the answers over
+// "Submit answers" and "Cancel".
+const ASK_HEADER = /^\s*Ask(?:\s+·\s+(\S.*)|\s{2,}(\S.*))$/u;
+const ASK_OPTION = /^(\s*)(❯\s+)?(\d{1,2})\.\s+(?:\[([ ✔x])\]\s+)?(\S.*)$/u;
+const ASK_SUBMIT = /^\s*(❯\s+)?Submit$/u;
+const ASK_OWN = "Type something else";
+interface ClaudeQuestion { prompt: PermissionPrompt; editing: boolean; onSubmit: boolean }
+function readClaudeQuestion(screen: Screen): ClaudeQuestion | null {
+  const rows = screen.rows.map(cleanRowRight);
+  const last = lastContentRow(rows);
+  // The key hint, on up to three rows in a narrow pane.
+  let footer = last;
+  while (footer > 0 && last - footer < 2 && !/^\s*↑\/↓ to navigate\b/u.test(rows[footer])) footer--;
+  const hint = rows.slice(footer, last + 1).map(row => row.trim()).join(" ");
+  if (footer < 4 || !/^↑\/↓ to navigate · .*\b(?:enter to (?:select|submit)|space to toggle)\b.*\besc to cancel$/u.test(hint)) return null;
+  let divider = footer - 1;
+  while (divider >= 0 && !SOLID_DIVIDER.test(rows[divider])) divider--;
+  const header = divider >= 0 ? ASK_HEADER.exec(rows[divider + 1] ?? "") : null;
+  if (!header) return null;
+  const tabs = header[2]?.trim().split(/\s{2,}/u) ?? [];
+  if (tabs.length && tabs[tabs.length - 1].replace(/\s*✔$/u, "") !== "Submit") return null;
+  const steps = tabs.length ? { labels: tabs.slice(0, -1).map(tab => redact(tab.replace(/\s*✔$/u, ""))), done: tabs.slice(0, -1).filter(tab => /✔$/u.test(tab)).length } : undefined;
+
+  const asked: string[] = [];
+  const options: { label: string; detail: string[]; checked?: boolean }[] = [];
+  let selected = -1;
+  let column = -1;
+  let submit = false;
+  let onSubmit = false;
+  for (let index = divider + 2; index < footer; index++) {
+    const row = rows[index];
+    if (!row.trim()) continue;
+    if (submit) return null;
+    const match = ASK_OPTION.exec(row);
+    const at = match ? match[1].length + (match[2]?.length ?? 0) : -1;
+    if (match && Number(match[3]) === options.length + 1 && (column < 0 || at === column)) {
+      column = at;
+      if (match[2]) selected = options.length;
+      options.push({ label: match[5].trim(), detail: [], ...(match[4] === undefined ? {} : { checked: match[4] !== " " }) });
+      continue;
+    }
+    const button = options.length ? ASK_SUBMIT.exec(row) : null;
+    if (button) { submit = true; onSubmit = !!button[1]; continue; }
+    if (!options.length) asked.push(row.trim());
+    // A description sits further in than its option's number.
+    else if (row.length - row.trimStart().length > column) options[options.length - 1].detail.push(row.trim());
+    else return null;
+  }
+  if (options.length < 2 || !asked.length) return null;
+  const multi = options.some(option => option.checked !== undefined);
+  if (multi !== submit || (multi && options.some(option => option.checked === undefined))) return null;
+
+  const text = (parts: readonly string[]) => redact(parts.join(" ").trim());
+  const review = !!steps && options.length === 2 && options[0].label === "Submit answers" && options[1].label === "Cancel";
+  if (review) {
+    const choices: PermissionChoice[] = [
+      { id: "1", label: "Submit answers", shortLabel: "Submit answers", role: "allow" },
+      { id: "2", label: "Cancel", shortLabel: "Cancel", role: "deny" },
+    ];
+    const subject = clampSubject(asked.map(row => row.replace(/\s{2,}/gu, " ")).join("\n"));
+    const action = "Submit these answers?";
+    return { prompt: { agent: "claude", kind: "question", action, question: action, subject, choices, selected, steps, signature: signatureOf("claude", "question", action, subject, choices) }, editing: false, onSubmit: false };
+  }
+  // The field for an answer of one's own: the last option, which shows the
+  // typed text in place of its label.
+  const typing = /\benter to submit\b/u.test(hint) && selected === options.length - 1;
+  const own = typing || options[options.length - 1].label === ASK_OWN ? options.length - 1 : -1;
+  const listed = own < 0 ? options : options.slice(0, own);
+  const choices: PermissionChoice[] = listed.map((option, index) => {
+    const label = redact(option.label);
+    return { id: String(index + 1), label, shortLabel: label, role: "answer", ...(option.detail.length ? { detail: text(option.detail) } : {}), ...(option.checked === undefined ? {} : { checked: option.checked }) };
+  });
+  if (multi) choices.push({ id: "submit", label: "Submit", shortLabel: "Submit", role: "answer-submit" });
+  const action = text(asked);
+  return {
+    prompt: { agent: "claude", kind: "question", action, question: action, subject: "", choices, selected, ...(steps ? { steps } : {}), signature: signatureOf("claude", "question", action, "", choices) },
+    editing: typing, onSubmit,
+  };
+}
+const claudeQuestion: PromptSpec = {
+  agent: "claude",
+  question: true,
+  detect(screen) {
+    const read = readClaudeQuestion(screen);
+    // Keys from the app would land in text being typed there.
+    return read && !read.editing ? read.prompt : null;
+  },
+  plan(prompt, choice, _feedback, picked) {
+    if (choice.role !== "answer-submit") return [{ kind: "send", data: choice.id }];
+    const options = prompt.choices.filter(option => option.role === "answer");
+    const wanted = (option: PermissionChoice) => picked.includes(option.id);
+    if (!options.some(wanted)) throw new Error("Pick at least one answer.");
+    const ticked = (screen: Screen) => {
+      const now = readClaudeQuestion(screen)?.prompt;
+      return !!now && now.selected === prompt.selected && options.every((option, index) => now.choices[index]?.checked === wanted(option));
+    };
+    const read = (screen: Screen) => readClaudeQuestion(screen);
+    // Down from the highlighted option, past the text field, to Submit.
+    const rows = options.length + 1;
+    if (prompt.selected < 0) throw new Error("Could not see which option is highlighted. Answer in the terminal.");
+    return [
+      ...options.filter(option => option.checked !== wanted(option)).map(option => ({ kind: "send" as const, data: option.id })),
+      { kind: "wait", until: ticked, timeoutMs: 2000, failure: "The boxes did not tick as chosen. Nothing was submitted; check the terminal." },
+      { kind: "send", data: ARROW_DOWN.repeat(rows - prompt.selected) },
+      { kind: "wait", until: screen => read(screen)?.onSubmit === true, timeoutMs: 2000, failure: "Could not reach Submit. Nothing was submitted; check the terminal." },
+      { kind: "send", data: "\r" },
+    ];
+  },
+};
 
 // Codex: "Would you like to run the following command?" (or "… make the
 // following edits?"), optional Environment / Reason / Description /
@@ -2101,7 +2234,7 @@ const vibe: PromptSpec = {
 
 // Kilo Code after OpenCode: without a hint, OpenCode's panel reads as
 // OpenCode's; the pane's agent decides (see detectPermissionPrompt).
-const SPECS: PromptSpec[] = [claude, codex, opencode, kilo, antigravity, gemini, qwen, cursor, copilot, crush, goose, cline, kimi, codebuddy, letta, droid, kiro, warp, aider, auggie, forgecode, vibe];
+const SPECS: PromptSpec[] = [claude, claudeQuestion, codex, opencode, kilo, antigravity, gemini, qwen, cursor, copilot, crush, goose, cline, kimi, codebuddy, letta, droid, kiro, warp, aider, auggie, forgecode, vibe];
 
 // A tmux window split side by side draws a pane border down one column. Its
 // rows mix two panes, and keys would reach only one of them. The rows of a
@@ -2134,11 +2267,11 @@ export function detectPermissionPrompt(screen: Screen, agent?: string): Permissi
 }
 
 /** The keys (and checks between them) that answer `prompt` with a choice. */
-export function permissionAnswerPlan(prompt: PermissionPrompt, choiceId: string, feedback = ""): AnswerStep[] {
-  const spec = SPECS.find(candidate => candidate.agent === prompt.agent);
+export function permissionAnswerPlan(prompt: PermissionPrompt, choiceId: string, feedback = "", picked: readonly string[] = []): AnswerStep[] {
+  const spec = SPECS.find(candidate => candidate.agent === prompt.agent && !!candidate.question === (prompt.kind === "question"));
   const choice = prompt.choices.find(candidate => candidate.id === choiceId);
   if (!spec || !choice) throw new Error("That answer is not offered by this prompt.");
-  return spec.plan(prompt, choice, sanitizePermissionFeedback(feedback));
+  return spec.plan(prompt, choice, sanitizePermissionFeedback(feedback), picked);
 }
 
 

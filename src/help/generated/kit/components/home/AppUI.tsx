@@ -19,10 +19,10 @@ import {
   Mic,
   PictureInPicture,
   PictureInPicture2,
-  SquareTerminal,
   X,
   type LucideIcon,
 } from "lucide-react";
+import { TerminalIcon } from "./TerminalIcon";
 import { TileDeviceIcon } from "../docs/settings/DeviceIcon";
 import { TileFooter, type TileFooterInfo } from "../docs/git/TileFooter";
 import { AGENTS, catalogAgent, type AgentId } from "./agents";
@@ -39,7 +39,7 @@ export function agentLabel(agent: Agent): string {
 
 // The app tints the live session icon of these three; every other agent's
 // mark takes the surrounding text colour (src/sessionMeta.ts, AGENT_COLORS).
-const AGENT_TINT: Partial<Record<Agent, string>> = { claude: "#D97757", codex: "#10A37F", opencode: "#94A3B8" };
+export const AGENT_TINT: Partial<Record<Agent, string>> = { claude: "#D97757", codex: "#10A37F", opencode: "#94A3B8" };
 
 const markId = (agent: AgentId) => `agent-mark-${agent}`;
 
@@ -72,7 +72,7 @@ export function AgentMarkSprite() {
  * monogram. `tinted` uses the colour of the app's live session icon.
  */
 export function AgentMark({ agent, size = 14, tinted = false }: { agent: Agent; size?: number; tinted?: boolean }) {
-  if (agent === "terminal") return <SquareTerminal size={size} strokeWidth={1.9} aria-hidden="true" />;
+  if (agent === "terminal") return <TerminalIcon size={size} strokeWidth={1.9} aria-hidden="true" />;
   const logo = catalogAgent(agent).logo;
   const style = tinted && AGENT_TINT[agent] ? { color: AGENT_TINT[agent] } : undefined;
   if (logo.kind === "brand") {
@@ -229,13 +229,13 @@ export function Device({ device }: { device: DeviceInfo }) {
  * it moves like the app's: Claude Code's critter (src/ui/AgentCharacter.tsx)
  * walks while it works and sleeps while idle.
  */
-function SessionIcon({ agent, working }: { agent: Agent; working?: boolean }) {
+export function SessionIcon({ agent, working, size = 14 }: { agent: Agent; working?: boolean; size?: number }) {
   const launcher = agent === "terminal" ? "zsh" : agentLabel(agent);
   const state = working === undefined ? "" : working ? "Working. " : "Idle. ";
   const motion = working === undefined ? "" : ` ${working ? "is-working" : "is-idle"}${agent === "claude" ? " motion-critter" : agent === "terminal" ? "" : " motion-hop"}`;
   return (
     <span className={`live-icon${motion}`} title={`${state}Launcher: ${launcher}. Effective model unavailable.`} style={{ color: AGENT_TINT[agent] }}>
-      {agent === "terminal" ? <SquareTerminal size={14} /> : agent === "claude" && working !== undefined ? <Critter size={14} /> : <AgentMark agent={agent} size={14} />}
+      {agent === "terminal" ? <TerminalIcon size={size} /> : agent === "claude" && working !== undefined ? <Critter size={size} /> : <AgentMark agent={agent} size={size} />}
     </span>
   );
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
-import { AppWindow, RotateCcw, ServerCog, SquareTerminal } from "lucide-react";
+import { AppWindow, RotateCcw, ServerCog } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { useStore } from "../state/store";
 import { notify } from "../state/notifications";
 import { THIS_MAC, type Device } from "../devices";
@@ -161,7 +162,7 @@ function DeviceRow({ server }: { server: Device }) {
   if (setup === "terminal") return <SetupRow icon={ServerCog} label={label} detail="Finish the setup in Terminal. This updates on its own."
     hint={`sudo asks for your password on ${server.name} there.`} pill={{ tone: "busy", text: "Waiting" }}
     action={<>
-      <SmallButton icon={SquareTerminal} onClick={() => void setUpRemoteDesktop(server, true)}>Open again</SmallButton>
+      <SmallButton icon={TerminalIcon} onClick={() => void setUpRemoteDesktop(server, true)}>Open again</SmallButton>
       <SmallButton onClick={stopWaitingForTerminal}>Cancel</SmallButton>
     </>} />;
   if (!status) return error
@@ -177,6 +178,6 @@ function DeviceRow({ server }: { server: Device }) {
     hintTone={setupError ? "fail" : "muted"} pill={setupError ? { tone: "fail", text: "Failed" } : { tone: "action", text: "Needs setup" }}
     action={<>
       <SmallButton primary disabled={otherSetupRunning} onClick={() => void setUpRemoteDesktop(server)}>Set up</SmallButton>
-      {setupError && status.passwordlessSudo ? <SmallButton icon={SquareTerminal} onClick={() => void setUpRemoteDesktop(server, true)}>Run in Terminal</SmallButton> : null}
+      {setupError && status.passwordlessSudo ? <SmallButton icon={TerminalIcon} onClick={() => void setUpRemoteDesktop(server, true)}>Run in Terminal</SmallButton> : null}
     </>} />;
 }

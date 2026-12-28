@@ -1,4 +1,5 @@
-import { Blocks, BookOpen, Bot, GitBranch, LayoutGrid, Lightbulb, Mic, Rocket, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Blocks, BookOpen, Bot, GitBranch, LayoutGrid, Lightbulb, Mic, Rocket, type LucideIcon } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { DOCS_PAGES, DOCS_SECTIONS, type DocSlug } from "../help/generated/docs";
 
 // The Help catalog: the website's docs pages (src/help/generated, written by
@@ -12,7 +13,7 @@ const SECTIONS = [
   { id: "guides", icon: BookOpen, topics: ["run-multiple-claude-code-sessions", "claude-code-git-worktrees", "use-claude-code-and-codex-together", "compare-claude-code-and-codex", "send-one-prompt-to-multiple-agents", "run-claude-code-over-ssh", "keep-claude-code-running", "claude-code-permission-prompts", "track-claude-code-usage-limits", "use-two-claude-code-accounts", "move-claude-code-session-to-another-machine", "migrate-from-conductor"] },
   { id: "workspace", icon: LayoutGrid, topics: ["tiles", "controls", "detach", "focus", "layout", "spacing", "workspaces", "snapshots", "restore", "broadcast"] },
   { id: "git", icon: GitBranch, topics: ["git", "ci", "shared-branch", "worktrees", "land", "changes", "review"] },
-  { id: "terminal", icon: SquareTerminal, topics: ["links", "paths", "paste", "drop", "find", "search", "prompts", "code"] },
+  { id: "terminal", icon: TerminalIcon, topics: ["links", "paths", "paste", "drop", "find", "search", "prompts", "code"] },
   { id: "agents", icon: Bot, topics: ["tasks", "best-of-n", "quick-chat", "agent-tools", "notifications", "usage", "session-usage", "multiaccount", "handoff"] },
   { id: "voice", icon: Mic, topics: ["dictation", "languages"] },
   { id: "connections", icon: Blocks, topics: ["devices", "devices-hub", "sync", "ports", "rdp", "mcp"] },

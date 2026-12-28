@@ -24,10 +24,10 @@ import {
   RefreshCw,
   ServerCog,
   SquarePlus,
-  SquareTerminal,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
+import { TerminalIcon } from "../../home/TerminalIcon";
 import { AgentMark, type Agent } from "../../home/AppUI";
 import { DeviceIcon } from "./DeviceIcon";
 import { SettingsWindow } from "./SettingsWindow";
@@ -486,7 +486,7 @@ function ProjectSyncCard() {
 /** DeviceSessions: every tmux session on Devbox, with its workspace Select and End button. */
 function SessionsCard() {
   return (
-    <Card title="Sessions" icon={<SquareTerminal size={14} aria-hidden="true" />}>
+    <Card title="Sessions" icon={<TerminalIcon size={14} aria-hidden="true" />}>
       <div className="dv-card-tools">
         <span className="dv-muted">{`${SESSIONS.length} sessions`}</span>
         <IconButton icon={RefreshCw} size={13} title="Scan Devbox again" />
@@ -496,7 +496,7 @@ function SessionsCard() {
           <li key={session.name} className="dv-list-row">
             <span className="dv-list-icon">
               <span title={`Launcher: ${session.launcher}. Effective model unavailable.`} style={{ display: "inline-flex", color: session.color }}>
-                {session.agent === "terminal" ? <SquareTerminal size={13} /> : <AgentMark agent={session.agent} size={13} />}
+                {session.agent === "terminal" ? <TerminalIcon size={13} /> : <AgentMark agent={session.agent} size={13} />}
               </span>
             </span>
             <span className="dv-list-main">

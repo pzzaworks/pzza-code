@@ -70,3 +70,25 @@ test("terminal notices saved as \"session (device)\" get their device back, othe
     plain: { source: "api", device: undefined },
   });
 });
+
+test("a notice keeps the agent it is about and the reply sent from it", async (t) => {
+  const row = { id: "a", category: "terminal", title: "Claude Code is asking you", body: "Which one?", read: false, createdAt: Date.now(), target: { tileId: "t" } };
+  const { notify, useNotifications } = await loadNotifications(t, { items: [
+    { ...row, agent: "claude", reply: "The second one" },
+    { ...row, id: "b", title: "Terminal needs attention", agent: "not-an-agent", reply: 4 },
+    { ...row, id: "c", event: "agent-permission", action: { kind: "permission", promptId: "p", agent: "codex", outcome: "answered" } },
+    { ...row, id: "d", title: "Claude Code finished its turn" },
+    { ...row, id: "e", title: "api finished · 2 files changed" },
+  ] });
+  const [first, second, third, fourth, fifth] = useNotifications.getState().items;
+  assert.deepEqual([first.agent, first.reply], ["claude", "The second one"]);
+  assert.deepEqual([second.agent, second.reply], [undefined, undefined]);
+  assert.equal(third.agent, "codex");
+  assert.equal(fourth.agent, "claude", "saved before notices kept their agent");
+  assert.equal(fifth.agent, undefined, "a session's own name is not an agent");
+  const id = notify({ category: "terminal", title: "Codex finished", body: "Done.", agent: "codex", target: { tileId: "x" } });
+  useNotifications.getState().update(id, { reply: "x".repeat(900) });
+  const updated = useNotifications.getState().items.find((item) => item.id === id);
+  assert.equal(updated.agent, "codex");
+  assert.equal(updated.reply.length, 280);
+});

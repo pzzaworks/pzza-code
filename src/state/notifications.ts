@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { deliverDesktopAlert } from "../desktopNotifications";
 import { TILE_WINDOW_TILE_ID } from "../windowRole";
-import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { SESSION_AGENTS, sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 export type NotificationCategory = "sync" | "terminal" | "app";
 export const NOTIFICATION_EVENTS = {
@@ -10,7 +10,7 @@ export const NOTIFICATION_EVENTS = {
   "setup-installed": "Requirement installed", "setup-failed": "Requirement install failed",
   "sync-completed": "Sync completed", "sync-error": "Sync errors",
   "terminal-bell": "Terminal attention signal", "terminal-exit": "Terminal process exit",
-  "agent-finished": "Agent finished with changes", "agent-permission": "Agent asks for approval",
+  "agent-finished": "Agent finished with changes", "agent-permission": "Agent asks for approval or an answer",
   "task-start-failed": "Task start failed",
 } as const;
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;
@@ -55,6 +55,10 @@ export interface Notice {
   /** Where the notice comes from: a session's name, or a part of the app. */
   source?: string;
   device?: NoticeDevice;
+  /** The coding agent it is about, for its logo and an answer. */
+  agent?: SessionAgentId;
+  /** What the user wrote back to the agent from this notice. */
+  reply?: string;
   createdAt: number; read: boolean; target?: NotificationTarget; dedupeKey?: string;
   action?: NoticeAction;
 }
@@ -66,13 +70,28 @@ interface Preferences {
 interface NotificationState {
   items: Notice[]; preferences: Preferences;
   read(id?: string): void; readTile(tileId: string): void; clear(): void; remove(id: string): void;
-  update(id: string, patch: Partial<Pick<Notice, "title" | "body" | "action">>): void;
+  update(id: string, patch: Partial<Pick<Notice, "title" | "body" | "action" | "reply">>): void;
   configure(patch: Partial<Preferences>): void;
 }
 const storeName = "pzza.notifications.v1";
 const defaults: Preferences = { enabled: true, desktop: false, events: {}, categories: { sync: true, terminal: true, app: true }, mutedUntil: 0 };
 const categories = ["sync", "terminal", "app"];
 const CONTROL_CHARS = /[\x00-\x1f\x7f-\x9f]/g;
+const REPLY_CHARS = 280;
+// The agent a title opens with, as in "Codex finished its turn"; the longest
+// name wins where one starts another.
+function agentNamedIn(title: unknown): SessionAgentId | undefined {
+  if (typeof title !== "string") return undefined;
+  return SESSION_AGENTS.filter(({ label }) => title.startsWith(`${label} `) || title.startsWith(`${label}:`))
+    .sort((a, b) => b.label.length - a.label.length)[0]?.id;
+}
+/** The agent and reply of a stored or handed-over notice; one saved without an agent names it in its approval or title. */
+function noticeAgent(row: { agent?: unknown; reply?: unknown; title?: unknown }, action: NoticeAction | undefined): Pick<Notice, "agent" | "reply"> {
+  return {
+    agent: sessionAgent(row.agent)?.id ?? (action?.kind === "permission" ? action.agent : undefined) ?? agentNamedIn(row.title),
+    reply: typeof row.reply === "string" && row.reply ? row.reply.slice(0, REPLY_CHARS) : undefined,
+  };
+}
 /** A notice's device, kept only with a usable name; text is capped and stripped of control characters. */
 function noticeDevice(value: unknown): NoticeDevice | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -118,7 +137,7 @@ function initial(): { items: Notice[]; preferences: Preferences } {
       const source = typeof item.source === "string" && item.source ? item.source.slice(0, 160) : undefined;
       const device = noticeDevice(item.device);
       const origin = device ? { source, device } : legacyOrigin(item.category, source) ?? { source, device };
-      return { ...item, read, event, target, action, dedupeKey: typeof item.dedupeKey === "string" ? item.dedupeKey.slice(0, 512) : undefined, source: origin.source, device: noticeDevice(origin.device) };
+      return { ...item, ...noticeAgent(item, action), read, event, target, action, dedupeKey: typeof item.dedupeKey === "string" ? item.dedupeKey.slice(0, 512) : undefined, source: origin.source, device: noticeDevice(origin.device) };
     }) : [];
     const preferences = { ...defaults, categories: { ...defaults.categories } };
     if (raw.preferences && typeof raw.preferences === "object") {
@@ -160,7 +179,7 @@ export const useNotifications = create<NotificationState>((set) => ({
   clear: () => set({ items: [] }),
   remove: (id) => set(state => ({ items: state.items.filter(item => item.id !== id) })),
   update: (id, patch) => set(state => ({ items: state.items.map(item => item.id !== id ? item : {
-    ...item, ...patch, title: (patch.title ?? item.title).slice(0, 160), body: (patch.body ?? item.body).slice(0, 4000),
+    ...item, ...patch, title: (patch.title ?? item.title).slice(0, 160), body: (patch.body ?? item.body).slice(0, 4000), reply: (patch.reply ?? item.reply)?.slice(0, REPLY_CHARS),
   }) })),
   configure: (patch) => set(state => ({ preferences: { ...state.preferences, ...patch } })),
 }));
@@ -248,8 +267,10 @@ function mirroredNotice(value: unknown): Notice | null {
     if (typeof raw.tileId === "string" && raw.tileId.length <= 512) target.tileId = raw.tileId;
     if (raw.section === "sync" || raw.section === "mcp" || raw.section === "devices" || raw.section === "general" || raw.section === "quick-chat") target.section = raw.section;
   }
+  const action = liveAction(row.action);
   return {
     id: row.id,
+    ...noticeAgent(row, action),
     createdAt: row.createdAt,
     read: row.read,
     category: row.category as NotificationCategory,
@@ -260,7 +281,7 @@ function mirroredNotice(value: unknown): Notice | null {
     device: noticeDevice(row.device),
     target: target.tileId || target.section ? target : undefined,
     dedupeKey: typeof row.dedupeKey === "string" ? row.dedupeKey.slice(0, 512) : undefined,
-    action: liveAction(row.action),
+    action,
   };
 }
 
@@ -293,7 +314,7 @@ export function applyMirroredNotices(value: unknown): void {
     if (!incoming) continue;
     const existing = items.find((item) => item.id === incoming.id);
     items = existing
-      ? items.map((item) => item.id !== incoming.id ? item : { ...item, title: incoming.title, body: incoming.body, action: incoming.action, read: item.read || incoming.read })
+      ? items.map((item) => item.id !== incoming.id ? item : { ...item, title: incoming.title, body: incoming.body, action: incoming.action, reply: incoming.reply ?? item.reply, read: item.read || incoming.read })
       : [...items, incoming].sort((a, b) => b.createdAt - a.createdAt);
   }
   const now = Date.now();

@@ -1,94 +1,30 @@
 import { registerAppControlHandler, registerAppControlState } from "../appControlRuntime";
-import { ArrowUpRight, Bell, FileDiff, ShieldQuestion, X } from "lucide-react";
-import { PermissionNoticeActions, useNoticeWaiting } from "../ui/PermissionPrompt";
+import { Bell, ShieldQuestion } from "lucide-react";
 import { pendingForNotice, usePermissionPrompts } from "../state/permissionPrompts";
 import { requestDesktopAlerts } from "../desktopNotifications";
 import { Select } from "../ui/Select";
 import { ScrollMore } from "../ui/ScrollMore";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNotifications, NOTIFICATION_EVENTS, NOTIFICATION_EVENT_CATEGORIES, type NotificationEvent, type Notice, type NotificationCategory } from "../state/notifications";
-import { useStore } from "../state/store";
-import { tileWorkspaceId } from "../workspaces";
 import { Dropdown } from "../ui/Dropdown";
-import { DeviceIcon } from "../ui/DeviceIcon";
-import { openTileChangesView } from "../tileGit";
+import { NoticeRow } from "./NoticeRow";
 
-export function openNotice(item: Notice) {
-  const notifications = useNotifications.getState();
-  notifications.read(item.id);
-  if (item.target?.tileId) notifications.readTile(item.target.tileId);
-  if (item.target?.section) window.dispatchEvent(new CustomEvent("pzza-notification-section", { detail: item.target.section }));
-  if (item.target?.tileId) {
-    const state = useStore.getState();
-    const tile = state.tiles.find(entry => entry.id === item.target?.tileId);
-    if (!tile) return;
-    state.setWorkspace(tileWorkspaceId(state, tile));
-    state.unhideTile(tile.id); state.setActive(tile.id);
-    window.dispatchEvent(new Event("pzza-notification-terminal"));
+/** The newest notice of each tile: an older one speaks of a moment that passed. */
+function latestOfTile(items: readonly Notice[]): ReadonlySet<string> {
+  const tiles = new Set<string>();
+  const latest = new Set<string>();
+  for (const { id, target } of items) {
+    if (!target?.tileId || tiles.has(target.tileId)) continue;
+    tiles.add(target.tileId);
+    latest.add(id);
   }
-}
-// A notice's follow-up: opens its tile like the notice itself, then the
-// tile's Changes view on the folder the notice was about.
-export function runNoticeAction(item: Notice) {
-  if (item.action?.kind !== "review-changes" || !item.target?.tileId) return;
-  openNotice(item);
-  openTileChangesView(item.target.tileId, item.action.folder);
+  return latest;
 }
 
-// One notice. Its text is three lines in the panel and six in Settings, with
-// Show more when there is more (measured, so short notices never offer it).
-// Clicking it does what the arrow does: open the related terminal or page and
-// close the panel. A notice with nothing to open shows its full text in
-// Settings instead, when clicked in the panel.
-function NoticeRow({ item, readOnly, openDetails, onOpened }: { item: Notice; readOnly: boolean; openDetails?: () => void; onOpened?: () => void }) {
-  const remove = useNotifications(state => state.remove);
-  const body = useRef<HTMLSpanElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const waiting = useNoticeWaiting(item);
-  useLayoutEffect(() => {
-    const element = body.current;
-    if (!element || !readOnly) return;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [readOnly, item.body, waiting]);
-  const review = item.action?.kind === "review-changes" && !!item.target?.tileId;
-  const related = !!(item.target?.section || item.target?.tileId);
-  const actions = 1 + (review ? 1 : 0) + (related ? 1 : 0);
-  const permission = item.action?.kind === "permission";
-  const openRelated = () => { openNotice(item); onOpened?.(); };
-  const openContent = () => {
-    if (related) return openRelated();
-    useNotifications.getState().read(item.id);
-    if (!readOnly) openDetails?.();
-  };
-  return <article className={`notification-row ${item.read ? "" : "unread"} ${permission ? "notification-row-permission" : ""}`} style={{ "--notification-actions": actions } as CSSProperties}>
-    <button className="notification-content" onClick={openContent}>
-      <span className="notification-title"><strong>{item.title}</strong>{!item.read ? <span className="notification-new">New</span> : null}</span>
-      {item.source || item.device ? <span className="notification-origin">
-        {item.source ? <span className="notification-source">{item.source}</span> : null}
-        {item.source && item.device ? <span className="notification-origin-sep" aria-hidden="true">·</span> : null}
-        {item.device ? <span className="notification-device"><DeviceIcon host={item.device.host} size={9} />{item.device.name}</span> : null}
-      </span> : null}
-      {waiting ? null : <span ref={body} className={`notification-body ${expanded ? "" : readOnly ? "is-clamped-long" : "is-clamped"}`}>{expanded ? item.body.trim() : item.body.trim().replace(/\s*\n\s*/g, " ")}</span>}
-      <small>{item.category} · <time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleString()}</time></small>
-    </button>
-    {readOnly && !waiting && (overflows || expanded) ? <button type="button" className="notification-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</button> : null}
-    <div className="notification-row-actions">
-      {review ? <button type="button" className="icon-btn notification-action" aria-label="Review changes" title="Review changes" onClick={() => runNoticeAction(item)}><FileDiff size={15} /></button> : null}
-      {related ? <button type="button" className="icon-btn notification-open" aria-label={`Open target for ${item.title}`} title="Open related activity" onClick={openRelated}><ArrowUpRight size={15} /></button> : null}
-      <button type="button" className="dismiss-btn notification-dismiss" aria-label={`Dismiss ${item.title}`} onClick={() => remove(item.id)}><X size={16} /></button>
-    </div>
-    {permission ? <PermissionNoticeActions notice={item} /> : null}
-  </article>;
-}
-
-function Rows({ items, readOnly = false, openDetails, onOpened }: { items: Notice[]; readOnly?: boolean; openDetails?: () => void; onOpened?: () => void }) {
+function Rows({ items, readOnly = false, openDetails, onOpened }: { items: readonly Notice[]; readOnly?: boolean; openDetails?: () => void; onOpened?: () => void }) {
+  const latest = latestOfTile(useNotifications(state => state.items));
   return <div className="notification-list">{items.length
-    ? items.map(item => <NoticeRow key={item.id} item={item} readOnly={readOnly} openDetails={openDetails} onOpened={onOpened} />)
+    ? items.map(item => <NoticeRow key={item.id} item={item} readOnly={readOnly} latest={latest.has(item.id)} openDetails={openDetails} onOpened={onOpened} />)
     : <p className="set-note">You’re all caught up. New activity will appear here.</p>}</div>;
 }
 
@@ -99,7 +35,7 @@ export function LatestNotifications({ viewAll, close }: { viewAll(): void; close
   const waiting = items.filter(item => item.action?.kind === "permission" && pendingForNotice({ pending }, item.target?.tileId, item.action.promptId));
   const shown = [...waiting, ...items.filter(item => !waiting.includes(item))].slice(0, Math.max(5, waiting.length));
   return <div className="menu-body latest-notifications"><div className="notification-actions menu-head"><span className="menu-head-title">Notifications</span>
-    {waiting.length ? <span className="perm-waiting-count" role="status"><ShieldQuestion size={12} aria-hidden="true" />{waiting.length} waiting for approval</span> : null}
+    {waiting.length ? <span className="perm-waiting-count" role="status"><ShieldQuestion size={12} aria-hidden="true" />{waiting.length} waiting for you</span> : null}
     <button className="btn btn-sm" onClick={() => useNotifications.getState().read()}>Mark all read</button></div>
     <Rows items={shown} openDetails={viewAll} onOpened={close} /><button className="btn" onClick={viewAll}>View all notifications</button></div>;
 }

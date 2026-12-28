@@ -7,7 +7,9 @@ import { hasPendingPermission } from "../state/permissionPrompts";
 // refuses multi-line text unless its terminal is in bracketed paste mode
 // (an agent's input box): a plain shell would run each line on its own.
 // With `submit: false` the writer only pastes, leaving Enter to the user.
-type Writer = (text: string, options?: { submit?: boolean }) => Promise<void>;
+// `beforeSubmit` runs between the paste and Enter; when it throws, Enter is not
+// pressed.
+type Writer = (text: string, options?: { submit?: boolean; beforeSubmit?: () => Promise<void> }) => Promise<void>;
 const writers = new Map<string, Writer>();
 const focusers = new Map<string, () => void>();
 
@@ -29,7 +31,7 @@ export function focusTileTerminal(tileId: string): boolean {
 
 export interface BroadcastResult { tileId: string; error: string | null; skipped?: boolean }
 
-export const BROADCAST_PENDING_APPROVAL = "Waiting on an approval prompt, so nothing was sent. Answer it first.";
+export const BROADCAST_PENDING_APPROVAL = "The agent waits for an answer to its prompt, so nothing was sent. Answer it first.";
 export const BROADCAST_APPROVAL_APPEARED = "An approval prompt appeared while sending, so Enter was not pressed. Answer it first, then submit the text in the terminal.";
 
 /**
@@ -75,6 +77,16 @@ export async function typeIntoTile(tileId: string, text: string): Promise<void> 
   const writer = writers.get(tileId);
   if (!writer) throw new Error("This terminal is not connected yet.");
   await writer(text, { submit: false });
+}
+
+// Sends a reply from a notification to a single tile, pressing Enter only once
+// `beforeSubmit` found the message in the agent's input.
+export async function sendReplyToTile(tileId: string, text: string, beforeSubmit: () => Promise<void>): Promise<void> {
+  validateTerminalPaste(text, true);
+  if (hasPendingPermission(tileId)) throw new Error(BROADCAST_PENDING_APPROVAL);
+  const writer = writers.get(tileId);
+  if (!writer) throw new Error("This terminal is not connected yet.");
+  await writer(text, { beforeSubmit });
 }
 
 // Sends one saved prompt to a single tile through the same guarded path as a

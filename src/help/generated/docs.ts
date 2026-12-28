@@ -78,7 +78,7 @@ export const DOCS_PAGES: Record<DocSlug, DocMeta> = {
   "best-of-n": { title: "Task modes", description: "Start one task, several at once, a chain of agents on one branch, or a race where you keep the best." },
   "quickchat": { title: "Quick Chat", description: "Ask your agent a quick question from a dropdown, without opening a session or losing your place." },
   "agent-tools": { title: "Agent automation", description: "Let a coding agent work the app for you: open sessions, arrange tiles, save snapshots and more." },
-  "notifications": { title: "Notifications", description: "Know the moment an agent finishes or needs you, with what changed and a button to review it." },
+  "notifications": { title: "Notifications", description: "Know the moment an agent finishes or needs you, and answer it from the notification." },
   "usage": { title: "Usage limits", description: "PzzaCode's usage panel shows each agent account's live limits and reset times side by side, so a reset never catches you mid-task." },
   "session-usage": { title: "Session usage", description: "A tile's status bar shows what its coding agents cost and how full their context is, and compacts an agent with one click, on this Mac and on your other devices." },
   "multiaccount": { title: "Multi-account", description: "Track several Claude or Codex accounts side by side and run agents under any of them." },

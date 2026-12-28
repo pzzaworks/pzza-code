@@ -8,7 +8,8 @@
  * healthy, and three coding agents found.
  */
 import type { ReactNode } from "react";
-import { Beer, Check, ChevronDown, Hexagon, Laptop, Loader2, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Beer, Check, ChevronDown, Hexagon, Laptop, Loader2, type LucideIcon } from "lucide-react";
+import { TerminalIcon } from "../../home/TerminalIcon";
 import { AgentMark } from "../../home/AppUI";
 import { AGENTS, type AgentId } from "../../home/agents";
 
@@ -136,7 +137,7 @@ export function SetupRequirements() {
       <ul className="tour-list">
         <SetupRow icon={Beer} label="Homebrew" detail="/opt/homebrew/bin/brew" pill={{ tone: "ok", text: "Ready" }} />
         <SetupRow icon={Hexagon} label="Node.js" detail="/opt/homebrew/bin/node" pill={{ tone: "ok", text: "Ready" }} />
-        <SetupRow icon={SquareTerminal} label="tmux" detail="/opt/homebrew/bin/tmux" pill={{ tone: "ok", text: "Ready" }} />
+        <SetupRow icon={TerminalIcon} label="tmux" detail="/opt/homebrew/bin/tmux" pill={{ tone: "ok", text: "Ready" }} />
       </ul>
       <CodingAgents />
     </div>

@@ -3558,11 +3558,11 @@ html.is-tile-detaching body::after {
   .is-working .critter-arm { animation: critterWave 0.8s ease-in-out infinite; }
   .is-working .critter-arm-b { animation-delay: -0.4s; }
   .is-working .critter-lids { animation: critterBlink 2.4s step-end infinite; }
-  .is-working > .lucide-square-terminal > path:nth-of-type(1) { animation: terminalNudge 0.7s ease-in-out infinite; }
-  .is-working > .lucide-square-terminal > path:nth-of-type(2) { transform-origin: 0 50%; animation: terminalType 0.7s ease-out infinite; }
-  .is-working:not([class*="motion-"]) > svg:not(.lucide-square-terminal) { transform-origin: 50% 100%; animation: characterHop 0.8s ease-in-out infinite; }
-  .is-idle > svg:not(.lucide-square-terminal) { transform-origin: 50% 100%; animation: characterSleep 3.6s ease-in-out infinite; }
-  .is-idle > .lucide-square-terminal > path:nth-of-type(2) { animation: terminalBlink 1.2s step-end infinite; }
+  .is-working > .lucide-session-terminal > path:nth-of-type(1) { animation: terminalNudge 0.7s ease-in-out infinite; }
+  .is-working > .lucide-session-terminal > path:nth-of-type(2) { transform-origin: 0 50%; animation: terminalType 0.7s ease-out infinite; }
+  .is-working:not([class*="motion-"]) > svg:not(.lucide-session-terminal) { transform-origin: 50% 100%; animation: characterHop 0.8s ease-in-out infinite; }
+  .is-idle > svg:not(.lucide-session-terminal) { transform-origin: 50% 100%; animation: characterSleep 3.6s ease-in-out infinite; }
+  .is-idle > .lucide-session-terminal > path:nth-of-type(2) { animation: terminalBlink 1.2s step-end infinite; }
 }
 @keyframes characterHop { 0%, 100% { transform: scale(1.1, 0.86); } 45% { transform: translateY(-20%) scale(0.95, 1.07); } 80% { transform: none; } }
 @keyframes characterFloat { 0%, 100% { transform: translateY(8%) rotate(-5deg); } 50% { transform: translateY(-14%) rotate(5deg); } }
@@ -3602,7 +3602,7 @@ html.is-tile-detaching body::after {
 .idle-veil-label { font: 600 var(--fs-md) ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.16em; margin-right: -0.16em; }
 .idle-veil-z { position: absolute; left: calc(50% + 22px); top: -6px; font: 600 12px ui-monospace, "SF Mono", Menlo, monospace; }
 .idle-terminal-window { fill: color-mix(in srgb, currentColor 5%, transparent); stroke: color-mix(in srgb, currentColor 34%, transparent); }
-.idle-terminal + .idle-veil-z { left: calc(50% + 28px); top: -10px; }
+.idle-terminal + .idle-veil-z { left: calc(50% + 20px); top: -10px; }
 .idle-veil-z i { position: absolute; font-style: normal; opacity: 0; }
 .idle-veil-z i:first-child { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {

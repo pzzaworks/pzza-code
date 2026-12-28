@@ -3,24 +3,54 @@ import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runti
 function _createMdxContent(props) {
   const _components = {
     a: "a",
+    h2: "h2",
+    li: "li",
     p: "p",
     strong: "strong",
+    ul: "ul",
     ...props.components
   }, {NotificationsDemo} = _components;
   if (!NotificationsDemo) _missingMdxReference("NotificationsDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(NotificationsDemo, {}), "\n", _jsx(_components.p, {
-      children: "The bell in the menu bar counts what you have not read. Open it for the latest five notifications, with approvals that are still waiting kept on top. When an agent waits for approval in a hidden tile, in another workspace or next to other waiting agents, its notice carries the agent's own choices, so you can answer right there."
+      children: "The bell in the menu bar counts what you have not read. Open it for the latest notifications: each one shows the agent's logo, its session and device, and what it said. The logo is live, as on the tile: it moves while the agent works and sleeps while it is idle. What an agent waits on stays on top, and the panel counts it."
+    }), "\n", _jsx(_components.h2, {
+      id: "answer-without-opening-the-tile",
+      children: "Answer without opening the tile"
+    }), "\n", _jsxs(_components.ul, {
+      children: ["\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Approvals"
+        }), " carry the agent's own choices."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Questions"
+        }), " from Claude Code list its options with their descriptions. Click one, or tick several and send them. When it asks several questions at once, they follow each other in the same notification."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Yes"
+        }), " and ", _jsx(_components.strong, {
+          children: "No"
+        }), " appear when an agent ends its turn with a question they answer, such as \"Should I commit this?\". The one you click is sent to its chat."]
+      }), "\n"]
+    }), "\n", _jsx(_components.p, {
+      children: "For anything longer, click the notification and write in the tile."
+    }), "\n", _jsx(_components.p, {
+      children: "This works for a tile in another workspace too. PzzaCode checks the terminal first: an answer is sent only while the same agent runs there, and only when nothing else is typed in its input. Otherwise nothing is submitted and the notification says why. Other agents' question panels, and Claude Code's plan approval, are answered in the terminal."
+    }), "\n", _jsx(_components.h2, {
+      id: "open-what-it-is-about",
+      children: "Open what it is about"
     }), "\n", _jsxs(_components.p, {
-      children: ["Clicking a notification opens what it is about, the same as its arrow (", _jsx(_components.strong, {
-        children: "Open related activity"
-      }), "): the tile, brought forward in its workspace, or the page in Settings. ", _jsx(_components.strong, {
+      children: ["Click a notification to bring its tile forward in its workspace, or to open its page in Settings. ", _jsx(_components.strong, {
         children: "Review changes"
       }), " opens a finished agent's Changes view. A notification with nothing to open shows its full text under ", _jsx(_components.strong, {
         children: "View all notifications"
       }), " instead, where you can filter by category or by unread."]
+    }), "\n", _jsx(_components.h2, {
+      id: "when-you-are-notified",
+      children: "When you are notified"
     }), "\n", _jsx(_components.p, {
-      children: "Terminal notifications come from a bell, an approval prompt or a process exit. A hidden tile also notifies when its agent finishes a turn, quoting what it said last, or when a plain shell in it prints something. What happens in a tile you are looking at does not notify."
+      children: "Terminal notifications come from a bell, an approval prompt, a question or a process exit. A hidden tile also notifies when its agent finishes a turn, quoting what it said last, or when a plain shell in it prints something. What happens in a tile you are looking at does not notify."
     }), "\n", _jsxs(_components.p, {
       children: ["In ", _jsx(_components.strong, {
         children: "Settings → Notifications → Preferences"

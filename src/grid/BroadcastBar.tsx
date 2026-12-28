@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Bot, Loader2, MessageSquareText, Radio, SendHorizontal, SquareTerminal, X } from "lucide-react";
+import { Bot, Loader2, MessageSquareText, Radio, SendHorizontal, X } from "lucide-react";
+import { TerminalIcon } from "../icons/TerminalIcon";
 import { AgentIcon } from "../icons/AgentIcon";
 import { broadcastLine, type BroadcastResult } from "../terminal/broadcast";
 import { usePrompts } from "../state/prompts";
@@ -244,7 +245,7 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
         >
           {tiles.map((tile) => (
             <li key={tile.id} className="broadcast-chip" title={tile.name}>
-              {tile.agent ? <AgentIcon id={tile.agent} size={12} /> : <SquareTerminal size={12} aria-hidden="true" />}
+              {tile.agent ? <AgentIcon id={tile.agent} size={12} /> : <TerminalIcon size={12} aria-hidden="true" />}
               <span className="broadcast-chip-name">{tile.name}</span>
               <button type="button" className="broadcast-chip-remove" aria-label={`Remove ${tile.name}`} title="Remove from the broadcast" onClick={() => onRemove(tile.id)}><X size={11} /></button>
             </li>
