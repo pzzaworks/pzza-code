@@ -29,7 +29,7 @@ async function loadApp(t, seed) {
   await build({
     stdin: {
       contents: `export { useStore } from "./src/state/store.ts"; export * from "./src/workspaces.ts"; export * from "./src/tilePlace.ts"; export { executeAppControl } from "./src/appControlCommands.ts";
-        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots, snapshotPreview, relaunchWorkspaceSnapshot } from "./src/state/workspaceSnapshots.ts"; export { registerEditorFile } from "./src/editorChanges.ts";`,
+        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots, snapshotPreview, untiledSessions, relaunchWorkspaceSnapshot, saveWorkspaceSnapshot } from "./src/state/workspaceSnapshots.ts"; export { noteDetectedAgents } from "./src/state/sessionAgents.ts"; export { rowAgent } from "./src/ui/LiveSessionIcon.tsx"; export { useRemoteFolders } from "./src/state/remoteSessions.ts"; export { registerEditorFile } from "./src/editorChanges.ts";`,
       resolveDir: process.cwd(), loader: "ts",
     },
     outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", loader: { ".css": "empty", ".svg": "empty", ".png": "empty" },
@@ -224,6 +224,61 @@ test("a session moved by a restore shows, and keeps an editor with unsaved chang
   assert.equal(app.state().tileCode.a1.open, true);
   assert.equal(app.state().tileCode.a1.path, "/tmp/a.txt");
   assert.equal(app.state().tileCode.a2.open, false, "a saved editor follows the snapshot");
+});
+
+// Devices answering the session lists the app asks for; every other request fails.
+function stubSessions(t, { local = [], remote = {} }) {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname.endsWith("/sessions")) return Response.json(local);
+    if (url.pathname.endsWith("/scan") && remote[url.searchParams.get("host")]) return Response.json(remote[url.searchParams.get("host")]);
+    return Response.json({ error: "unavailable" }, { status: 503 });
+  };
+}
+const withDevbox = {
+  ...seed,
+  "pzza.devices": [{ id: "this-mac", name: "This Device", host: "localhost" }, { id: "dev-1", name: "Box", host: "box", user: "dev" }],
+};
+
+test("restoring opens a tile for sessions that still run without one, in the folder they are in", async (t) => {
+  const entry = (session, host = "") => ({ deviceId: host ? "dev-1" : "this-mac", host, session, cwd: "/old", agent: { id: "claude", mode: "default" } });
+  const app = await loadApp(t, {
+    ...withDevbox,
+    "pzza.workspaceSnapshots.v1": [{ id: "s1", workspaceId: "ws-b", name: "Evening", createdAt: 5, sessions: [entry("far", "dev@box"), entry("near"), entry("ended", "dev@box")] }],
+  });
+  stubSessions(t, { local: [{ name: "near", path: "/near" }], remote: { "dev@box": [{ name: "far", path: "/far" }] } });
+  // A list from before a session ended must not count.
+  app.useStore.setState({ allSessions: [{ name: "ended", path: "/x" }] });
+  const untiled = await app.untiledSessions("s1");
+  assert.deepEqual(app.snapshotPreview("s1", true, untiled).map((item) => [item.session, item.status]), [["far", "open"], ["near", "open"], ["ended", "start"]]);
+
+  const result = await app.relaunchWorkspaceSnapshot("s1", { continueChats: true, only: ["dev@box::far", "::near"] });
+  assert.deepEqual({ opened: result.opened, started: result.started, resumed: result.resumed, failed: result.failed }, { opened: ["far", "near"], started: [], resumed: [], failed: [] });
+  assert.equal(workspaceOf(app, "dev@box::far"), "ws-b");
+  assert.equal(workspaceOf(app, "near"), "ws-b");
+  assert.equal(app.state().tiles.find((tile) => tile.id === "dev@box::far").cwd, "/far");
+  assert.equal(app.state().activeWorkspaceId, "ws-b", "the active tile is on screen");
+});
+
+test("a snapshot records the agent and folder of a session on another device", async (t) => {
+  const app = await loadApp(t, {
+    ...withDevbox,
+    "pzza.tiles": [...seed["pzza.tiles"], { id: "dev@box::r1", name: "r1", session: "r1", host: "dev@box" }],
+    "pzza.sessionWs": { ...seed["pzza.sessionWs"], "dev@box::r1": "ws-b" },
+  });
+  stubSessions(t, {});
+  const row = (session, command) => ({ session, window: 0, active: true, command, effectiveModel: null, effectiveProvider: null, effectiveModelEvidence: null });
+  app.noteDetectedAgents("dev@box", [{ ...row("r1", "claude"), launch: { mode: "plan", account: null } }], app.rowAgent);
+  app.noteDetectedAgents("", [row("b1", "codex")], app.rowAgent);
+  app.useRemoteFolders.setState({ folders: { "dev@box::r1": "/srv/app" } });
+  const sessions = () => Object.fromEntries(app.saveWorkspaceSnapshot("ws-b", "Now").sessions.map((item) => [item.session, [item.cwd, item.agent?.id, item.agent?.mode]]));
+  assert.deepEqual(sessions().r1, ["/srv/app", "claude", "plan"]);
+  assert.equal(sessions().b1[1], "codex", "one device's agents never replace another's");
+  app.noteDetectedAgents("dev@box", [row("r1", "zsh")], app.rowAgent);
+  assert.equal(sessions().r1[1], undefined);
+  assert.equal(sessions().b1[1], "codex");
 });
 
 test("the workspace menu knows where a session that is not on the grid is", async (t) => {

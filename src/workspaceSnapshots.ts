@@ -106,13 +106,13 @@ function layoutOf(span: unknown, title: unknown, hidden: unknown, code: unknown)
 
 // The sessions of one workspace, one entry per tmux session (window tiles of
 // the same session collapse into one). The folder comes from the tile, or from
-// the connected device's session list for tiles that live there.
+// its device's session list ("host::session" for another device).
 export function collectSnapshotSessions(input: {
   tiles: SnapshotTile[];
   workspaceOf: (tile: SnapshotTile) => string;
   workspaceId: string;
   devices: SnapshotDevice[];
-  sessionPaths: Record<string, string | undefined>; // connected device: session name -> cwd
+  sessionPaths: Record<string, string | undefined>; // session name, or "host::session" -> cwd
   agents: Record<string, SessionAgentChoice | undefined>;
   // Layout, by tile id (hidden by tile name); optional for callers that only need sessions.
   spans?: Record<string, { c: number; r: number } | undefined>;
@@ -130,7 +130,7 @@ export function collectSnapshotSessions(input: {
     if (seen.has(key) || !SESSION_NAME.test(session) || !HOST.test(host)) continue;
     seen.add(key);
     const device = input.devices.find(entry => snapshotDeviceHost(entry) === host);
-    const cwd = folder(tile.cwd) ?? folder(tile.path) ?? (host ? undefined : folder(input.sessionPaths[session]));
+    const cwd = folder(tile.cwd) ?? folder(tile.path) ?? folder(input.sessionPaths[host ? key : session]);
     const agent = validAgent(input.agents[tile.id] ?? input.agents[host ? `${host}::${session}` : session]);
     out.push({
       deviceId: device?.id ?? "", host, session, ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}),
@@ -222,14 +222,14 @@ export function parseSnapshots(raw: unknown): WorkspaceSnapshot[] {
 }
 
 // Split a snapshot into sessions to create and sessions already running: open
-// as a tile, or listed by the connected device for sessions that live there.
-export function snapshotLaunchPlan(snapshot: WorkspaceSnapshot, tiles: SnapshotTile[], connectedSessions: string[]): { launch: SnapshotSession[]; running: SnapshotSession[] } {
+// as a tile, or listed by their device (`listed`, as "host::session").
+export function snapshotLaunchPlan(snapshot: Pick<WorkspaceSnapshot, "sessions">, tiles: SnapshotTile[], listed: { has(key: string): boolean }): { launch: SnapshotSession[]; running: SnapshotSession[] } {
   const open = new Set(tiles.map(tile => `${tile.host ?? ""}::${tile.session ?? tile.name}`));
-  const listed = new Set(connectedSessions);
   const launch: SnapshotSession[] = [];
   const running: SnapshotSession[] = [];
   for (const entry of snapshot.sessions) {
-    if (open.has(`${entry.host}::${entry.session}`) || (!entry.host && listed.has(entry.session))) running.push(entry);
+    const key = `${entry.host}::${entry.session}`;
+    if (open.has(key) || listed.has(key)) running.push(entry);
     else launch.push(entry);
   }
   return { launch, running };

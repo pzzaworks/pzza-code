@@ -405,11 +405,7 @@ export async function restoreLostSessions(options: { quiet?: boolean } = {}): Pr
 async function detectLocalAgents(): Promise<AgentResume[] | null> {
   const rows = await fetchSessionActivity("").catch(() => null);
   if (!rows) return null;
-  noteDetectedAgents(Object.fromEntries(rows.flatMap(row => {
-    // An agent whose account folder cannot be typed back is not relaunched.
-    const agent = row.active && !row.launch?.accountUnusable ? rowAgent(row) : undefined;
-    return agent ? [[row.session, { id: agent, mode: row.launch?.mode ?? null, account: row.launch?.account ?? null }]] : [];
-  })));
+  noteDetectedAgents("", rows, rowAgent);
   return agentsToResume(rows, localTiles());
 }
 

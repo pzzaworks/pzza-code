@@ -31,6 +31,10 @@ function _createMdxContent(props) {
         }), "."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
+          children: "Opens here"
+        }), ": it is still running on its device but its tile was closed, so it gets a tile in this workspace again, just as it is."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
           children: "Running"
         }), ": it is already going and is left alone."]
       }), "\n", _jsxs(_components.li, {

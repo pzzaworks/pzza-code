@@ -1,7 +1,9 @@
+import { create } from "zustand";
 import { useStore } from "./store";
+import { detectedKey, noteDetectedAgents } from "./sessionAgents";
 import { notify } from "./notifications";
 import { deviceHost } from "../devices";
-import { fetchSessionActivity, fetchSessionLayout, restoreDeviceSessions } from "../serverApi";
+import { fetchSessionActivity, fetchSessionLayout, restoreDeviceSessions, type SessionActivity, type SessionLayout } from "../serverApi";
 import { rowAgent } from "../ui/LiveSessionIcon";
 import { visibleInterval } from "../visibility";
 import { parseDeviceRecord, recordFrom, sessionsToRestore, type DeviceRecord } from "../remoteRestore";
@@ -46,6 +48,19 @@ function forgetRemovedDevices(hosts: ReadonlySet<string>): void {
   try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* Tried again next round. */ }
 }
 
+/** The folder each remote session is in, by "host::session", for snapshots of tiles opened without one. */
+export const useRemoteFolders = create<{ folders: Record<string, string> }>(() => ({ folders: {} }));
+
+function noteFolders(host: string, layout: SessionLayout, rows: readonly SessionActivity[]): void {
+  const folders = Object.fromEntries(Object.entries(useRemoteFolders.getState().folders).filter(([key]) => !key.startsWith(`${host}::`)));
+  for (const session of layout.sessions) {
+    const active = rows.find((row) => row.session === session.name && row.active)?.window;
+    const path = (session.windows.find((window) => window.index === active) ?? session.windows[0])?.path;
+    if (path) folders[detectedKey(host, session.name)] = path;
+  }
+  useRemoteFolders.setState({ folders });
+}
+
 // One device: restore what a restart lost, then record what runs now.
 async function guardDevice(host: string, name: string): Promise<void> {
   const layout = await fetchSessionLayout(host).catch(() => null);
@@ -67,6 +82,10 @@ async function guardDevice(host: string, name: string): Promise<void> {
     return;
   }
   const rows = await fetchSessionActivity(host).catch(() => null);
+  if (rows) {
+    noteDetectedAgents(host, rows, rowAgent);
+    noteFolders(host, layout, rows);
+  }
   saveRecord(host, recordFrom(layout, rows, previous, rowAgent, Date.now()));
 }
 

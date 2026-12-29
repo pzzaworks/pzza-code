@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, ClipboardPaste, Copy, Download, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import { AsyncButton } from "../ui/AsyncButton";
-import { deleteWorkspaceSnapshot, exportWorkspaceSnapshot, importWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotPreview, useWorkspaceSnapshots, type PreviewEntry, type PreviewStatus, type RelaunchResult } from "../state/workspaceSnapshots";
+import { deleteWorkspaceSnapshot, exportWorkspaceSnapshot, importWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotPreview, untiledSessions, useWorkspaceSnapshots, type PreviewEntry, type PreviewStatus, type RelaunchResult, type UntiledSessions } from "../state/workspaceSnapshots";
 import type { WorkspaceSnapshot } from "../workspaceSnapshots";
 import { fileNamePart, saveTextFile } from "../saveFile";
 
@@ -10,6 +10,7 @@ function relaunchSummary(result: RelaunchResult): string {
     result.createdWorkspace ? `Recreated the ${result.createdWorkspace} workspace` : "",
     result.started.length ? `Started ${result.started.join(", ")}` : "",
     result.moved.length ? `moved here: ${result.moved.join(", ")}` : "",
+    result.opened.length ? `opened here: ${result.opened.join(", ")}` : "",
     result.resumed.length ? `continued the agent in ${result.resumed.join(", ")}` : "",
     result.running.length ? `already running: ${result.running.join(", ")}` : "",
     result.failed.length ? `failed: ${result.failed.map(item => `${item.session} (${item.error})`).join("; ")}` : "",
@@ -18,17 +19,24 @@ function relaunchSummary(result: RelaunchResult): string {
   return parts.length ? `${parts.join("; ")}.` : "Nothing to relaunch.";
 }
 
-const PREVIEW_LABELS: Record<PreviewStatus, string> = { start: "Will start", resume: "Agent restarts", running: "Running", move: "Moves here", "no-device": "Device missing" };
+const PREVIEW_LABELS: Record<PreviewStatus, string> = { start: "Will start", resume: "Agent restarts", running: "Running", move: "Moves here", open: "Opens here", "no-device": "Device missing" };
 const previewLabel = (entry: PreviewEntry) => (entry.status === "resume" && entry.moves ? "Agent restarts here" : PREVIEW_LABELS[entry.status]);
 // Whether restoring does anything to the session, so it can be ticked.
-const canRestore = (entry: PreviewEntry) => entry.status === "start" || entry.status === "move" || entry.status === "resume";
+const canRestore = (entry: PreviewEntry) => entry.status !== "running" && entry.status !== "no-device";
 
 // What restoring a snapshot will do, session by session, with a checkbox for
 // each one that would change; nothing runs until Restore is pressed.
 function SnapshotPreview({ snapshotId, onDone, onCancel }: { snapshotId: string; onDone: (result: RelaunchResult) => void; onCancel: () => void }) {
   const relaunching = useWorkspaceSnapshots((s) => s.relaunching);
   const [continueChats, setContinueChats] = useState(true);
-  const entries = snapshotPreview(snapshotId, continueChats);
+  // Null until the devices said which sessions run without a tile.
+  const [untiled, setUntiled] = useState<UntiledSessions | null>(null);
+  useEffect(() => {
+    let current = true;
+    void untiledSessions(snapshotId).then((found) => { if (current) setUntiled(found); });
+    return () => { current = false; };
+  }, [snapshotId]);
+  const entries = snapshotPreview(snapshotId, continueChats, untiled ?? undefined);
   const [unchecked, setUnchecked] = useState<Set<string>>(() => new Set());
   const chosen = entries.filter((entry) => canRestore(entry) && !unchecked.has(entry.key));
   const toggle = (key: string) => setUnchecked((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
@@ -52,8 +60,8 @@ function SnapshotPreview({ snapshotId, onDone, onCancel }: { snapshotId: string;
       </label>
       <div className="snap-preview-actions">
         <button type="button" className="btn btn-sm" onClick={onCancel} disabled={relaunching !== null}>Cancel</button>
-        <AsyncButton className="btn btn-sm btn-accent" icon={RotateCcw} iconSize={13} loading={relaunching === snapshotId} disabled={relaunching !== null || chosen.length === 0} onClick={() => void run()}>
-          {chosen.length ? `Restore ${chosen.length}` : "Nothing to restore"}
+        <AsyncButton className="btn btn-sm btn-accent" icon={RotateCcw} iconSize={13} loading={relaunching === snapshotId || untiled === null} disabled={relaunching !== null || untiled === null || chosen.length === 0} onClick={() => void run()}>
+          {untiled === null ? "Checking sessions" : chosen.length ? `Restore ${chosen.length}` : "Nothing to restore"}
         </AsyncButton>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { sessionAgent, type SessionAgentChoice, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { useStore } from "./store";
+import type { SessionActivity } from "../serverApi";
 
 // The agent and mode a session was created with, keyed by tile id. This is
 // what the user asked for at creation; the running process is still detected
@@ -74,9 +75,10 @@ export function moveSessionAgents(moved: Readonly<Record<string, string>>): void
   }
 }
 
-// The agent last seen running in each local session's active window, by
-// session name: what a snapshot records for sessions whose agent was not
-// started through the app. Kept in memory; the native side keeps its own copy.
+// The agent last seen running in each session's active window, by session name
+// on this device and "host::session" on another: what a snapshot records for
+// sessions whose agent was not started through the app. Kept in memory; the
+// local (sessionRefresh) and remote (remoteSessions) guards keep their own copy.
 // Each carries how its process was started (mode and account folder), when
 // the device could tell, so a relaunch starts it the same way.
 export interface DetectedAgent {
@@ -87,8 +89,20 @@ export interface DetectedAgent {
 
 export const useDetectedAgents = create<{ agents: Record<string, DetectedAgent> }>(() => ({ agents: {} }));
 
-export function noteDetectedAgents(agents: Record<string, DetectedAgent>): void {
+/** The key of a session in the detected agents ("" is this device). */
+export const detectedKey = (host: string, session: string): string => (host ? `${host}::${session}` : session);
+
+/** Replaces what is known of one device's sessions ("" is this device) with the agents its activity rows show now (`agentOf` names them). */
+export function noteDetectedAgents(host: string, rows: readonly SessionActivity[], agentOf: (row: SessionActivity) => SessionAgentId | undefined): void {
   const previous = useDetectedAgents.getState().agents;
+  // tmux allows no ":" in a session name, so only another device's keys have one.
+  const ofDevice = (key: string) => (host ? key.startsWith(`${host}::`) : !key.includes("::"));
+  const agents = Object.fromEntries(Object.entries(previous).filter(([key]) => !ofDevice(key)));
+  for (const row of rows) {
+    // An agent whose account folder cannot be passed back is not relaunched.
+    const id = row.active && !row.launch?.accountUnusable ? agentOf(row) : undefined;
+    if (id) agents[detectedKey(host, row.session)] = { id, mode: row.launch?.mode ?? null, account: row.launch?.account ?? null };
+  }
   const keys = Object.keys(agents);
   const same = (left: DetectedAgent | undefined, right: DetectedAgent) => left?.id === right.id && left.mode === right.mode && left.account === right.account;
   if (keys.length === Object.keys(previous).length && keys.every((key) => same(previous[key], agents[key]))) return;

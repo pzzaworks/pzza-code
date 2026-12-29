@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { isSessionTile, useStore, workspaceSpans } from "./store";
-import { useDetectedAgents, useSessionAgents } from "./sessionAgents";
+import { detectedKey, useDetectedAgents, useSessionAgents } from "./sessionAgents";
+import { useRemoteFolders } from "./remoteSessions";
 import { createSessionInApp } from "../sessionActions";
 import { runLocalAppCommand } from "../appControl";
-import { fetchGitStatus } from "../serverApi";
+import { fetchGitStatus, fetchSessions, scanDevice } from "../serverApi";
 import { agentCanContinue, sessionAgent, sessionAgentCommand, type SessionAgentChoice } from "../../server/lib/session-agents.js";
 import { runningAgent, sessionAtShell } from "../ui/LiveSessionIcon";
 import { tileWorkspaceId, wsKeyOf } from "../workspaces";
@@ -61,15 +62,14 @@ const tileOf = (entry: Pick<SnapshotSession, "host" | "session">) => useStore.ge
 type AppState = ReturnType<typeof useStore.getState>;
 
 // The agent each tile's session runs: the one it was started with, or the one
-// detected running in a local session, started the way its process was (its
-// mode and account folder; else its recorded mode when it is the same agent,
-// else the agent's default mode).
+// detected running in the session, started the way its process was (its mode
+// and account folder; else its recorded mode when it is the same agent, else
+// the agent's default mode).
 function tileAgents(state: AppState): Record<string, SessionAgentChoice> {
   const agents = { ...useSessionAgents.getState().agents };
   const detected = useDetectedAgents.getState().agents;
   for (const tile of state.tiles.filter(isSessionTile)) {
-    if (tile.host) continue;
-    const found = detected[tile.session ?? tile.name];
+    const found = detected[detectedKey(tile.host ?? "", tile.session ?? tile.name)];
     const agent = sessionAgent(found?.id);
     if (!found || !agent) continue;
     const recorded = agents[tile.id]?.id === agent.id ? agents[tile.id] : undefined;
@@ -90,7 +90,7 @@ function captureWorkspace(state: AppState, workspaceId: string): (Pick<Workspace
     workspaceOf: (tile: AppState["tiles"][number]) => tileWorkspaceId(state, tile),
     workspaceId,
     devices: state.devices,
-    sessionPaths: Object.fromEntries(state.allSessions.map(session => [session.name, session.path])),
+    sessionPaths: { ...Object.fromEntries(state.allSessions.map(session => [session.name, session.path])), ...useRemoteFolders.getState().folders },
     agents: tileAgents(state),
     spans: workspaceSpans(state.tileSpan, workspaceId),
     titles: state.tileTitles,
@@ -289,28 +289,56 @@ function tileElsewhere(state: AppState, entry: SnapshotSession, workspaceId: str
 const waitsAtShell = (entry: SnapshotSession, tile: NonNullable<ReturnType<typeof tileOf>>) =>
   !runningAgent(entry.session, tile.window, tile.host) && sessionAtShell(entry.session, tile.window, tile.host);
 
-export type PreviewStatus = "start" | "running" | "move" | "resume" | "no-device";
+/** Sessions running on their devices without a tile here, by "host::session", with the folder each is in. */
+export type UntiledSessions = ReadonlyMap<string, string | undefined>;
+const NONE: UntiledSessions = new Map();
+
+// Asks the devices which of these sessions run without a tile: only a fresh
+// answer tells one that runs from one that ended. A device that does not
+// answer has none, and starting its sessions then says why it failed.
+async function findUntiled(entries: readonly SnapshotSession[]): Promise<UntiledSessions> {
+  const { activeDevices } = useStore.getState();
+  const wanted = entries.filter(entry => !tileOf(entry) && snapshotDevice(entry, activeDevices));
+  const found = new Map<string, string | undefined>();
+  await Promise.all([...new Set(wanted.map(entry => entry.host))].map(async host => {
+    const listed = await (host ? scanDevice(host) : fetchSessions()).catch(() => []);
+    for (const entry of wanted) {
+      const session = entry.host === host ? listed.find(item => item.name === entry.session) : undefined;
+      if (session) found.set(keyOf(entry), session.path);
+    }
+  }));
+  return found;
+}
+
+/** The snapshot's sessions that run without a tile, for its preview. */
+export async function untiledSessions(id: string): Promise<UntiledSessions> {
+  return findUntiled(find(id)?.sessions ?? []);
+}
+
+export type PreviewStatus = "start" | "running" | "move" | "open" | "resume" | "no-device";
 /** `moves`: the session is open in another workspace and is brought into the snapshot's. */
 export interface PreviewEntry { key: string; session: string; host: string; status: PreviewStatus; moves: boolean; agent?: string; branch?: string }
 
 /**
  * What relaunching would do to each session, before it runs: start it, leave
- * it running, bring it here from another workspace still running, start its
- * agent again in place (with continueChats, for a session back at its shell),
- * or nothing for a device that is gone.
+ * it running, bring it here still running (from another workspace, or in a new
+ * tile when it has none, see untiledSessions), start its agent again in place
+ * (with continueChats, for a session back at its shell), or nothing for a
+ * device that is gone.
  */
-export function snapshotPreview(id: string, continueChats: boolean): PreviewEntry[] {
+export function snapshotPreview(id: string, continueChats: boolean, untiled: UntiledSessions = NONE): PreviewEntry[] {
   const snapshot = find(id);
   if (!snapshot) return [];
   const state = useStore.getState();
-  const { launch } = snapshotLaunchPlan(snapshot, state.tiles.filter(isSessionTile), state.allSessions.map(session => session.name));
+  const { launch } = snapshotLaunchPlan(snapshot, state.tiles.filter(isSessionTile), untiled);
   const missing = new Set(launch.map(keyOf));
   return snapshot.sessions.map(entry => {
     const tile = tileOf(entry);
     const moves = tileElsewhere(state, entry, snapshot.workspaceId) !== undefined;
     const status: PreviewStatus = missing.has(keyOf(entry))
       ? snapshotDevice(entry, state.activeDevices) ? "start" : "no-device"
-      : continueChats && entry.agent && tile && waitsAtShell(entry, tile) ? "resume" : moves ? "move" : "running";
+      : !tile ? "open"
+      : continueChats && entry.agent && waitsAtShell(entry, tile) ? "resume" : moves ? "move" : "running";
     return { key: keyOf(entry), session: entry.session, host: entry.host, status, moves, ...(entry.agent ? { agent: sessionAgent(entry.agent.id)?.label ?? entry.agent.id } : {}), ...(entry.branch ? { branch: entry.branch } : {}) };
   });
 }
@@ -320,6 +348,8 @@ export interface RelaunchResult {
   running: string[];
   // Running sessions brought into the workspace, without a restart.
   moved: string[];
+  // Running sessions that had no tile, opened in the workspace as they are.
+  opened: string[];
   // Open sessions whose agent had stopped (a restart): started again in place.
   resumed: string[];
   failed: { session: string; error: string }[];
@@ -332,7 +362,7 @@ export interface RelaunchResult {
 // Recreate a snapshot's sessions that are not running, one at a time (session
 // creation is serialized app-wide), into the snapshot's workspace, or a new
 // one with its name when that was deleted. Sessions open in another
-// workspace are brought into it as they are. With continueChats, agents
+// workspace, or running without a tile, are brought into it as they are. With continueChats, agents
 // continue their last conversation, and open sessions back at their shell (a
 // reboot recreated them empty) get their agent started again. `only` limits
 // it to some sessions (host::session keys). Then the saved layout is put back
@@ -345,9 +375,10 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
   try {
     const chosen = options.only ? new Set(options.only) : null;
     const sessions = chosen ? snapshot.sessions.filter(entry => chosen.has(keyOf(entry))) : snapshot.sessions;
+    const untiled = await findUntiled(sessions);
     const state = useStore.getState();
-    const { launch, running } = snapshotLaunchPlan({ ...snapshot, sessions }, state.tiles.filter(isSessionTile), state.allSessions.map(session => session.name));
-    const result: RelaunchResult = { started: [], running: [], moved: [], resumed: [], failed: [], branches: [] };
+    const { launch, running } = snapshotLaunchPlan({ sessions }, state.tiles.filter(isSessionTile), untiled);
+    const result: RelaunchResult = { started: [], running: [], moved: [], opened: [], resumed: [], failed: [], branches: [] };
     let workspaceId: string | undefined = snapshot.workspaceId;
     if (!state.workspaces.some(workspace => workspace.id === snapshot.workspaceId)) {
       const name = (snapshot.name.startsWith(BEFORE_DELETING) ? snapshot.name.slice(BEFORE_DELETING.length) : snapshot.name).trim() || "Restored";
@@ -355,9 +386,19 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
       workspaceId = useStore.getState().activeWorkspaceId;
       result.createdWorkspace = name;
     }
-    // Before anything is awaited, so the workspace is still there.
+    // Agents start again only in sessions that had a tile, as previewed.
+    const tiled = running.filter(tileOf);
+    // Before anything else is awaited, so the workspace is still there.
     for (const entry of running) {
       const current = useStore.getState();
+      if (workspaceId && !tileOf(entry)) {
+        current.assignSession(wsKeyOf({ name: entry.session, host: entry.host }), workspaceId);
+        current.setWorkspace(workspaceId);
+        // The folder it is in now: the saved one can be of an earlier session with its name.
+        current.openSession(entry.session, untiled.get(keyOf(entry)) ?? entry.cwd, entry.host);
+        result.opened.push(entry.session);
+        continue;
+      }
       const tile = workspaceId ? tileElsewhere(current, entry, workspaceId) : undefined;
       if (!tile || !workspaceId) {
         result.running.push(entry.session);
@@ -388,7 +429,7 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
       }
     }
     if (options.continueChats) {
-      for (const entry of running) {
+      for (const entry of tiled) {
         const agent = agentOf(entry);
         const tile = tileOf(entry);
         if (!agent || !tile || !waitsAtShell(entry, tile)) continue;
