@@ -29,7 +29,7 @@ async function loadApp(t, seed) {
   await build({
     stdin: {
       contents: `export { useStore } from "./src/state/store.ts"; export * from "./src/workspaces.ts"; export * from "./src/tilePlace.ts"; export { executeAppControl } from "./src/appControlCommands.ts";
-        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots } from "./src/state/workspaceSnapshots.ts";`,
+        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots, snapshotPreview, relaunchWorkspaceSnapshot } from "./src/state/workspaceSnapshots.ts"; export { registerEditorFile } from "./src/editorChanges.ts";`,
       resolveDir: process.cwd(), loader: "ts",
     },
     outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", loader: { ".css": "empty", ".svg": "empty", ".png": "empty" },
@@ -181,6 +181,49 @@ test("exported workspaces import next to the existing ones with their sessions a
   assert.equal(app.state().activeWorkspaceId, "devbox", "nothing opens");
   const added = app.useWorkspaceSnapshots.getState().snapshots.filter((snapshot) => snapshot.workspaceId === work.id);
   assert.deepEqual(added.map((snapshot) => [snapshot.name, snapshot.sessions.map((entry) => entry.session)]), [["Exported sessions", ["a1", "a2"]], ["Evening", ["a1"]]]);
+});
+
+test("restoring a snapshot brings sessions running in another workspace into its own", async (t) => {
+  const session = (name, host = "") => ({ deviceId: host ? "dev-1" : "this-mac", host, session: name, cwd: "/tmp" });
+  const app = await loadApp(t, {
+    ...seed,
+    "pzza.tiles": [...seed["pzza.tiles"], { id: "dev@box::r1", name: "r1", session: "r1", host: "dev@box" }],
+    "pzza.sessionWs": { ...seed["pzza.sessionWs"], "dev@box::r1": "ws-a" },
+    "pzza.workspaceSnapshots.v1": [
+      { id: "s1", workspaceId: "ws-b", name: "Pasted", createdAt: 5, columns: 2, sessions: [session("a1"), session("r1", "dev@box"), session("b1"), session("a2")] },
+    ],
+  });
+  const statuses = () => Object.fromEntries(app.snapshotPreview("s1", false).map((entry) => [entry.session, entry.status]));
+  assert.deepEqual(statuses(), { a1: "move", r1: "move", b1: "running", a2: "move" });
+
+  const tiles = app.state().tiles.length;
+  const result = await app.relaunchWorkspaceSnapshot("s1", { only: ["::a1", "dev@box::r1"] });
+  assert.deepEqual({ started: result.started, moved: result.moved, running: result.running, failed: result.failed }, { started: [], moved: ["a1", "r1"], running: [], failed: [] });
+  assert.equal(workspaceOf(app, "a1"), "ws-b");
+  assert.equal(workspaceOf(app, "dev@box::r1"), "ws-b");
+  assert.equal(workspaceOf(app, "a2"), "ws-a", "one left out stays where it is");
+  assert.equal(app.state().tiles.length, tiles, "no tile is opened twice");
+  assert.deepEqual(statuses(), { a1: "running", r1: "running", b1: "running", a2: "move" });
+});
+
+test("a session moved by a restore shows, and keeps an editor with unsaved changes open", async (t) => {
+  const code = { open: true, layout: "stacked", root: "/tmp", path: "/tmp/a.txt" };
+  const app = await loadApp(t, {
+    ...seed,
+    "pzza.hidden": ["a1"],
+    "pzza.tileCode": { a1: code, a2: code },
+    "pzza.workspaceSnapshots.v1": [
+      { id: "s1", workspaceId: "ws-b", name: "Pasted", createdAt: 5, columns: 2, sessions: ["a1", "a2"].map((session) => ({ deviceId: "this-mac", host: "", session, cwd: "/tmp" })) },
+    ],
+  });
+  assert.deepEqual(app.state().hiddenTiles, ["a1"]);
+  t.after(app.registerEditorFile("a1", () => ({ dirty: true, saving: false })));
+  const result = await app.relaunchWorkspaceSnapshot("s1");
+  assert.deepEqual(result.moved, ["a1", "a2"]);
+  assert.deepEqual(app.state().hiddenTiles, []);
+  assert.equal(app.state().tileCode.a1.open, true);
+  assert.equal(app.state().tileCode.a1.path, "/tmp/a.txt");
+  assert.equal(app.state().tileCode.a2.open, false, "a saved editor follows the snapshot");
 });
 
 test("the workspace menu knows where a session that is not on the grid is", async (t) => {

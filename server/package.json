@@ -6,7 +6,8 @@
   "type": "module",
   "description": "PzzaCode device agent - serves persistent terminal sessions, ports and saved state to the app, per device",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true"
   },
   "dependencies": {
     "node-pty": "^1.0.0",

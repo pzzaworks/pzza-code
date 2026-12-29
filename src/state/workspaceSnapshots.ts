@@ -6,8 +6,10 @@ import { runLocalAppCommand } from "../appControl";
 import { fetchGitStatus } from "../serverApi";
 import { agentCanContinue, sessionAgent, sessionAgentCommand, type SessionAgentChoice } from "../../server/lib/session-agents.js";
 import { runningAgent, sessionAtShell } from "../ui/LiveSessionIcon";
-import { tileWorkspaceId } from "../workspaces";
+import { tileWorkspaceId, wsKeyOf } from "../workspaces";
 import { localSessionWorkRunning } from "./localSessionWork";
+import { attachTile } from "../terminal/tileHold";
+import { hasUnsavedEditors } from "../editorChanges";
 import {
   SNAPSHOT_LIMIT_MESSAGE,
   canAddManualSnapshot,
@@ -30,6 +32,8 @@ const KEY = "pzza.workspaceSnapshots.v1";
 const AUTOSAVE_MS = 3 * 60 * 1000;
 export const AUTO_SNAPSHOT_NAME = "Auto-saved";
 const BEFORE_DELETING = "Before deleting ";
+// How long a tile stays attached for its agent's start command to be typed.
+const RESUME_HOLD_MS = 10_000;
 
 function load(): WorkspaceSnapshot[] {
   try {
@@ -274,13 +278,26 @@ export function startSnapshotAutosave(): () => void {
   };
 }
 
-export type PreviewStatus = "start" | "running" | "resume" | "no-device";
-export interface PreviewEntry { key: string; session: string; host: string; status: PreviewStatus; agent?: string; branch?: string }
+// The tile of a session that is open in another workspace than this one.
+function tileElsewhere(state: AppState, entry: SnapshotSession, workspaceId: string): ReturnType<typeof tileOf> {
+  const tile = tileOf(entry);
+  return tile && tileWorkspaceId(state, tile) !== workspaceId ? tile : undefined;
+}
+
+// Whether the session sits at its shell, known for sure: typing into a running
+// agent would send the command to it as a prompt.
+const waitsAtShell = (entry: SnapshotSession, tile: NonNullable<ReturnType<typeof tileOf>>) =>
+  !runningAgent(entry.session, tile.window, tile.host) && sessionAtShell(entry.session, tile.window, tile.host);
+
+export type PreviewStatus = "start" | "running" | "move" | "resume" | "no-device";
+/** `moves`: the session is open in another workspace and is brought into the snapshot's. */
+export interface PreviewEntry { key: string; session: string; host: string; status: PreviewStatus; moves: boolean; agent?: string; branch?: string }
 
 /**
  * What relaunching would do to each session, before it runs: start it, leave
- * it running, start its agent again in place (with continueChats, for a
- * session back at its shell), or nothing for a device that is gone.
+ * it running, bring it here from another workspace still running, start its
+ * agent again in place (with continueChats, for a session back at its shell),
+ * or nothing for a device that is gone.
  */
 export function snapshotPreview(id: string, continueChats: boolean): PreviewEntry[] {
   const snapshot = find(id);
@@ -290,16 +307,19 @@ export function snapshotPreview(id: string, continueChats: boolean): PreviewEntr
   const missing = new Set(launch.map(keyOf));
   return snapshot.sessions.map(entry => {
     const tile = tileOf(entry);
+    const moves = tileElsewhere(state, entry, snapshot.workspaceId) !== undefined;
     const status: PreviewStatus = missing.has(keyOf(entry))
       ? snapshotDevice(entry, state.activeDevices) ? "start" : "no-device"
-      : continueChats && entry.agent && tile && !runningAgent(entry.session, tile.window, tile.host) && sessionAtShell(entry.session, tile.window, tile.host) ? "resume" : "running";
-    return { key: keyOf(entry), session: entry.session, host: entry.host, status, ...(entry.agent ? { agent: sessionAgent(entry.agent.id)?.label ?? entry.agent.id } : {}), ...(entry.branch ? { branch: entry.branch } : {}) };
+      : continueChats && entry.agent && tile && waitsAtShell(entry, tile) ? "resume" : moves ? "move" : "running";
+    return { key: keyOf(entry), session: entry.session, host: entry.host, status, moves, ...(entry.agent ? { agent: sessionAgent(entry.agent.id)?.label ?? entry.agent.id } : {}), ...(entry.branch ? { branch: entry.branch } : {}) };
   });
 }
 
 export interface RelaunchResult {
   started: string[];
   running: string[];
+  // Running sessions brought into the workspace, without a restart.
+  moved: string[];
   // Open sessions whose agent had stopped (a restart): started again in place.
   resumed: string[];
   failed: { session: string; error: string }[];
@@ -311,7 +331,8 @@ export interface RelaunchResult {
 
 // Recreate a snapshot's sessions that are not running, one at a time (session
 // creation is serialized app-wide), into the snapshot's workspace, or a new
-// one with its name when that was deleted. With continueChats, agents
+// one with its name when that was deleted. Sessions open in another
+// workspace are brought into it as they are. With continueChats, agents
 // continue their last conversation, and open sessions back at their shell (a
 // reboot recreated them empty) get their agent started again. `only` limits
 // it to some sessions (host::session keys). Then the saved layout is put back
@@ -326,13 +347,25 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
     const sessions = chosen ? snapshot.sessions.filter(entry => chosen.has(keyOf(entry))) : snapshot.sessions;
     const state = useStore.getState();
     const { launch, running } = snapshotLaunchPlan({ ...snapshot, sessions }, state.tiles.filter(isSessionTile), state.allSessions.map(session => session.name));
-    const result: RelaunchResult = { started: [], running: running.map(entry => entry.session), resumed: [], failed: [], branches: [] };
+    const result: RelaunchResult = { started: [], running: [], moved: [], resumed: [], failed: [], branches: [] };
     let workspaceId: string | undefined = snapshot.workspaceId;
     if (!state.workspaces.some(workspace => workspace.id === snapshot.workspaceId)) {
       const name = (snapshot.name.startsWith(BEFORE_DELETING) ? snapshot.name.slice(BEFORE_DELETING.length) : snapshot.name).trim() || "Restored";
       state.addWorkspace(name);
       workspaceId = useStore.getState().activeWorkspaceId;
       result.createdWorkspace = name;
+    }
+    // Before anything is awaited, so the workspace is still there.
+    for (const entry of running) {
+      const current = useStore.getState();
+      const tile = workspaceId ? tileElsewhere(current, entry, workspaceId) : undefined;
+      if (!tile || !workspaceId) {
+        result.running.push(entry.session);
+        continue;
+      }
+      current.assignSession(wsKeyOf(tile), workspaceId);
+      if (!entry.hidden && current.hiddenTiles.includes(tile.id)) current.unhideTile(tile.id);
+      result.moved.push(entry.session);
     }
     // Only an agent whose "last conversation" is per folder continues; one whose
     // last conversation may come from another folder (or that cannot continue
@@ -358,10 +391,11 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
       for (const entry of running) {
         const agent = agentOf(entry);
         const tile = tileOf(entry);
-        // Only a session known to sit at its shell: typing into a running
-        // agent would send the command to it as a prompt.
-        if (!agent || !tile || runningAgent(entry.session, tile.window, tile.host) || !sessionAtShell(entry.session, tile.window, tile.host)) continue;
+        if (!agent || !tile || !waitsAtShell(entry, tile)) continue;
         try {
+          // A tile that was off screen has let go of its terminal.
+          if (!await attachTile(tile.id, RESUME_HOLD_MS)) throw new Error("Its terminal did not connect. Open its tile and start the agent there.");
+          if (!waitsAtShell(entry, tile)) continue;
           await runLocalAppCommand("terminal_input", { tileId: tile.id, text: sessionAgentCommand(agent) });
           await runLocalAppCommand("terminal_submit", { tileId: tile.id });
           result.resumed.push(entry.session);
@@ -370,15 +404,20 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
         }
       }
     }
-    // The layout covers every session of the snapshot that has a tile, chosen
-    // or not: it is how the workspace looked. Snapshots saved before layouts
-    // were recorded carry no columns: the current layout stays for them.
+    // The layout covers every session of the snapshot with a tile in the
+    // workspace, chosen or not: it is how the workspace looked. An editor with
+    // unsaved changes stays as it is, or they would be lost. Snapshots saved
+    // before layouts were recorded carry no columns: the current layout stays
+    // for them.
     if (snapshot.columns !== undefined && workspaceId) {
       useStore.getState().applyWorkspaceLayout(workspaceId, {
         columns: snapshot.columns,
         tiles: snapshot.sessions.flatMap(entry => {
           const tile = tileOf(entry);
-          return tile ? [{ id: tile.id, name: tile.name, span: entry.span, title: entry.title, hidden: entry.hidden, code: entry.code }] : [];
+          const current = useStore.getState();
+          if (!tile || tileWorkspaceId(current, tile) !== workspaceId) return [];
+          const code = hasUnsavedEditors([tile.id]) ? current.tileCode[tile.id] : entry.code;
+          return [{ id: tile.id, name: tile.name, span: entry.span, title: entry.title, hidden: entry.hidden, code }];
         }),
       });
     }

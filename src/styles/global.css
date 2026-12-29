@@ -4969,7 +4969,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .snap-preview-row.is-off { cursor: default; }
 .snap-preview-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
 .snap-preview-status { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.snap-preview-status.is-start, .snap-preview-status.is-resume { color: var(--text); }
+.snap-preview-status.is-start, .snap-preview-status.is-move, .snap-preview-status.is-resume { color: var(--text); }
 .snap-preview-status.is-no-device { color: var(--danger); }
 .snap-preview-meta { grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .snap-preview-option { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--divider); color: var(--text); font-size: var(--fs-md); cursor: pointer; }

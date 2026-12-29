@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, ClipboardPaste, Copy, Download, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import { AsyncButton } from "../ui/AsyncButton";
-import { deleteWorkspaceSnapshot, exportWorkspaceSnapshot, importWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotPreview, useWorkspaceSnapshots, type PreviewStatus, type RelaunchResult } from "../state/workspaceSnapshots";
+import { deleteWorkspaceSnapshot, exportWorkspaceSnapshot, importWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotPreview, useWorkspaceSnapshots, type PreviewEntry, type PreviewStatus, type RelaunchResult } from "../state/workspaceSnapshots";
 import type { WorkspaceSnapshot } from "../workspaceSnapshots";
 import { fileNamePart, saveTextFile } from "../saveFile";
 
@@ -9,6 +9,7 @@ function relaunchSummary(result: RelaunchResult): string {
   const parts = [
     result.createdWorkspace ? `Recreated the ${result.createdWorkspace} workspace` : "",
     result.started.length ? `Started ${result.started.join(", ")}` : "",
+    result.moved.length ? `moved here: ${result.moved.join(", ")}` : "",
     result.resumed.length ? `continued the agent in ${result.resumed.join(", ")}` : "",
     result.running.length ? `already running: ${result.running.join(", ")}` : "",
     result.failed.length ? `failed: ${result.failed.map(item => `${item.session} (${item.error})`).join("; ")}` : "",
@@ -17,7 +18,10 @@ function relaunchSummary(result: RelaunchResult): string {
   return parts.length ? `${parts.join("; ")}.` : "Nothing to relaunch.";
 }
 
-const PREVIEW_LABELS: Record<PreviewStatus, string> = { start: "Will start", resume: "Agent restarts", running: "Running", "no-device": "Device missing" };
+const PREVIEW_LABELS: Record<PreviewStatus, string> = { start: "Will start", resume: "Agent restarts", running: "Running", move: "Moves here", "no-device": "Device missing" };
+const previewLabel = (entry: PreviewEntry) => (entry.status === "resume" && entry.moves ? "Agent restarts here" : PREVIEW_LABELS[entry.status]);
+// Whether restoring does anything to the session, so it can be ticked.
+const canRestore = (entry: PreviewEntry) => entry.status === "start" || entry.status === "move" || entry.status === "resume";
 
 // What restoring a snapshot will do, session by session, with a checkbox for
 // each one that would change; nothing runs until Restore is pressed.
@@ -26,18 +30,18 @@ function SnapshotPreview({ snapshotId, onDone, onCancel }: { snapshotId: string;
   const [continueChats, setContinueChats] = useState(true);
   const entries = snapshotPreview(snapshotId, continueChats);
   const [unchecked, setUnchecked] = useState<Set<string>>(() => new Set());
-  const chosen = entries.filter((entry) => (entry.status === "start" || entry.status === "resume") && !unchecked.has(entry.key));
+  const chosen = entries.filter((entry) => canRestore(entry) && !unchecked.has(entry.key));
   const toggle = (key: string) => setUnchecked((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const run = async () => onDone(await relaunchWorkspaceSnapshot(snapshotId, { continueChats, only: chosen.map((entry) => entry.key) }));
   return (
     <div className="snap-preview" role="group" aria-label="Restore preview">
       {entries.map((entry) => {
-        const can = entry.status === "start" || entry.status === "resume";
+        const can = canRestore(entry);
         return (
           <label key={entry.key} className={`snap-preview-row ${can ? "" : "is-off"}`}>
             <input type="checkbox" checked={can && !unchecked.has(entry.key)} disabled={!can || relaunching !== null} onChange={() => toggle(entry.key)} aria-label={`Restore ${entry.session}`} />
             <span className="snap-preview-name">{entry.session}</span>
-            <span className={`snap-preview-status is-${entry.status}`}>{PREVIEW_LABELS[entry.status]}</span>
+            <span className={`snap-preview-status is-${entry.status}`}>{previewLabel(entry)}</span>
             {entry.agent || entry.branch ? <span className="snap-preview-meta">{[entry.agent, entry.branch ? `⎇ ${entry.branch}` : ""].filter(Boolean).join(" · ")}</span> : null}
           </label>
         );

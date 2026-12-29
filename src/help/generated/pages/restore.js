@@ -25,6 +25,12 @@ function _createMdxContent(props) {
         }), ": the session is open but back at its shell, so its agent starts again in place."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
+          children: "Moves here"
+        }), ": it is open in another workspace, so it is brought into this one without a restart. If its agent also has to start again, it says ", _jsx(_components.strong, {
+          children: "Agent restarts here"
+        }), "."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
           children: "Running"
         }), ": it is already going and is left alone."]
       }), "\n", _jsxs(_components.li, {
