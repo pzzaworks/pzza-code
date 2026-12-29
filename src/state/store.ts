@@ -755,6 +755,14 @@ function withoutFullTiles(fullTiles: Record<string, string>, ids: readonly strin
   return kept.length === Object.keys(fullTiles).length ? fullTiles : Object.fromEntries(kept);
 }
 
+// A tile being opened shows, even if one with its id was hidden when it closed.
+function withoutHidden(hiddenTiles: string[], id: string): string[] {
+  if (!hiddenTiles.includes(id)) return hiddenTiles;
+  const kept = hiddenTiles.filter((hidden) => hidden !== id);
+  persist(HIDDEN_KEY, kept);
+  return kept;
+}
+
 const newWorkspaceId = (offset = 0): string => `ws-${(Date.now() + offset).toString(36)}`;
 
 export const useStore = create<ConsoleState>((set, get) => ({
@@ -1303,6 +1311,9 @@ export const useStore = create<ConsoleState>((set, get) => ({
   refreshNonce: 0,
 
   loadSessions: async () => {
+    // Read before anything below saves the tiles. A saved empty list is a
+    // canvas the user cleared, not a first run.
+    const firstRun = localStorage.getItem(TILES_KEY) === null;
     set({ refreshing: true });
     try {
       // Retry a few times: the devbox server may be briefly unreachable (e.g.
@@ -1361,7 +1372,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
 
       // First run with nothing saved: open every session so the whole devbox is
       // visible at a glance.
-      if (get().tiles.length === 0 && all.length > 0) {
+      if (firstRun && get().tiles.length === 0 && all.length > 0) {
         const tiles: Session[] = all.map((s) => ({ id: s.name, name: s.name }));
         persist(TILES_KEY, tiles);
         set({ tiles, activeId: tiles[0]?.id ?? null });
@@ -1386,7 +1397,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       // saved by an earlier tile with the same id so an old explicit size
       // never leaks into a newly created session.
       const tileSpan = dropTileSpan(state.tileSpan, id);
-      return { tiles, tileSpan, activeId: id, refreshNonce: state.refreshNonce + 1 };
+      return { tiles, tileSpan, hiddenTiles: withoutHidden(state.hiddenTiles, id), activeId: id, refreshNonce: state.refreshNonce + 1 };
     }),
 
   openWindow: (w, displayName, host) =>
@@ -1411,7 +1422,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       queueMicrotask(() => void get().recordWindowIds());
       // Fresh tiles always start on the automatic grid layout (see openSession).
       const tileSpan = dropTileSpan(state.tileSpan, id);
-      return { tiles, tileSpan, activeId: id, refreshNonce: state.refreshNonce + 1 };
+      return { tiles, tileSpan, hiddenTiles: withoutHidden(state.hiddenTiles, id), activeId: id, refreshNonce: state.refreshNonce + 1 };
     }),
 
   // A window tile opened by index alone (app control, or saved without a
@@ -1447,8 +1458,11 @@ export const useStore = create<ConsoleState>((set, get) => ({
   closeTile: (id) =>
     set((state) => {
       const tiles = state.tiles.filter((t) => t.id !== id);
-      const activeId =
-        state.activeId === id ? (tiles.at(-1)?.id ?? null) : state.activeId;
+      // Only a tile on screen takes over: becoming active marks a tile's
+      // notifications as read.
+      const activeId = state.activeId === id
+        ? shownTileIds({ ...state, tiles }, state.activeWorkspaceId).at(-1) ?? null
+        : state.activeId;
       persist(TILES_KEY, tiles);
       const tileObserved = { ...state.tileObserved };
       delete tileObserved[id];

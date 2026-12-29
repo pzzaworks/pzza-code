@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { access, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -577,6 +577,27 @@ test("local edits to skip-worktree and assume-unchanged files are captured, so a
   assert.equal(await readFile(path.join(dir, "config.json"), "utf8"), "v-agent\n");
   assert.equal(await git("show", `${ns}/${String(result.backup).padStart(8, "0")}:config.json`), "v-local-only-copy\n", "the backup holds the local edit");
   assert.equal(await git("ls-files", "-v"), bits, "the real index keeps its bits");
+});
+
+test("an edit in the same second as the last Git command that keeps the file's size is captured", async (t) => {
+  const dir = await tempDir(t, "pzza-cp-racy-");
+  const git = await makeRepo(dir);
+  const file = path.join(dir, "version.txt");
+  // One second for the file and the index, whatever the clock does meanwhile.
+  await git("config", "core.trustctime", "false");
+  const second = Math.floor(Date.now() / 1000) - 10;
+  await writeFile(file, "v1\n");
+  await utimes(file, second, second);
+  await git("add", "version.txt");
+  await git("commit", "-qm", "version");
+  await writeFile(file, "v2\n");
+  await utimes(file, second, second);
+  await utimes(path.join(dir, ".git", "index"), second, second);
+
+  const saved = await captureCheckpoint({ host: "", path: dir, kind: "turn", agent: "claude", session: "alpha", summary: "v2" });
+  assert.equal(saved.created, true);
+  const ref = (await git("for-each-ref", "--format=%(refname)", "refs/pzzacode/")).trim();
+  assert.equal(await git("show", `${ref}:version.txt`), "v2\n");
 });
 
 test("a case-only rename is restored on a case-insensitive file system", async (t) => {

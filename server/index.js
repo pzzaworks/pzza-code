@@ -67,7 +67,7 @@ import { filesRouter } from "./lib/files.js";
 import { desktopMessage } from "./lib/paths.js";
 import { codeSearchRouter } from "./lib/code-search.js";
 import { startPtyBridge, sweepOrphanViews } from "./lib/pty.js";
-import { PaneModeRequestError, paneLines, paneLinesRequest, paneMode, paneModeRequest, paneScroll, paneScrollRequest } from "./lib/pane-mode.js";
+import { PaneModeRequestError, paneLines, paneLinesRequest, paneMode, paneModeRequest, paneScroll, paneScrollRequest, paneTarget } from "./lib/pane-mode.js";
 import { scanProjects, syncProjects, cancelProjectSync, createProjectsRoot } from "./lib/projects.js";
 
 // A query-param host, validated for safe ssh use ("" when absent/invalid).
@@ -212,7 +212,9 @@ async function handleRequest(req, res) {
     const name = String(url.searchParams.get("name") || "").trim();
     if (!name) return json(res, 400, { error: "name required" });
     const win = url.searchParams.get("window");
-    const target = win !== null && win !== "" ? `${name}:${win}` : name;
+    let target;
+    try { target = paneTarget(name, win ? Number(win) : undefined); }
+    catch (error) { return json(res, 400, { error: error instanceof PaneModeRequestError ? error.message : "Invalid request" }); }
     const cmd = `${tmuxCommand(queryHost(url) || undefined)} display-message -p -t ${shQuote(target)} '#{pane_current_path}'`;
     const out = await new Promise((resolve) =>
       shOn(queryHost(url), cmd, (err, o) => resolve(err ? "" : String(o || "").trim())),

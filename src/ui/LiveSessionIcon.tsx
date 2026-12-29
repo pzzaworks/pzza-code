@@ -7,7 +7,9 @@ import { useStore } from "../state/store";
 import { brandedAgent, FULL_SCREEN_COMMANDS, sessionIcon, iconColor, sessionIconTooltip, launcherAgent } from "../sessionMeta";
 import { useOutputMoving } from "../tasks/outputActivity";
 import { onLiveOutputChange, useLiveOutput } from "../terminal/liveOutput";
+import { LiveTerminalIcon, TerminalIcon } from "../icons/TerminalIcon";
 import { AgentCharacter, agentMotion } from "./AgentCharacter";
+import { IconLayers } from "./IconLayers";
 import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 // One activity poll per device, shared by every tile on it. While the window
@@ -200,7 +202,7 @@ export function LiveSessionIcon({ session, window: windowIndex, host, size = 14,
   const color = onShade && agent === "opencode" ? undefined : iconColor(command, effectiveProvider);
   const tooltip = sessionIconTooltip(command, current?.effectiveModel, effectiveProvider, current?.effectiveModelEvidence);
   const state = working === undefined ? "" : working ? " is-working" : " is-idle";
-  return <span className={`live-icon${state}${agent ? ` ${agentMotion(agent)}` : ""}`} title={working === undefined ? tooltip : `${working ? "Working" : "Idle"}. ${tooltip}`} style={{ color }}>{agent ? <AgentCharacter id={agent} size={size} /> : <Icon size={size} />}</span>;
+  return <span className={`live-icon${state}${agent ? ` ${agentMotion(agent)}` : ""}`} title={working === undefined ? tooltip : `${working ? "Working" : "Idle"}. ${tooltip}`} style={{ color }}>{agent ? <AgentCharacter id={agent} size={size} /> : Icon === TerminalIcon ? <LiveTerminalIcon size={size} /> : <Icon size={size} />}</span>;
 }
 
 // The icon on an idle tile's shade, as wide for a shell as for an agent.
@@ -208,11 +210,14 @@ const VEIL_ICON_SIZE = 40;
 
 /** A shell on an idle tile's shade: a quiet terminal window drawn for this size, its cursor breathing. */
 function SleepingTerminal() {
-  return <svg className="idle-terminal" width={VEIL_ICON_SIZE} height="30" viewBox="0 0 40 30" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
-    <rect className="idle-terminal-window" x="0.75" y="0.75" width="38.5" height="28.5" rx="8" strokeWidth="1.25" />
-    <path d="M11.5 10.5l4.5 4.5-4.5 4.5" strokeWidth="1.75" />
-    <path className="idle-terminal-cursor" d="M20.5 19.5h7.5" strokeWidth="1.75" />
-  </svg>;
+  const line = { viewBox: "0 0 40 30", fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round" } as const;
+  return <IconLayers className="idle-terminal" width={VEIL_ICON_SIZE} height={30}>
+    <svg {...line}>
+      <rect className="idle-terminal-window" x="0.75" y="0.75" width="38.5" height="28.5" rx="8" strokeWidth="1.25" />
+      <path d="M11.5 10.5l4.5 4.5-4.5 4.5" strokeWidth="1.75" />
+    </svg>
+    <svg className="idle-terminal-cursor" {...line}><path d="M20.5 19.5h7.5" strokeWidth="1.75" /></svg>
+  </IconLayers>;
 }
 
 /** Remembers when a tile's session works (see lastWorked); draws nothing. */

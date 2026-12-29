@@ -153,3 +153,40 @@ test("create endpoint reports missing managed service and acknowledges only succ
   await run("tmux", ["-N", "-S", socket, "has-session", "-t", "=work"]);
   assert.equal((await create("work")).status, 503);
 });
+
+test("the session folder comes from exactly that session", { timeout: 15000 }, async (t) => {
+  const root = await directory(t);
+  const socket = path.join(root, "service");
+  const listener = net.createServer();
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  const token = randomBytes(24).toString("hex");
+  const folder = (name) => path.join(root, name);
+  await mkdir(folder("right"));
+  await mkdir(folder("wrong"));
+  const tmux = (...args) => run("tmux", ["-S", socket, "-f", "/dev/null", ...args]);
+  await tmux("new-session", "-d", "-s", "api", "-c", folder("right"), "exec sleep 30");
+  // A session with a name, and the latest one with a window, that begin the same.
+  await tmux("new-session", "-d", "-s", "web-old", "-c", folder("wrong"), "exec sleep 30");
+  // tmux looks in the latest session first, by whole seconds.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await tmux("new-session", "-d", "-s", "other", "-n", "apiserver", "-c", folder("wrong"), "exec sleep 30");
+  const child = spawn(process.execPath, ["server/index.js"], { env: {
+    ...process.env, PORT: String(port), HOME: root, XDG_CONFIG_HOME: root, PZZA_SERVER_HOST: "",
+    PZZA_TMUX_SOCKET: socket, PZZA_AGENT_TOKEN: token, PZZA_MANAGED_AGENT: "0",
+  }, stdio: ["ignore", "pipe", "pipe"] });
+  t.after(async () => {
+    child.kill("SIGTERM");
+    if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+    await tmux("kill-server").catch(() => {});
+  });
+  await once(child.stdout, "data");
+  const ask = (query) => fetch(`http://127.0.0.1:${port}/session/path?${new URLSearchParams(query)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+  const pathOf = async (query) => path.basename((await (await ask(query)).json()).path);
+  assert.equal(await pathOf({ name: "api" }), "right");
+  assert.equal(await pathOf({ name: "api", window: "0" }), "right");
+  assert.equal(await pathOf({ name: "web" }), "");
+  assert.equal((await ask({ name: "api", window: "x" })).status, 400);
+});

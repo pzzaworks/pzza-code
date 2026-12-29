@@ -1660,6 +1660,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
         }}
         onMouseDown={() => activateTile(t.id)}
       >
+        <div className="tile-glass" aria-hidden="true" />
         <SessionHeader
           // Drag the header to move the tile (see startTileDrag); never while
           // maximized or while its title is being edited.

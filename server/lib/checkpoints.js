@@ -156,7 +156,10 @@ tdiff() { git -c core.quotePath=false diff-tree -r --no-renames --ignore-submodu
 snapshot() {
   rm -f -- "$work/index"
   idx=$(git rev-parse --git-path index 2>/dev/null) || return 13
-  if [ -f "$idx" ]; then cp -- "$idx" "$work/index" 2>/dev/null || return 13; fi
+  # -p: git rereads a file saved in the same second as the index, which it can
+  # tell only by the index's own time. A copy with a newer time would hide an
+  # edit that kept the file's size.
+  if [ -f "$idx" ]; then cp -p -- "$idx" "$work/index" 2>/dev/null || return 13; fi
   # git add skips skip-worktree and assume-unchanged entries, so their local
   # edits would be missing from the snapshot (and lost to a restore). The bits
   # are cleared on the copy for files that are on disk; sparse entries that

@@ -152,17 +152,6 @@ function grantWebglSlots(): void {
   }
 }
 
-// `data-any-drawing` on the root while at least one tile has `data-drawing`,
-// so styles outside the tiles (menu and modal glass refreshes) can follow
-// terminal drawing without watching every tile. Counted across tiles.
-let drawingTiles = 0;
-function tileDrawing(drawing: boolean): void {
-  drawingTiles = Math.max(0, drawingTiles + (drawing ? 1 : -1));
-  const root = document.documentElement;
-  if (drawingTiles > 0) {
-    if (!("anyDrawing" in root.dataset)) root.dataset.anyDrawing = "";
-  } else delete root.dataset.anyDrawing;
-}
 const LINE_RATIO = 1.15;
 const snappedLineHeight = (fontSize: number) => Math.round(fontSize * LINE_RATIO) / fontSize;
 
@@ -703,44 +692,18 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // machine. The bell and erase paths capture on demand, so this
       // speculative per-write refresh only needs to run at most once a second.
       let lastCaptureAt = 0;
-      // While a semi-transparent tile draws (output, typing, scrolling), it is
-      // flagged with data-drawing (and the root with data-any-drawing), so
-      // open glass panels re-blur every frame: WebKit did not refresh their
-      // blur where the WebGL canvas redrew. The flag drops shortly after
-      // drawing does. A cursor blink alone is not drawing: it repaints just
-      // the cursor row every 600ms with nothing written, which would keep the
-      // 700ms flag set forever on an idle, focused tile.
-      let drawingTimer: ReturnType<typeof setTimeout> | undefined;
-      let wroteSinceRender = false;
-      // Last render that counted as drawing. Renders only stamp this; the one
-      // timer re-arms itself until 700ms have passed without drawing, so a
-      // streaming tile does not touch the DOM or its timer on every frame.
-      let drewAt = 0;
-      let drawing = false;
-      const DRAWING_HOLD_MS = 700;
-      const stopDrawing = () => {
-        clearTimeout(drawingTimer);
-        drawingTimer = undefined;
-        if (!drawing) return;
-        drawing = false;
-        delete container.dataset.drawing;
-        tileDrawing(false);
-      };
-      const drawingElapsed = () => {
-        const left = drewAt + DRAWING_HOLD_MS - performance.now();
-        if (left > 0) { drawingTimer = setTimeout(drawingElapsed, left); return; }
-        stopDrawing();
-      };
-      // Tile glass refresh (see .tile::before): every canvas render steps the
+      // Tile glass refresh (see .tile-glass): every canvas render steps the
       // nudge in its own frame and again the frame after. Three values, so the
       // follow-up and the next render landing in one frame still change it.
-      const tileElement = container.closest<HTMLElement>(".tile");
+      // Set on the glass itself: on the tile, everything in it would inherit the
+      // value and have its style worked out again on each of those frames.
+      const glassElement = container.closest(".tile")?.querySelector<HTMLElement>(":scope > .tile-glass");
       const GLASS_NUDGES = ["0px", "0.01px", "0.02px"];
       let glassNudge = 0;
       let glassFollowUp = 0;
       const stepGlass = () => {
         glassNudge = (glassNudge + 1) % GLASS_NUDGES.length;
-        tileElement?.style.setProperty("--tile-glass-nudge", GLASS_NUDGES[glassNudge]);
+        glassElement?.style.setProperty("--tile-glass-nudge", GLASS_NUDGES[glassNudge]);
       };
       const refreshGlass = () => {
         stepGlass();
@@ -750,22 +713,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
           stepGlass();
         });
       };
-      const drawingWriteListener = term.onWriteParsed(() => { wroteSinceRender = true; });
-      const drawingListener = term.onRender(({ start, end }) => {
-        const wrote = wroteSinceRender;
-        wroteSinceRender = false;
-        if (!useStore.getState().semiTransparent) return;
-        // Cursor-only renders redraw canvas pixels too: they refresh the
-        // glass, but do not count as drawing (that drives panel refreshes).
-        refreshGlass();
-        if (start === end && !wrote) return;
-        drewAt = performance.now();
-        if (!drawing) {
-          drawing = true;
-          container.dataset.drawing = "";
-          tileDrawing(true);
-        }
-        if (drawingTimer === undefined) drawingTimer = setTimeout(drawingElapsed, DRAWING_HOLD_MS);
+      const glassListener = term.onRender(() => {
+        if (useStore.getState().semiTransparent) refreshGlass();
       });
       const outputCaptureListener = term.onWriteParsed(() => {
         const now = performance.now();
@@ -1617,12 +1566,9 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         notificationSignals.dispose();
         bellListener.dispose();
         outputCaptureListener.dispose();
-        drawingListener.dispose();
-        drawingWriteListener.dispose();
-        // Leaves the root drawing count too.
-        stopDrawing();
+        glassListener.dispose();
         cancelAnimationFrame(glassFollowUp);
-        tileElement?.style.removeProperty("--tile-glass-nudge");
+        glassElement?.style.removeProperty("--tile-glass-nudge");
         webglWaiters.delete(takeFreedSlot);
         eraseCaptureListeners.forEach(listener => listener.dispose());
         blinkModeListeners.forEach(listener => listener.dispose());

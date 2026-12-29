@@ -236,3 +236,37 @@ test("an import is validated: other files are refused and bad entries dropped", 
   assert.deepEqual(parse({ format: "pzzacode.workspaces", version: 1, workspaces: [{ name: "A\nB", icon: "<x>", color: "url(x)", hidden: "yes", columns: 99, snapshots: [{ name: "x" }] }] }),
     [{ name: "A B", snapshots: [] }]);
 });
+
+test("a session closed while hidden shows when it is opened again", async (t) => {
+  const app = await loadApp(t, { "pzza.workspaces": [{ id: "a", name: "A" }], "pzza.tiles": [{ id: "box::api", name: "api", session: "api", host: "box" }] });
+  app.state().hideTile("box::api");
+  app.state().closeTile("box::api");
+  app.state().openSession("api", undefined, "box");
+  assert.deepEqual(app.state().hiddenTiles, []);
+  assert.deepEqual(app.saved("pzza.hidden"), []);
+});
+
+test("closing the active tile activates only a tile on screen", async (t) => {
+  const app = await loadApp(t, {
+    "pzza.workspaces": [{ id: "a", name: "A" }, { id: "b", name: "B" }], "pzza.sessionWs": { one: "a", two: "a", tucked: "a", far: "b" },
+    "pzza.tiles": ["one", "two", "tucked", "far"].map((id) => ({ id, name: id })), "pzza.hidden": ["tucked"],
+  });
+  app.state().setWorkspace("a");
+  app.state().setActive("one");
+  app.state().closeTile("one");
+  assert.equal(app.state().activeId, "two");
+  app.state().closeTile("two");
+  assert.equal(app.state().activeId, null);
+});
+
+test("sessions open by themselves on a first run, not after every tile was closed", async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  globalThis.fetch = async (url) => Response.json(String(url).includes("/sessions") ? [{ name: "work" }] : []);
+  const cleared = await loadApp(t, { "pzza.tiles": [] });
+  await cleared.state().loadSessions();
+  assert.deepEqual(cleared.state().tiles, []);
+  const fresh = await loadApp(t, {});
+  await fresh.state().loadSessions();
+  assert.deepEqual(fresh.state().tiles.map((tile) => tile.id), ["work"]);
+});
