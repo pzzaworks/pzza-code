@@ -28,7 +28,7 @@ async function loadApp(t, seed) {
   const outfile = path.join(dir, "app.mjs");
   await build({
     stdin: {
-      contents: `export { useStore } from "./src/state/store.ts"; export * from "./src/workspaces.ts"; export { executeAppControl } from "./src/appControlCommands.ts";
+      contents: `export { useStore } from "./src/state/store.ts"; export * from "./src/workspaces.ts"; export * from "./src/tilePlace.ts"; export { executeAppControl } from "./src/appControlCommands.ts";
         export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots } from "./src/state/workspaceSnapshots.ts";`,
       resolveDir: process.cwd(), loader: "ts",
     },
@@ -181,6 +181,50 @@ test("exported workspaces import next to the existing ones with their sessions a
   assert.equal(app.state().activeWorkspaceId, "devbox", "nothing opens");
   const added = app.useWorkspaceSnapshots.getState().snapshots.filter((snapshot) => snapshot.workspaceId === work.id);
   assert.deepEqual(added.map((snapshot) => [snapshot.name, snapshot.sessions.map((entry) => entry.session)]), [["Exported sessions", ["a1", "a2"]], ["Evening", ["a1"]]]);
+});
+
+test("the workspace menu knows where a session that is not on the grid is", async (t) => {
+  const app = await loadApp(t, {
+    ...seed,
+    "pzza.tiles": [...seed["pzza.tiles"], { id: "dev@box::r1", name: "r1", session: "r1", host: "dev@box" }],
+    "pzza.sessionWs": { ...seed["pzza.sessionWs"], "dev@box::r1": "ws-a" },
+    "pzza.devices": [{ id: "this-mac", name: "This Device", host: "localhost" }, { id: "box", name: "Box", host: "box", user: "dev" }],
+  });
+  const tile = (id) => app.state().tiles.find((entry) => entry.id === id);
+  const out = (id) => app.outOfGrid(app.state(), tile(id));
+  const cover = (id) => app.coveredBy(app.state(), "ws-a", tile(id))?.id;
+  const shown = () => app.state().tiles.filter((entry) => app.inGrid(app.state(), "ws-a", entry)).map((entry) => entry.id);
+  assert.deepEqual(shown(), ["a1", "a2", "dev@box::r1"]);
+
+  // Maximized, one covers the others of its workspace, seen from any other one.
+  app.state().setFullTile("ws-a", "a1");
+  assert.deepEqual([cover("a1"), cover("a2"), cover("dev@box::r1")], [undefined, "a1", "a1"]);
+  assert.equal(out("a2"), null);
+  // All has a maximized tile of its own.
+  app.state().setWorkspace(app.ALL_WORKSPACE_ID);
+  assert.equal(cover("a2"), undefined);
+  app.state().setFullTile(app.ALL_WORKSPACE_ID, "b1");
+  assert.equal(cover("a2"), "b1");
+  app.state().setWorkspace("ws-a");
+
+  app.state().hideTile("a2");
+  assert.equal(out("a2"), "hidden");
+  assert.equal(cover("a2"), undefined, "hidden, not behind another");
+  app.state().unhideTile("a2");
+
+  // A session on a disabled device leaves the grid, and covers nothing there.
+  app.state().setFullTile("ws-a", "dev@box::r1");
+  app.state().setDeviceDisabled("box", true);
+  assert.equal(out("dev@box::r1"), "device-off");
+  assert.deepEqual(shown(), ["a1", "a2"]);
+  assert.equal(cover("a1"), undefined);
+  app.state().setWorkspace("ws-b");
+  app.state().setWorkspace("ws-a");
+  assert.notEqual(app.state().activeId, "dev@box::r1", "never active where it does not show");
+
+  app.state().detachTile("a1");
+  assert.equal(out("a1"), "own-window");
+  assert.deepEqual(shown(), ["a2"]);
 });
 
 test("an import is validated: other files are refused and bad entries dropped", async (t) => {

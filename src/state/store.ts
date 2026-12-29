@@ -22,11 +22,11 @@ import {
   tileWorkspaceId,
   wsKeyOf,
   type Workspace,
-  type WorkspaceState,
 } from "../workspaces";
 import { DEFAULT_DEVICES, THIS_MAC, cleanDeviceName, type Device } from "../devices";
 import { QUICK_CHAT_SESSION, tileTitle } from "../sessionMeta";
 import { AUTO_COLUMNS } from "../grid/autoLayout";
+import { inGrid, type GridState } from "../tilePlace";
 
 // A tile open on the canvas: a terminal (Session) or a file shown in the
 // inline editor (FileTile). Tile order IS the grid arrangement - the canvas is
@@ -744,10 +744,8 @@ function deviceLists(devices: Device[]): Pick<ConsoleState, "devices" | "activeD
 }
 
 /** The tiles a workspace shows on the canvas, in order. */
-function shownTileIds(state: WorkspaceState & Pick<ConsoleState, "tiles" | "hiddenTiles" | "detachedTiles">, workspaceId: string): string[] {
-  return state.tiles.filter((t) =>
-    tileInWorkspace(state, workspaceId, t) &&
-    !state.hiddenTiles.includes(t.id) && !state.detachedTiles.includes(t.id)).map((t) => t.id);
+function shownTileIds(state: GridState & Pick<ConsoleState, "tiles">, workspaceId: string): string[] {
+  return state.tiles.filter((t) => inGrid(state, workspaceId, t)).map((t) => t.id);
 }
 
 // Restores every workspace these tiles are maximized in (they left the grid

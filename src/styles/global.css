@@ -4847,6 +4847,38 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .ws-sess-row.hidden {
   opacity: 0.5;
 }
+/* The row's session: brings it up on the grid. */
+.ws-sess-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-sess-open:disabled { cursor: default; }
+.ws-sess-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ws-sess-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Where a session is when it is not on the grid. */
+.ws-sess-place {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ws-sess-icon {
   flex: 0 0 auto;
   display: inline-flex;
@@ -4868,7 +4900,6 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   white-space: nowrap;
 }
 .ws-sess-name {
-  flex: 1;
   min-width: 0;
   font-size: var(--fs-md);
   font-weight: 500;

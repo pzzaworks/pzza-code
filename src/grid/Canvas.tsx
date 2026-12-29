@@ -59,6 +59,8 @@ import { confirmAction } from "../ui/ConfirmDialog";
 import { attachCommand, sessionConnection } from "../connection";
 import { HAS_TAURI } from "../tauriEnv";
 import { placeTileWindow } from "../tileWindows";
+import { inGrid } from "../tilePlace";
+import { scrollToTile } from "./scrollToTile";
 import {
   renameStartValue,
   SESSION_FOLLOWED_EVENT,
@@ -734,15 +736,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   }, []);
   const dragId = drag?.id ?? null;
 
-  const wsTiles = windowTileId !== undefined ? tiles : tiles.filter(
-    (t) =>
-      tileInWorkspace(assignment, activeWorkspaceId, t) &&
-      !hiddenTiles.includes(t.id) &&
-      !detachedTiles.includes(t.id) &&
-      // Sessions on a disabled device stay running there but leave the grid,
-      // and so do file and folder tiles on it.
-      !(t.host && deviceForHost(devices, t.host)?.disabled),
-  );
+  const gridState = { ...assignment, devices, hiddenTiles, detachedTiles };
+  const wsTiles = windowTileId !== undefined ? tiles : tiles.filter((t) => inGrid(gridState, activeWorkspaceId, t));
 
   // One maximized tile fills the canvas; the rest stay mounted but hidden.
   // Every workspace (and All) keeps its own, so switching away and back finds
@@ -773,28 +768,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const columnTracks = tracks / arrangement.columns;
 
   const pointerIntent = useRef<{ id: string; pointer: number; x: number; y: number; started: number; cancelled: boolean } | null>(null);
-  const scrollToTile = useCallback((id: string) => {
-    if (fullId) return;
-    const element = document.querySelector(`[data-tile-id="${CSS.escape(id)}"]`);
-    const canvas = gridRef.current?.parentElement;
-    if (!(element instanceof HTMLElement) || !canvas || !element.getClientRects().length) return;
-    // Vertical only, measured from the layout box: the grid always fits the
-    // canvas width, and a tile still gliding to its new place (a transform)
-    // made scrollIntoView shift the whole canvas sideways. A tile taller than
-    // the canvas aligns its top, so its header stays in view.
-    // offsetTop is in the canvas's scroll coordinates (the canvas is the
-    // tile's offset parent), so transforms never enter the math.
-    const padding = parseFloat(getComputedStyle(canvas).paddingTop) || 0;
-    let top = 0;
-    for (let node: Element | null = element; node && node !== canvas; node = node instanceof HTMLElement ? node.offsetParent : null) {
-      if (node instanceof HTMLElement) top += node.offsetTop;
-    }
-    const height = element.offsetHeight;
-    const view = canvas.clientHeight;
-    if (top >= canvas.scrollTop && top + height <= canvas.scrollTop + view) return;
-    const target = height > view - padding * 2 ? top - padding : top - (view - height) / 2;
-    canvas.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
-  }, [fullId]);
+  const showTile = useCallback((id: string) => { if (!fullId) scrollToTile(id); }, [fullId]);
   useEffect(() => {
     const move = (event: PointerEvent) => {
       const intent = pointerIntent.current;
@@ -808,7 +782,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       const target = event.target instanceof Element ? event.target.closest("[data-tile-id]") : null;
       if (!intent.cancelled && performance.now() - intent.started < 250 &&
           target?.getAttribute("data-tile-id") === intent.id && useStore.getState().activeId === intent.id) {
-        scrollToTile(intent.id);
+        showTile(intent.id);
       }
     };
     const abandon = () => { pointerIntent.current = null; };
@@ -826,7 +800,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       window.removeEventListener("wheel", cancel, true);
       window.removeEventListener("blur", abandon);
     };
-  }, [scrollToTile]);
+  }, [showTile]);
 
   // Cmd + number (Ctrl + number off macOS) activates the Nth visible tile. Read the current order from a
   // ref so the handler stays valid as tiles come and go.
@@ -1154,8 +1128,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   // Keyboard/programmatic selection still scrolls immediately. Pointer
   // selection waits for release so holding or dragging never moves the canvas.
   useEffect(() => {
-    if (activeId && !pointerIntent.current) scrollToTile(activeId);
-  }, [activeId, scrollToTile]);
+    if (activeId && !pointerIntent.current) showTile(activeId);
+  }, [activeId, showTile]);
 
   // Every tile stays mounted for the life of the session - switching workspaces,
   // hiding, or maximizing only toggles CSS visibility. Re-mounting would
@@ -1641,8 +1615,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     // maximized) the maximized one. Everything else is display:none but stays
     // mounted.
     const tileWs = tileWorkspaceId(assignment, t);
-    const inWorkspace = tileInWorkspace(assignment, activeWorkspaceId, t);
-    const visible = windowTileId !== undefined || (inWorkspace && !hiddenTiles.includes(t.id) && !detachedTiles.includes(t.id) && (!effFull || isFull));
+    const visible = windowTileId !== undefined || (inGrid(gridState, activeWorkspaceId, t) && (!effFull || isFull));
     const isSelected = visible && selectedIds.includes(t.id);
     const parts = isFileTile(t) ? fileParts(t) : sessionParts(t, visible, tileWs);
     const cls = [
