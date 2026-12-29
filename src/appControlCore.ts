@@ -13,6 +13,7 @@ import { createSessionInApp, useSessionCreation, type SessionCreationInput } fro
 import { sessionAgent, validAgentAccount } from "../server/lib/session-agents.js";
 import { HAS_TAURI } from "./tauriEnv";
 import { relaunchApp } from "./updater";
+import { useUpdates } from "./state/updates";
 import { ALL_WORKSPACE_ID, normalizeWorkspaces, tileWorkspaceId } from "./workspaces";
 import { deleteWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotSummaries, useWorkspaceSnapshots } from "./state/workspaceSnapshots";
 import { usePrompts } from "./state/prompts";
@@ -172,7 +173,11 @@ export function initCoreAppControlHandlers(): () => void {
     relaunch_app: () => {
       if (!HAS_TAURI) throw new Error("Relaunch requires the desktop app.");
       if (hasUnsavedWork()) throw new Error("Save or explicitly discard all editor and settings drafts before relaunching the app.");
-      afterAppControlReport(async () => { if (!hasUnsavedWork()) { window.dispatchEvent(new Event("pzza:quick-chat-cancel")); await relaunchApp(); } });
+      afterAppControlReport(async () => {
+        await useUpdates.getState().prepareRestart();
+        // Checked after the update, which can take a while.
+        if (!hasUnsavedWork()) { window.dispatchEvent(new Event("pzza:quick-chat-cancel")); await relaunchApp(); }
+      });
       return { accepted: true, relaunching: true };
     },
     // Confirmed in the app first (confirmAppControlAction), like terminate_tile,

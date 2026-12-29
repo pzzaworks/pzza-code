@@ -12,35 +12,53 @@ export interface AvailableUpdate {
   body?: string;
   date?: string;
   // Download + install, reporting progress in [0, 1]; resolves when installed.
-  install: (onProgress?: (fraction: number) => void) => Promise<void>;
+  // With stallMs, a download that receives nothing for that long is given up:
+  // it rejects and nothing is installed.
+  install: (onProgress?: (fraction: number) => void, stallMs?: number) => Promise<void>;
 }
 
-export async function checkForUpdate(): Promise<AvailableUpdate | null> {
+export async function checkForUpdate(timeout?: number): Promise<AvailableUpdate | null> {
   if (!HAS_TAURI) return null;
   const { check } = await import("@tauri-apps/plugin-updater");
-  const update = await check();
+  const update = await check(timeout === undefined ? undefined : { timeout });
   if (!update) return null;
   return {
     version: update.version,
     currentVersion: update.currentVersion,
     body: update.body ?? undefined,
     date: update.date ?? undefined,
-    install: async (onProgress) => {
+    install: async (onProgress, stallMs) => {
       let total = 0;
       let got = 0;
-      await update.downloadAndInstall((ev) => {
-        if (ev.event === "Started") total = ev.data.contentLength ?? 0;
-        else if (ev.event === "Progress") {
-          got += ev.data.chunkLength;
-          if (total > 0) onProgress?.(Math.min(1, got / total));
-        } else if (ev.event === "Finished") onProgress?.(1);
-      });
+      let stalled = () => {};
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const alive = () => {
+        clearTimeout(timer);
+        if (stallMs !== undefined) timer = setTimeout(() => stalled(), stallMs);
+      };
+      const stall = new Promise<never>((_, reject) => { stalled = () => reject(new Error("The download stopped.")); });
+      alive();
+      try {
+        await Promise.race([stall, update.download((ev) => {
+          alive();
+          if (ev.event === "Started") total = ev.data.contentLength ?? 0;
+          else if (ev.event === "Progress") {
+            got += ev.data.chunkLength;
+            if (total > 0) onProgress?.(Math.min(1, got / total));
+          } else if (ev.event === "Finished") onProgress?.(1);
+        })]);
+      } finally {
+        clearTimeout(timer);
+        stallMs = undefined; // A late chunk must not start the timer again.
+      }
+      await update.install();
     },
   };
 }
 
-// Every restart (Restart to update, app control, a permission that needs one)
-// waits for a running local session refresh or restore to finish first.
+// The restart itself: callers use restartApp (state/updates.ts), which lands on
+// the latest version first. Every restart waits for a running local session
+// refresh or restore to finish.
 export async function relaunchApp(): Promise<void> {
   if (!HAS_TAURI) return;
   await whenLocalSessionWorkSettled();

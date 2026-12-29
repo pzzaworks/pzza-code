@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { relaunchApp } from "../updater";
+import { restartApp } from "../state/updates";
 import { hasUnsavedWork } from "../state/unsavedWork";
 import { observePermissionStatuses } from "../state/sessionRefresh";
 import {
@@ -127,7 +127,7 @@ export function usePermissionControls(): PermissionControls {
       return;
     }
     setRestarting(true);
-    relaunchApp().catch(() => { setRestarting(false); setError("PzzaCode could not restart. Quit and reopen it to apply the change."); });
+    restartApp().catch(() => { setRestarting(false); setError("PzzaCode could not restart. Quit and reopen it to apply the change."); });
   };
   const actionable = (item: PermissionInfo) => statuses[item.id] !== undefined && statuses[item.id] !== "granted"
     && !(item.subject === "tmux" && tmuxMissing);

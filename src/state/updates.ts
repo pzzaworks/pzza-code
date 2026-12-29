@@ -19,6 +19,12 @@ const AUTO_KEY = "pzza.autoUpdate";
 const SKIPPED_KEY = "pzza.autoUpdate.skipped";
 const RECHECK_MS = 60 * 60 * 1000;
 const FOCUS_RECHECK_MS = 15 * 60 * 1000;
+// Restart looks for a newer release first. Offline or on a bad connection it
+// goes on with the installed one after this long.
+const RESTART_CHECK_MS = 5_000;
+const RESTART_STALL_MS = 10_000;
+// How long a restart waits for an install that was already under way.
+const RESTART_INSTALL_MS = 60_000;
 
 export type UpdateStatus =
   | { kind: "idle" }
@@ -39,6 +45,9 @@ interface UpdateState {
   // Installs the available update because the user asked for it.
   install: () => Promise<void>;
   relaunch: () => Promise<void>;
+  // Installs the latest release, when there is a newer one, ahead of a restart
+  // that has another reason (see restartApp).
+  prepareRestart: () => Promise<void>;
   dismiss: () => void;
 }
 
@@ -97,6 +106,12 @@ async function bundleWritable(): Promise<boolean | null> {
 }
 
 export const useUpdates = create<UpdateState>((set, get) => {
+  // The checks and installs under way, for a restart to wait on.
+  let underWay: Promise<unknown> = Promise.resolve();
+  const track = (work: Promise<void>): Promise<void> => {
+    underWay = Promise.allSettled([underWay, work]);
+    return work;
+  };
   // automatic: started by a check or the switch, not by the user's Update.
   const installUpdate = async (automatic: boolean) => {
     const st = get().status;
@@ -143,6 +158,33 @@ export const useUpdates = create<UpdateState>((set, get) => {
       });
     }
   };
+  // Before a restart: installs a release newer than the installed one (`staged`,
+  // else the running version), so one restart reaches the latest version
+  // instead of the next one. Any failure leaves things as they were, and the
+  // restart goes on.
+  const landOnLatest = async <T extends AvailableUpdate | null>(staged: T): Promise<AvailableUpdate | T> => {
+    if (!get().autoUpdate) return staged;
+    try {
+      const update = await Promise.race([
+        checkForUpdate(RESTART_CHECK_MS),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), RESTART_CHECK_MS)),
+      ]);
+      if (!update || (staged && !newerVersion(update.version, staged.version)) || !mayInstallInBackground(update.version)) return staged;
+      if (await bundleWritable() === false) return staged;
+      const before = get().status;
+      if (before.kind === "installing" || before.kind === "checking") return staged; // A background check or install started meanwhile.
+      set({ status: { kind: "installing", update, pct: 0 } });
+      try {
+        await update.install((pct) => set({ status: { kind: "installing", update, pct } }), RESTART_STALL_MS);
+      } catch {
+        set({ status: before });
+        return staged;
+      }
+      return update;
+    } catch {
+      return staged;
+    }
+  };
   return {
     status: { kind: "idle" },
     autoUpdate: loadAuto(),
@@ -156,9 +198,9 @@ export const useUpdates = create<UpdateState>((set, get) => {
       set({ autoUpdate: v });
       // Turning it on with an update already waiting installs it right away.
       const status = get().status;
-      if (v && status.kind === "available" && mayInstallInBackground(status.update.version)) void installUpdate(true);
+      if (v && status.kind === "available" && mayInstallInBackground(status.update.version)) void track(installUpdate(true));
     },
-    check: async (manual = false, installAutomatically = true) => {
+    check: (manual = false, installAutomatically = true) => track((async () => {
       if (!HAS_TAURI) return;
       const before = get().status;
       if (before.kind === "checking" || before.kind === "installing") return;
@@ -183,24 +225,37 @@ export const useUpdates = create<UpdateState>((set, get) => {
         if (staged) return;
         set({ status: manual ? { kind: "error", msg: errMsg(e) } : { kind: "idle" } });
       }
-    },
-    install: () => installUpdate(false),
+    })()),
+    install: () => track(installUpdate(false)),
     relaunch: async () => {
-      const status = get().status;
-      if (status.kind !== "ready" || status.restarting) return;
-      set({ status: { ...status, restarting: true, error: undefined } });
+      const staged = get().status;
+      if (staged.kind !== "ready" || staged.restarting) return;
+      set({ status: { ...staged, restarting: true, error: undefined } });
+      const status = { kind: "ready" as const, update: await landOnLatest(staged.update) };
+      set({ status: { ...status, restarting: true } });
       try {
         // A running local session refresh or restore finishes first.
         if (localSessionWorkRunning()) await whenLocalSessionWorkSettled();
         if (!await confirmUnsavedWork()) {
-          set({ status: { ...status, restarting: false, error: undefined } });
+          set({ status });
           return;
         }
         window.dispatchEvent(new Event("pzza:quick-chat-cancel"));
         await relaunchApp();
       } catch (error) {
-        set({ status: { ...status, restarting: false, error: errMsg(error) } });
+        set({ status: { ...status, error: errMsg(error) } });
       }
+    },
+    prepareRestart: async () => {
+      // A check or install under way finishes first: a restart must not cut it off.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([underWay, new Promise<void>((resolve) => { timer = setTimeout(resolve, RESTART_INSTALL_MS); })]);
+      clearTimeout(timer);
+      const before = get().status;
+      if (before.kind === "checking" || before.kind === "installing" || (before.kind === "ready" && before.restarting)) return;
+      const staged = before.kind === "ready" ? before.update : null;
+      const update = await landOnLatest(staged);
+      if (update && update !== staged) set({ status: { kind: "ready", update } });
     },
     dismiss: () => {
       const st = get().status;
@@ -208,6 +263,12 @@ export const useUpdates = create<UpdateState>((set, get) => {
     },
   };
 });
+
+/** Restarts the app for any other reason than an update, also landing on the latest version. */
+export async function restartApp(): Promise<void> {
+  await useUpdates.getState().prepareRestart();
+  await relaunchApp();
+}
 
 let started = false;
 // Start the background schedule (idempotent; called once from the app shell).
