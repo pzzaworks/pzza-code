@@ -71,11 +71,13 @@ test("a session name comes from any bot name", () => {
   assert.equal(botSessionName("pzza-quick-chat"), "Bot pzza-quick-chat");
 });
 
-test("standing instructions open a conversation once, and never precede a slash command", () => {
-  const bot = { brief: "Never commit." };
-  assert.equal(botMessage(bot, "Run the tests", true), "Your standing instructions: Never commit.\n\nYour task now: Run the tests");
-  assert.equal(botMessage(bot, "Run the tests", false), "Run the tests");
-  assert.equal(botMessage(bot, "/review", true), "/review");
+test("an agent without a system prompt reads it once, and never before a slash command", () => {
+  const bot = { agent: { id: "opencode" }, brief: "Never commit." };
+  assert.equal(botMessage(bot, "", "Run the tests", true), "Your standing instructions: Never commit.\n\nYour task now: Run the tests");
+  assert.equal(botMessage(bot, "Be brief.", "Run the tests", true), "Your standing instructions: Be brief.\n\nNever commit.\n\nYour task now: Run the tests");
+  assert.equal(botMessage(bot, "", "Run the tests", false), "Run the tests");
+  assert.equal(botMessage(bot, "", "/review", true), "/review");
+  assert.equal(botMessage({ ...bot, agent: { id: "claude" } }, "Be brief.", "Run the tests", true), "Run the tests");
 });
 
 test("a message cannot leave the bracketed paste or reach the script text", () => {
@@ -117,13 +119,39 @@ function setup({ time = at(2026, 12, 30, 8), store, onNews } = {}) {
   return { bots, clock, world, step, runs, add };
 }
 
+test("every bot has the shared system prompt before its own, and a change begins a new conversation", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add({ brief: "- Never commit.\n- Never push." });
+  bots.handle("/bots/system", { system: " Be brief. " });
+  assert.equal(bots.snapshot().system, "Be brief.");
+  const work = async (prompt) => {
+    bots.handle("/bots/ask", { id, prompt });
+    await bots.tick();
+    await step();
+    Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, screen: ["⏺ Done."] });
+    await step();
+    await step();
+  };
+  await work("Run the tests");
+  assert.deepEqual([world.calls[0][1].agent.system, world.calls[0][1].agent.prompt], ["Be brief.\n\n- Never commit.\n- Never push.", "Run the tests"], "lines in it do not keep the order off the command line");
+  bots.handle("/bots/system", { system: "Be brief." });
+  await work("Again");
+  assert.equal(world.calls.at(-1)[0], "paste", "the same text changes nothing");
+  bots.handle("/bots/system", { system: "" });
+  await work("Once more");
+  const last = world.calls.at(-1);
+  assert.deepEqual([last[0], last[1].agent.system, last[1].agent.session], ["create", "- Never commit.\n- Never push.", undefined]);
+  assert.throws(() => bots.handle("/bots/system", { system: "x".repeat(8001) }), /at most 8000/);
+  assert.throws(() => bots.handle("/bots/system", {}), /system prompt/);
+});
+
 test("asking a bot starts its session, and the next message goes to the same one", async () => {
   const { bots, world, step, runs, add } = setup();
   const id = add({ brief: "Never commit." });
   bots.handle("/bots/ask", { id, prompt: "Run the tests" });
   await bots.tick();
   assert.equal(world.calls[0][0], "create");
-  assert.equal(world.calls[0][1].agent.prompt, "Your standing instructions: Never commit. Your task now: Run the tests");
+  assert.deepEqual([world.calls[0][1].agent.system, world.calls[0][1].agent.prompt], ["Never commit.", "Run the tests"]);
   await step();
   assert.equal(runs()[0].state, "working");
   Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 2, screen: ["⏺ All 14 tests pass."] });

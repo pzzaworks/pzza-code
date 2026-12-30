@@ -1,6 +1,6 @@
 // Tools for the bots of the Bots window (server/lib/bots.js): making them,
 // giving them work now or on a schedule, reading what they did, answering and
-// stopping them, and the Telegram bot that speaks for them. They act on the
+// stopping them, and their chats on Telegram. They act on the
 // device agent directly, so they work without app control.
 import { get, post } from "./agent.js";
 import { agentReply } from "../../server/lib/agent-last-words.js";
@@ -123,7 +123,7 @@ const FIELDS = {
   agent: AGENT,
   cwd: text(4096, "The folder it works in: absolute, or under ~"),
   host: { type: "string", maxLength: 128, description: "SSH alias of the device it works on; empty for this device" },
-  brief: { type: "string", maxLength: 2000, description: "Standing instructions, told at the start of every conversation" },
+  systemPrompt: { type: "string", maxLength: 8000, description: "Its system prompt: who it is and the rules it always keeps, in as many lines as needed. It comes after the one every bot has" },
   memory: { type: "string", enum: ["keep", "fresh"], description: "keep: one conversation that goes on (the default). fresh: every job starts a new one" },
   mascot: { type: "string", enum: [...BOT_MASCOTS, "agent"], description: "How it looks; agent is its agent's own mark. A free one is picked when left out" },
   color: { type: "string", pattern: "^(white|#[0-9a-f]{6})$", description: "The mascot's color: white or a soft one as #rrggbb. One no other bot has is picked when left out" },
@@ -152,7 +152,7 @@ export const BOT_TOOLS = [
     const bot = findBot(list, wanted);
     const own = list.runs.filter(run => run.botId === bot.id).sort((a, b) => b.at - a.at);
     return {
-      ...shownBot(bot, list), brief: bot.brief, memory: bot.memory, mascot: bot.mascot, color: bot.color ?? "white", createdAt: iso(bot.createdAt),
+      ...shownBot(bot, list), systemPrompt: bot.brief, sharedSystemPrompt: list.system, memory: bot.memory, mascot: bot.mascot, color: bot.color ?? "white", createdAt: iso(bot.createdAt),
       question: own.some(run => run.state === "waiting") ? await asked(bot) : null,
       jobs: list.jobs.filter(job => job.botId === bot.id).map(shownJob), runs: await Promise.all(own.slice(0, runs).map(run => shownRun(run, bot))),
     };
@@ -176,16 +176,19 @@ export const BOT_TOOLS = [
     return { runs: runs.map(run => given({ id: run.id, bot: name(run.bot), state: run.state, startedAt: iso(run.at), endedAt: iso(run.end), prompt: run.ask, said: run.said })), more };
   }),
   tool("create_bot", CHANGE, "Make a bot. It does nothing until it is given work with ask_bot.", FIELDS, ["name", "agent", "cwd"],
-    ({ name, agent, cwd, host, brief, memory = "keep", mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, brief, memory, mascot, color: colorOf(color) }))),
-  tool("update_bot", CHANGE, "Change a bot; what is left out stays as it is. Its running agent keeps its settings until the next job. Another agent, account, folder or device starts a new conversation.", { bot: BOT, ...FIELDS }, ["bot"],
-    async ({ bot: wanted, agent, color, ...changes }) => {
+    ({ name, agent, cwd, host, systemPrompt, memory = "keep", mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, brief: systemPrompt, memory, mascot, color: colorOf(color) }))),
+  tool("update_bot", CHANGE, "Change a bot; what is left out stays as it is. Its running agent keeps its settings until the next job. Another agent, account, folder, device or system prompt starts a new conversation.", { bot: BOT, ...FIELDS }, ["bot"],
+    async ({ bot: wanted, agent, color, systemPrompt, ...changes }) => {
       const { id, name, agent: current, host, cwd, brief, memory, mascot, color: worn } = await botCalled(wanted);
       return post("/bots/save", {
-        id, name, host, cwd, brief, memory, mascot, ...given(changes), color: color === undefined ? worn : colorOf(color),
+        id, name, host, cwd, brief: systemPrompt ?? brief, memory, mascot, ...given(changes), color: color === undefined ? worn : colorOf(color),
         // The same agent in another mode keeps its account.
         agent: account({ ...(agent && agent.id !== current.id ? {} : current), ...agent }),
       });
     }),
+  tool("set_shared_system_prompt", CHANGE, "Set the system prompt every bot has, before its own; empty takes it away. It replaces the one there is (get_bot shows it), and every bot starts a new conversation at its next job.", {
+    systemPrompt: { type: "string", maxLength: 8000, description: "The whole text" },
+  }, ["systemPrompt"], ({ systemPrompt }) => post("/bots/system", { system: systemPrompt })),
   tool("delete_bot", END, "Delete a bot with its scheduled jobs and history. This cannot be undone, so do it only when the user asked for it. Its session stays open, and is ended with kill_session.", { bot: BOT }, ["bot"],
     async ({ bot: wanted }) => { const bot = await botCalled(wanted); await post("/bots/remove", { id: bot.id }); return { deleted: bot.name, sessionLeftOpen: bot.session }; }),
   tool("pause_bot", CHANGE, "Pause a bot's schedule, or let it go on. While paused it still does what it is asked directly; what came due meanwhile is not made up for.", {
@@ -225,10 +228,16 @@ export const BOT_TOOLS = [
     bot: BOT, mark: text(64, "The question's mark from get_bot, so the answer never lands on another question"),
     option: { type: "integer", minimum: 0, maximum: 50, description: "Position in the question's options, from 0" },
   }, ["bot", "mark", "option"], async ({ bot, mark, option }) => post("/bots/answer", { id: (await botCalled(bot)).id, mark, option })),
-  tool("bots_telegram_status", READ, "Tell whether the bots are connected to the user's Telegram, as which Telegram bot, whose name and picture it has, and while connecting the link the user opens next.", {}, [], () => get("/telegram?ways=1")),
-  tool("connect_bots_telegram", WORK, "Start connecting the bots to Telegram, so the user can talk to them from a phone. Give the returned url to the user alone: whoever opens it and presses Start controls the bots. Follow bots_telegram_status until state is on. A bot token of the user's own is entered only in the Bots window, never here.", {}, [], () => post("/telegram/connect", {})),
-  tool("set_bots_telegram_face", WORK, "Choose the bot whose name and picture the Telegram bot has. The Bots window draws the picture, so it changes once that is open (app_navigate with target bots).", {
-    bot: { type: "string", minLength: 1, maxLength: 128, description: "A bot's name or id; left out, the Telegram bot keeps its own name and picture" },
-  }, [], async ({ bot }) => post("/telegram/face", { bot: bot === undefined ? null : (await botCalled(bot)).id })),
-  tool("disconnect_bots_telegram", { ...END, openWorldHint: true }, "Disconnect the bots from Telegram, or give up connecting. The bots themselves stay.", {}, [], () => post("/telegram/disconnect", {})),
+  tool("bots_telegram_status", READ, "Tell which bots are on the user's Telegram and as which Telegram bot: each has a chat of its own. While one is being connected, pairing has the link the user opens next.", {}, [], async () => {
+    const [list, { bots, pairing, failure, managed }] = await Promise.all([get("/bots"), get("/telegram?ways")]);
+    const name = (id) => list.bots.find(bot => bot.id === id)?.name ?? id;
+    return { bots: bots.map(({ bot, ...rest }) => ({ bot: name(bot), ...rest })), pairing: pairing && { ...pairing, bot: name(pairing.bot) }, failure: failure && { ...failure, bot: name(failure.bot) }, managed };
+  }),
+  tool("connect_bots_telegram", WORK, "Start giving a bot a Telegram chat of its own, so the user can talk to it from a phone. Give the returned url to the user alone: whoever opens it and presses Start controls the bot. Follow bots_telegram_status for the next step. One bot is connected at a time.", { bot: BOT }, ["bot"],
+    async ({ bot }) => post("/telegram/connect", { bot: (await botCalled(bot)).id })),
+  tool("set_bots_telegram_face", WORK, "Choose whether a bot's Telegram bot has its name and picture, or keeps those it was made with. The Bots window draws the picture, so it changes once that is open (app_navigate with target bots).", {
+    bot: BOT, on: { type: "boolean", description: "true gives it the bot's name and picture" },
+  }, ["bot", "on"], async ({ bot, on }) => post("/telegram/face", { bot: (await botCalled(bot)).id, on })),
+  tool("disconnect_bots_telegram", { ...END, openWorldHint: true }, "Take a bot off Telegram, or give up connecting it. The bot itself stays.", { bot: BOT }, ["bot"],
+    async ({ bot }) => post("/telegram/disconnect", { bot: (await botCalled(bot)).id })),
 ];

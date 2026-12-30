@@ -19,6 +19,8 @@ import { useBotHistory } from "./botHistory";
 import { MoreLines } from "./MoreLines";
 import { activeRun, nextJob, useBots, useBotsUi, type BotDraft } from "./botStore";
 import { planFrom, planSchedule } from "./BotWhen";
+import { chatUrl, connectTelegram, openTelegram, useTelegram } from "./telegram";
+import { TelegramMark } from "./TelegramPage";
 import { RUN_TONE, RUN_WORDS, dayAndTime, lengthWords, scheduleWords, untilWords } from "./botWords";
 
 // One bot: who it is and what it is doing, the box to give it an order for now
@@ -30,6 +32,9 @@ const PAST_FIRST = 5, PAST_STEP = 20, JOBS_FIRST = 5;
 const RUNS_KEPT = 30;
 
 export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
+  const shared = useBots((state) => state.system);
+  const chat = useTelegram((state) => state.chats.find((item) => item.bot === bot.id));
+  const reachable = useTelegram((state) => state.loaded);
   const runs = useBots((state) => state.runs).filter((run) => run.botId === bot.id);
   const jobs = useBots((state) => state.jobs).filter((job) => job.botId === bot.id).sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
   const active = activeRun(runs, bot.id);
@@ -76,10 +81,18 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
     if (agreed && await act(() => removeBot(bot.id, true))) go({ kind: "today" });
   };
   const open = () => void act(async () => { openBotSession(bot); useBotsUi.getState().close(); });
+  // Its chat, or the first step to one: that goes on in the Telegram page.
+  const telegram = async () => {
+    if (chat && !chat.problem) return openTelegram(chatUrl(chat));
+    const { managed, pairing } = useTelegram.getState();
+    go({ kind: "telegram", ...(managed === false && !chat ? { own: bot.id } : {}) });
+    if (!chat && managed !== false && pairing?.bot !== bot.id) await act(() => connectTelegram(bot.id));
+  };
   const status = active ? `${RUN_WORDS[active.state]}${active.startedAt && active.state !== "starting" ? ` for ${lengthWords(now - active.startedAt)}` : ""}`
     : bot.paused ? "Paused. Its jobs wait until you wake it."
     : next?.nextAt ? `Asleep. Wakes ${untilWords(next.nextAt, now)}.` : "Asleep. Nothing planned.";
   const words = when ? scheduleWords(when, now) : "";
+  const system = [shared, bot.brief].filter(Boolean).join("\n\n");
 
   return (
     <div className="sw-scroll">
@@ -93,6 +106,7 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
         </div>
         <div className="sw-stage-actions">
           {bot.session ? <button type="button" className="btn" onClick={open}><SquareTerminal size={14} aria-hidden="true" />Open session</button> : null}
+          {reachable ? <button type="button" className="btn" title={!chat ? `Give ${bot.name} a chat on Telegram` : chat.problem ?? `Open @${chat.username} in Telegram`} onClick={() => void telegram()}><TelegramMark size={14} /><span>{chat ? null : <span className="bot-connect">Connect </span>}Telegram</span></button> : null}
           <button type="button" className="btn" onClick={() => void act(() => pauseBot(bot.id, !bot.paused))} title={bot.paused ? "Let its jobs run again" : "Hold its jobs until you wake it"}>
             {bot.paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}{bot.paused ? "Wake" : "Pause"}
           </button>
@@ -110,7 +124,7 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
             <span title={bot.cwd}><Folder size={14} aria-hidden="true" />{compactPath(bot.cwd)}{bot.host ? <DeviceName host={bot.host} /> : null}</span>
             <span>{bot.memory === "keep" ? <MessagesSquare size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}{bot.memory === "keep" ? "Carries on its conversation" : "Starts fresh every time"}</span>
           </p>
-          {bot.brief ? <p className="bot-about-brief" title={bot.brief}>Always told: {bot.brief}</p> : null}
+          {system ? <p className="bot-about-system" title={system}>System prompt: {system}</p> : null}
         </div>
 
         {active ? <Screen bot={bot} run={active} now={now} onStop={() => void act(() => stopRun(active.id))} onOpen={open} /> : null}

@@ -6,8 +6,8 @@ import { fetchBots, type Bot, type BotAgent, type BotFields, type BotJob, type B
 // shows. The agent owns the data: every action goes there first and the list
 // is read again right after it.
 
-interface BotsState { loaded: boolean; error: string | null; rev: string | null; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
-export const useBots = create<BotsState>(() => ({ loaded: false, error: null, rev: null, bots: [], jobs: [], runs: [] }));
+interface BotsState { loaded: boolean; error: string | null; rev: string | null; system: string; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
+export const useBots = create<BotsState>(() => ({ loaded: false, error: null, rev: null, system: "", bots: [], jobs: [], runs: [] }));
 
 let reading: Promise<void> | null = null;
 export function refreshBots(): Promise<void> {
@@ -29,8 +29,8 @@ export type BotsView =
   | { kind: "today" }
   /** The crew itself: on a narrow window the list, on a wide one the day beside it. */
   | { kind: "crew" }
-  /** The crew on the user's phone (TelegramPage). */
-  | { kind: "telegram" }
+  /** The crew on the user's phone (TelegramPage); `own` is a bot to connect by a token. */
+  | { kind: "telegram"; own?: string }
   | { kind: "new"; draft?: BotDraft }
   | { kind: "bot"; id: string; draft?: BotDraft }
   | { kind: "edit"; id: string };

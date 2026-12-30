@@ -27,6 +27,7 @@
 //   running conversation the app records per pane: a restored pane then
 //   reopens exactly that conversation instead of the folder's last one.
 // - prompt: how a starting prompt is passed (`arg`, `flag` or `none`).
+// - system: how text is added to the agent's own system prompt, where it can be.
 // - detect: process rules for spotting the agent in a terminal (see
 //   matchAgentProcess); `programs` are names tmux shows as the pane command.
 // - account: the environment variable that picks another config folder (a
@@ -40,7 +41,12 @@
 // csh/tcsh expand history on "!" even inside single quotes, so each "!" is
 // written as \! between quoted runs: csh, sh, bash, zsh and fish all read
 // that as a literal "!".
+// Text with line breaks or backslashes (only a system prompt may have them) is
+// typed encoded: a line break would submit the command early, and fish reads
+// backslashes inside single quotes. csh is the one shell that cannot decode it.
+const base64 = text => btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""));
 const shellWord = value => /^[A-Za-z0-9_@%+=:,./-]+$/.test(String(value)) ? String(value)
+  : /[\n\t\\]/.test(String(value)) ? `"$(printf %s ${base64(String(value))} | base64 --decode)"`
   : `'${String(value).replace(/'/g, `'\\''`).replace(/!/g, `'\\!'`)}'`;
 
 const ASK = "ask";
@@ -102,6 +108,7 @@ export const SESSION_AGENTS = [
     // pane's session id (session-activity.js), so a restore reopens that one.
     resume: { kind: "continue-last", scope: "directory", args: ["-c"], byId: byId(["--resume"], UUID_ID, { anyFolder: true, restore: "claude" }) },
     prompt: { style: "arg" },
+    system: { flag: "--append-system-prompt" },
     install: [
       { method: "curl", command: "curl -fsSL https://claude.ai/install.sh | bash" },
       { method: "brew", command: "brew install --cask claude-code" },
@@ -141,6 +148,8 @@ export const SESSION_AGENTS = [
     // run in another folder than the conversation's, so it is run there.
     resume: { kind: "continue-last", scope: "directory", args: ["resume", "--last"], byId: byId(["resume"], UUID_ID) },
     prompt: { style: "arg" },
+    // Codex has no flag of its own for it; the key adds to its built-in instructions (codex debug prompt-input).
+    system: { flag: "-c", key: "developer_instructions" },
     install: [
       { method: "brew", command: "brew install --cask codex" },
       { method: "npm", command: "npm install -g @openai/codex" },
@@ -301,6 +310,7 @@ export const SESSION_AGENTS = [
     // a conversation of another folder is offered as a fork, so it is run there.
     resume: { kind: "continue-last", scope: "directory", args: ["--continue"], byId: byId(["--session"], UUID_ID) },
     prompt: { style: "arg", separator: "--" },
+    system: { flag: "--append-system-prompt" },
     install: [
       { method: "curl", command: "curl -fsSL https://pi.dev/install.sh | sh" },
       { method: "npm", command: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent" },
@@ -422,6 +432,7 @@ export const SESSION_AGENTS = [
     // packages/core/src/services/sessionService.ts).
     resume: { kind: "continue-last", scope: "directory", args: ["--continue"], byId: byId(["--resume"], "[0-9a-fA-F-]{32,36}") },
     prompt: { style: "flag", flag: "-i" },
+    system: { flag: "--append-system-prompt" },
     install: [
       { method: "npm", command: "npm install -g @qwen-code/qwen-code@latest" },
       { method: "brew", command: "brew install qwen-code" },
@@ -505,6 +516,7 @@ export const SESSION_AGENTS = [
     ],
     resume: { kind: "continue-last", scope: "directory", args: ["-c"] },
     prompt: { style: "arg" },
+    system: { flag: "--rules" },
     install: [
       { method: "curl", command: "curl -fsSL https://x.ai/cli/install.sh | bash" },
       { method: "npm", command: "npm install -g @xai-official/grok" },
@@ -570,6 +582,7 @@ export const SESSION_AGENTS = [
     // most recent session in the current folder.
     resume: { kind: "continue-last", scope: "directory", args: ["--resume", "--last"] },
     prompt: { style: "arg" },
+    system: { flag: "--append-system-prompt" },
     install: [
       { method: "curl", command: "curl -fsSL https://app.factory.ai/cli | sh" },
       { method: "brew", command: "brew install --cask droid" },
@@ -627,6 +640,7 @@ export const SESSION_AGENTS = [
     // `-c` loads the most recent conversation in the current directory.
     resume: { kind: "continue-last", scope: "directory", args: ["-c"] },
     prompt: { style: "arg" },
+    system: { flag: "--append-system-prompt" },
     install: [
       { method: "npm", command: "npm install -g @tencent-ai/codebuddy-code" },
       { method: "brew", command: "brew install Tencent-CodeBuddy/tap/codebuddy-code" },
@@ -850,6 +864,7 @@ export const SESSION_AGENTS = [
     // `-c` continues the most recent session for the current project.
     resume: { kind: "continue-last", scope: "directory", args: ["-c"] },
     prompt: { style: "flag", flag: "-i" },
+    system: { flag: "--append-system-prompt" },
     install: [{ method: "npm", command: "npm install -g @qoder-ai/qodercli" }],
     detect: {
       names: ["qodercli", "qoder"],
@@ -990,6 +1005,29 @@ export function agentTakesPrompt(agent) {
 // and must not start with "-", which an agent would read as a flag. Backslashes
 // are refused because fish treats \' inside single quotes as an escaped quote,
 // so a prompt like x\' ; cmd would end the quoting there and run cmd.
+/** Whether the agent can be started with text added to its system prompt. */
+export function agentTakesSystem(agent) {
+  return !!agent?.system;
+}
+
+export const SESSION_SYSTEM_MAX_LENGTH = 20000;
+
+/** Why a system prompt cannot be given, or null when it can. Unlike a starting prompt it may have several lines. */
+export function sessionSystemError(value) {
+  const valid = typeof value === "string" && value.trim().length > 0 && value.length <= SESSION_SYSTEM_MAX_LENGTH
+    && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(value);
+  return valid ? null : `System prompts have at most ${SESSION_SYSTEM_MAX_LENGTH} characters.`;
+}
+
+// Its value goes last among the flags. A config key takes a TOML string, which
+// JSON's is too. A text that opens with a list ("- Never push") gets a line
+// break first, or the agent would read it as a flag.
+function systemArgs({ system }, value) {
+  if (value === undefined) return [];
+  const text = value.trim();
+  return [system.flag, system.key ? `${system.key}=${JSON.stringify(text)}` : text.startsWith("-") ? `\n${text}` : text];
+}
+
 /** Why a starting prompt cannot be typed, or null when it can. */
 export function sessionPromptError(value) {
   if (typeof value === "string" && value.includes("\\")) return "The starting prompt can't contain backslashes.";
@@ -1011,7 +1049,7 @@ export function validSessionPrompt(value) {
  * conversation by its id, for an agent with `resume.byId`.
  */
 export function sessionAgentLaunch(value, restore = false) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["id", "mode", "resume", "prompt", "account", "session"].includes(key))) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["id", "mode", "resume", "prompt", "system", "account", "session"].includes(key))) {
     throw new Error("Choose a supported agent.");
   }
   const agent = sessionAgent(value.id);
@@ -1019,12 +1057,17 @@ export function sessionAgentLaunch(value, restore = false) {
   if (!agent || !selected) throw new Error("Choose a supported agent and mode.");
   if (value.account !== undefined && !validAgentAccount(agent, value.account)) throw new Error(`Choose a valid ${agent.label} account folder.`);
   if (value.resume !== undefined && typeof value.resume !== "boolean") throw new Error("Choose whether to continue the last conversation.");
+  if (value.system !== undefined) {
+    if (!agentTakesSystem(agent)) throw new Error(`${agent.label} does not take a system prompt.`);
+    const systemError = sessionSystemError(value.system);
+    if (systemError) throw new Error(systemError);
+  }
   if (value.session !== undefined) {
     if (!agent.resume.byId) throw new Error(`${agent.label} cannot reopen a conversation by its id.`);
     if (value.resume || value.prompt !== undefined) throw new Error("Reopen a conversation by its id without continuing the last one or a starting prompt.");
     if (!validAgentSessionId(agent, value.session)) throw new Error(`Choose a valid ${agent.label} conversation id.`);
     const { env } = sessionAgentLaunch({ id: agent.id, mode: selected.id, ...(value.account !== undefined ? { account: value.account } : {}) });
-    return { env, ...forVersion(selected, byIdArgv(agent, selected, value.session)) };
+    return { env, ...forVersion(selected, [...byIdArgv(agent, selected, value.session), ...systemArgs(agent, value.system)]) };
   }
   if (value.resume && !agentCanContinue(agent) && !(restore && agent.resume.lookup)) throw new Error(`${agent.label} cannot continue its last conversation from the command line.`);
   if (value.prompt !== undefined) {
@@ -1041,7 +1084,7 @@ export function sessionAgentLaunch(value, restore = false) {
   return {
     env: [...(value.account !== undefined ? [[agent.account.env, value.account]] : []), ...Object.entries(selected.env ?? {})],
     ...forVersion(selected, [agent.command, ...base, ...(value.resume ? agent.resume.args : agent.freshArgs),
-      ...(value.resume && agent.resume.kind === "by-id" ? [RESUME_SESSION] : []), ...modeArgs(selected), ...prompt]),
+      ...(value.resume && agent.resume.kind === "by-id" ? [RESUME_SESSION] : []), ...modeArgs(selected), ...systemArgs(agent, value.system), ...prompt]),
   };
 }
 

@@ -681,7 +681,10 @@ export async function probeSessionSnapshot(tmuxOptions, cache, scope) {
       const read = reads.get(readKey(process)) || cache.get(readKey(process));
       if (read.selectors) applyProcessSelectors(process, read.selectors);
       if (read.entrypoint !== undefined) process.entrypoint = read.entrypoint;
-      if (read.args !== undefined) process.args = read.args;
+      // ps joins the arguments with spaces, so a prompt with "-p" in it would
+      // look like a one-shot flag; the exact ones are used when they could be read.
+      const args = read.selectors?.argv ?? read.args;
+      if (args !== undefined) process.args = args;
     }
   }
   if (cache) {

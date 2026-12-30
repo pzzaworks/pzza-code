@@ -89,7 +89,7 @@ const WARM_WHILE_READ_MS = 60 * 60 * 1000;
 let usageReadAt = Date.now();
 let spendReadAt = Date.now();
 const repairMcp = createMcpRepair();
-const bots = createBots({ onNews: (news) => telegram.news(news) });
+const bots = createBots({ onNews: (news) => telegram.news(news), onGone: (bot) => void telegram.disconnect({ bot }).catch(() => {}) });
 const telegram = createTelegram({ bots });
 const appControl = createAppControl();
 const appControlRouter = createAppControlRouter(appControl, json);

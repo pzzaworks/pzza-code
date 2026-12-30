@@ -57,6 +57,13 @@ export interface SessionAgentPrompt {
   baseArgs?: readonly string[];
 }
 
+/** How text is added to the agent's own system prompt. */
+export interface SessionAgentSystem {
+  flag: string;
+  /** The flag sets this config key instead of taking the text itself. */
+  key?: string;
+}
+
 export interface SessionAgentInstall {
   method: "brew" | "npm" | "curl" | "uv";
   command: string;
@@ -123,6 +130,7 @@ export interface SessionAgentDefinition {
   modes: readonly SessionAgentMode[];
   resume: SessionAgentResume;
   prompt: SessionAgentPrompt;
+  system?: SessionAgentSystem;
   install: readonly SessionAgentInstall[];
   detect: SessionAgentDetect;
   /** Another config folder (a second account), picked with this environment variable. */
@@ -141,6 +149,8 @@ export interface SessionAgentChoice {
   mode: string;
   resume?: boolean;
   prompt?: string;
+  /** Text for the agent's own system prompt, for an agent with `system`. */
+  system?: string;
   /** The account folder the agent runs with (see validAgentAccount). */
   account?: string;
   /** A past conversation to reopen by its id (agents with resume.byId only). */
@@ -228,6 +238,9 @@ export function agentCanContinue(agent: SessionAgentDefinition | undefined): boo
 export function agentCanAutoResume(agent: SessionAgentDefinition | undefined): boolean;
 export const RESUME_SESSION: string;
 export function agentTakesPrompt(agent: SessionAgentDefinition | undefined): boolean;
+export function agentTakesSystem(agent: SessionAgentDefinition | undefined): boolean;
+export const SESSION_SYSTEM_MAX_LENGTH: number;
+export function sessionSystemError(value: unknown): string | null;
 export function sessionPromptError(value: unknown): string | null;
 export function validSessionPrompt(value: unknown): boolean;
 export function sessionAgentLaunch(value: unknown, restore?: boolean): SessionAgentLaunch;

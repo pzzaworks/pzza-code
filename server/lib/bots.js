@@ -1,5 +1,5 @@
 // Bots: named agents that work when asked and on a schedule. A bot is a
-// catalog agent with a mode, an account, a folder and standing instructions,
+// catalog agent with a mode, an account, a folder and a system prompt,
 // and it works in a tmux session of its own, so the user can open it as a tile
 // and take over at any time. This module keeps the bots, their jobs and their
 // runs, starts what is due and follows each run until the agent stops.
@@ -21,13 +21,13 @@ import { paneOutputActivity, sessionActivity, terminateSession } from "./tmux.js
 import { redactTerminalOutput } from "./terminal-redaction.js";
 import { agentLastWords, agentReply, lastMessageStart } from "./agent-last-words.js";
 import { createBotHistory, historyEntry } from "./bot-history.js";
-import { agentForProgram, agentTakesPrompt, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
+import { agentForProgram, agentTakesPrompt, agentTakesSystem, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
 import { freeLook, isBotMascot, isMascotColor } from "./bot-mascots.js";
 import { isTimeZone, nextBotRun, readBotSchedule } from "./bot-schedule.js";
 import { interruptSession, pasteText, pasteToSession, pressKeys, readChoices, readSessionScreen, screenAsks } from "./bot-terminal.js";
 
 export const BOT_LIMITS = {
-  bots: 60, jobs: 40, name: 40, brief: 2000, prompt: 6000, runs: 30, queued: 20,
+  bots: 60, jobs: 40, name: 40, brief: 8000, prompt: 6000, runs: 30, queued: 20,
   tailLines: 60, tailChars: 4000, replyLines: 240, replyChars: 12000, historyPage: 200, fileBytes: 64 * 1024 * 1024,
 };
 const TICK_MS = 4000;
@@ -77,6 +77,11 @@ function readAgent(value) {
   return { id: agent.id, mode: value.mode, ...(value.account !== undefined ? { account: value.account } : {}) };
 }
 
+function readSystem(value) {
+  if (typeof value !== "string" || value.length > BOT_LIMITS.brief) throw new BotError(`A system prompt can have at most ${BOT_LIMITS.brief} characters.`);
+  return pasteText(value);
+}
+
 function readFields(value) {
   const name = typeof value.name === "string" ? value.name.trim() : "";
   if (!name || name.length > BOT_LIMITS.name || CONTROL.test(name)) throw new BotError(`Give the bot a name of at most ${BOT_LIMITS.name} characters.`);
@@ -85,11 +90,10 @@ function readFields(value) {
   const { cwd } = value;
   if (typeof cwd !== "string" || cwd.length > 4096 || CONTROL.test(cwd) || !(cwd.startsWith("/") || cwd === "~" || cwd.startsWith("~/"))) throw new BotError("Choose the folder the bot works in.");
   const brief = value.brief ?? "";
-  if (typeof brief !== "string" || brief.length > BOT_LIMITS.brief) throw new BotError(`Standing instructions can have at most ${BOT_LIMITS.brief} characters.`);
   if (value.memory !== "keep" && value.memory !== "fresh") throw new BotError("Choose whether the bot keeps its conversation.");
   if (value.mascot !== undefined && !isBotMascot(value.mascot)) throw new BotError("Choose one of the mascots.");
   if (value.color !== undefined && !isMascotColor(value.color)) throw new BotError("Choose one of the colors.");
-  return { name, agent: readAgent(value.agent), host, cwd, brief: pasteText(brief), memory: value.memory, ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
+  return { name, agent: readAgent(value.agent), host, cwd, brief: readSystem(brief), memory: value.memory, ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
 }
 
 function readPrompt(value) {
@@ -99,14 +103,18 @@ function readPrompt(value) {
   return prompt;
 }
 
+/** A bot's whole system prompt: the one every bot has, then its own (`brief`). */
+export const botSystem = (bot, shared) => [shared, bot.brief].filter(Boolean).join("\n\n");
+
 /**
- * What the agent is told. Standing instructions open a new conversation and
- * are not repeated in it. A slash command goes alone, or the agent would read
- * it as text.
+ * What the agent is told. One that cannot be started with a system prompt
+ * reads it at the start of a new conversation instead, once. A slash command
+ * goes alone, or the agent would read it as text.
  */
-export function botMessage(bot, prompt, opening) {
-  if (!opening || !bot.brief || /^[/$!]/.test(prompt)) return prompt;
-  return `Your standing instructions: ${bot.brief}\n\nYour task now: ${prompt}`;
+export function botMessage(bot, shared, prompt, opening) {
+  const system = botSystem(bot, shared);
+  if (!opening || !system || agentTakesSystem(sessionAgent(bot.agent.id)) || /^[/$!]/.test(prompt)) return prompt;
+  return `Your standing instructions: ${system}\n\nYour task now: ${prompt}`;
 }
 
 /** The agent in a session's foreground, from its activity row. */
@@ -176,13 +184,14 @@ export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
       } catch (error) {
         // An unreadable file is kept aside, never overwritten by an empty list.
         if (error.code !== "ENOENT") { try { fs.renameSync(file, `${file}.unreadable-${Date.now()}`); } catch { /* left in place */ } }
-        return { bots: [], jobs: [], runs: [] };
+        return { system: "", bots: [], jobs: [], runs: [] };
       }
       const list = (key, read) => (isObject(value) && Array.isArray(value[key]) ? value[key].map(read).filter(Boolean) : []);
       const bots = list("bots", savedBot);
       for (const bot of bots) bot.mascot ??= freeLook(bots, () => 0).mascot;
       const known = new Set(bots.map(bot => bot.id));
-      return { bots, jobs: list("jobs", savedJob).filter(job => known.has(job.botId)), runs: list("runs", savedRun).filter(run => known.has(run.botId)) };
+      const system = isObject(value) && typeof value.system === "string" ? pasteText(value.system).slice(0, BOT_LIMITS.brief) : "";
+      return { system, bots, jobs: list("jobs", savedJob).filter(job => known.has(job.botId)), runs: list("runs", savedRun).filter(run => known.has(run.botId)) };
     },
     save(state) {
       const next = `${file}.${process.pid}.tmp`;
@@ -200,9 +209,10 @@ const DEVICE = {
   activity: sessionActivity, output: paneOutputActivity, paste: pasteToSession, screen: readSessionScreen, interrupt: interruptSession, press: pressKeys,
 };
 
-/** `onNews` hears of a run that ended or stopped to ask, for whoever has no window to show it. */
-export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random } = {}) {
+/** `onNews` hears of a run that ended or stopped to ask, for whoever has no window to show it; `onGone` of a deleted bot. */
+export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, onGone = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random } = {}) {
   const state = store.load();
+  state.system ??= "";
   // Answers carry this, so an unchanged list is not sent (or drawn) again.
   const boot = crypto.randomUUID();
   let revision = 1;
@@ -341,7 +351,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       }
       Object.assign(run, { state: "working", note: null, startedAt: now(), sentAt: now(), sawAgent: true });
       changed();
-      try { await device.paste(bot.host, bot.session, botMessage(bot, run.prompt, false)); }
+      try { await device.paste(bot.host, bot.session, botMessage(bot, state.system, run.prompt, false)); }
       catch (error) { settle(run, "failed", error.message); }
       return;
     }
@@ -357,15 +367,15 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       let name = base;
       for (let suffix = 2; taken.has(name); suffix++) name = `${base} ${suffix}`;
       const reopen = bot.memory === "keep" && !bot.renew && bot.conversation && definition.resume.byId ? bot.conversation : null;
-      const message = botMessage(bot, run.prompt, !reopen);
+      const system = botSystem(bot, state.system);
+      const message = botMessage(bot, state.system, run.prompt, !reopen);
       const line = message.replace(/\s*\n\s*/g, " ");
       // On the command line when the agent takes it there; otherwise typed once its input is ready.
       // An order of several lines is always typed, since a command line would join them into one.
-      const lines = /\n/.test(run.prompt) || /\n/.test(bot.brief);
-      const inline = !reopen && !lines && agentTakesPrompt(definition) && sessionPromptError(line) === null;
+      const inline = !reopen && !/\n/.test(run.prompt) && (message === run.prompt || !/\n/.test(system)) && agentTakesPrompt(definition) && sessionPromptError(line) === null;
       const created = await device.create({
         name, host: bot.host, cwd: bot.cwd,
-        agent: { ...bot.agent, ...(reopen ? { session: reopen } : inline ? { prompt: line } : {}) },
+        agent: { ...bot.agent, ...(system && agentTakesSystem(definition) ? { system } : {}), ...(reopen ? { session: reopen } : inline ? { prompt: line } : {}) },
       });
       Object.assign(bot, { session: name, renew: false, conversation: reopen });
       if (created.agentStarted === false) return settle(run, "failed", `${definition.label} could not be started in its session.`);
@@ -415,7 +425,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       Object.assign(run, { unsent: false, state: "working", note: null, sentAt: now() });
       watch.movedAt = now();
       changed();
-      try { await device.paste(bot.host, bot.session, botMessage(bot, run.prompt, !run.reopened)); }
+      try { await device.paste(bot.host, bot.session, botMessage(bot, state.system, run.prompt, !run.reopened)); }
       catch (error) { settle(run, "failed", error.message); }
       return;
     }
@@ -532,7 +542,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
   function snapshot(since) {
     const rev = `${boot}:${revision}`;
-    return since === rev ? { rev } : { rev, bots: state.bots.map(publicBot), jobs: state.jobs, runs: state.runs.map(publicRun) };
+    return since === rev ? { rev } : { rev, system: state.system, bots: state.bots.map(publicBot), jobs: state.jobs, runs: state.runs.map(publicRun) };
   }
 
   const handlers = {
@@ -559,6 +569,17 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       changed();
       return { id: bot.id };
     },
+    // The system prompt every bot has, before its own.
+    "/bots/system": (body) => {
+      onlyKeys(body, ["system"]);
+      const system = readSystem(body.system);
+      if (system === state.system) return { ok: true };
+      state.system = system;
+      // As for a bot's own: a conversation keeps the one it began with, so the next run begins another.
+      for (const bot of state.bots) bot.renew = bot.session !== null;
+      changed();
+      return { ok: true };
+    },
     "/bots/remove": async (body) => {
       onlyKeys(body, ["id", "closeSession"]);
       const bot = requireBot(body.id);
@@ -571,6 +592,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       state.bots = state.bots.filter(item => item !== bot);
       state.jobs = state.jobs.filter(job => job.botId !== bot.id);
       state.runs = state.runs.filter(run => run.botId !== bot.id);
+      onGone(bot.id);
       try { history.forget(bot.id); } catch (error) { log(`PzzaCode agent: could not clear the bot's history (${error.code ?? error.message})`); }
       changed();
       return { ok: true };

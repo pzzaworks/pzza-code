@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import {
-  RESUME_SESSION, SESSION_AGENTS, SESSION_AGENT_IDS, agentCanAutoResume, agentCanContinue, agentForProgram, agentTakesPrompt,
+  RESUME_SESSION, SESSION_AGENTS, SESSION_AGENT_IDS, agentCanAutoResume, agentCanContinue, agentForProgram, agentTakesPrompt, agentTakesSystem,
   defaultSessionAgentMode, sessionAgent, sessionAgentCommand, sessionAgentMode, sessionAgentResumeAllowlist,
   agentBinaryAllowed, agentBinaryPathRules, sessionAgentResumeCommand, sessionPromptError, validSessionPrompt,
 } from "../lib/session-agents.js";
@@ -413,4 +415,36 @@ test("a past conversation reopens by its id only in the agent's own id shape", a
   // The by-id form never reaches the native restore allowlist.
   assert.equal(readFileSync(NATIVE_CATALOG_PATH, "utf8"), nativeAgentCatalog(), "run node scripts/agent-catalog.mjs");
   assert.ok(!sessionAgentResumeAllowlist().some(entry => /--resume [0-9a-f]{8}-|--session /.test(entry.command)));
+});
+
+test("a system prompt goes to the agents that take one, whole and never as a flag", () => {
+  const system = "Fix the code, never the test.";
+  const lines = Object.fromEntries(SESSION_AGENTS.filter(agentTakesSystem).map(agent => [agent.id, sessionAgentCommand({ id: agent.id, mode: agent.defaultMode, system, prompt: "go" })]));
+  assert.deepEqual(Object.keys(lines).sort(), ["claude", "codebuddy", "codex", "droid", "grok", "pi", "qoder", "qwen"]);
+  assert.equal(lines.claude, `claude --permission-mode manual --append-system-prompt '${system}' go`);
+  assert.equal(lines.codex, `codex --sandbox read-only --ask-for-approval on-request -c 'developer_instructions="${system}"' go`);
+  assert.ok(lines.pi.endsWith(` --append-system-prompt '${system}' -- go`));
+  assert.ok(lines.grok.includes(` --rules '${system}' go`));
+  const uuid = "0123abcd-4567-89ab-cdef-0123456789ab";
+  assert.equal(sessionAgentCommand({ id: "claude", mode: "plan", session: uuid, system }), `claude --resume ${uuid} --permission-mode plan --append-system-prompt '${system}'`);
+  assert.throws(() => sessionAgentCommand({ id: "opencode", mode: "auto", system }), /does not take a system prompt/);
+  for (const bad of ["", "  ", "bell\u0007", "x".repeat(20001), 5]) assert.throws(() => sessionAgentCommand({ id: "claude", mode: "plan", system: bad }), /System prompts/);
+});
+
+test("a system prompt of several lines reaches the agent unchanged in the login shells", () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "pzza-system-"));
+  try {
+    for (const name of ["claude", "codex"]) writeFileSync(path.join(folder, name), "#!/bin/sh\nprintf '%s\\0' \"$@\"\n", { mode: 0o755 });
+    const system = "- It's \"yours\": $HOME `id` $(id)\n- C:\\new\\'x!\n\n\tKısa yaz 🍕";
+    for (const shell of ["/bin/zsh", "/bin/bash", "/bin/sh", "/opt/homebrew/bin/fish", "/usr/bin/fish"].filter(existsSync)) {
+      const run = (choice) => {
+        const line = sessionAgentCommand(choice);
+        assert.ok(!line.includes("\n"));
+        return execFileSync(shell, ["-c", line], { encoding: "utf8", env: { PATH: `${folder}:/usr/bin:/bin`, HOME: folder } }).split("\0").slice(0, -1);
+      };
+      assert.deepEqual(run({ id: "claude", mode: "plan", system, prompt: "go" }), ["--permission-mode", "plan", "--append-system-prompt", `\n${system}`, "go"], shell);
+      const codex = run({ id: "codex", mode: "auto", system });
+      assert.deepEqual([codex.at(-2), JSON.parse(codex.at(-1).replace("developer_instructions=", ""))], ["-c", system], shell);
+    }
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });

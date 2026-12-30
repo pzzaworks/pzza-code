@@ -6,89 +6,99 @@ import { HAS_TAURI } from "../tauriEnv";
 import { useBots } from "./botStore";
 import { botPhoto } from "./portrait";
 
-// The user's Telegram link as the device agent has it (server/lib/telegram.js).
+// Which bots are on the user's Telegram, each in a chat of its own, as the
+// device agent has it (server/lib/telegram.js).
 
-export type TelegramStatus =
-  | { state: "off"; problem: string | null }
-  | {
-    state: "pairing"; way: "managed" | "own";
-    /** create: the user makes the bot in Telegram. start: they open it and press Start. */
-    step: "create" | "start";
-    url: string;
-    /** The letters the manager bot shows as well. */
-    check: string | null; username: string | null;
-  }
-  | {
-    state: "on"; username: string; owner: string; problem: string | null;
-    /** The bot whose name and picture it has, null when it keeps its own; done once Telegram shows them. */
-    face: { bot: string | null; done: boolean };
-  };
-
+export interface TelegramChat {
+  bot: string; username: string; owner: string; problem: string | null;
+  /** Whether its Telegram bot has the bot's name and picture; done once Telegram shows them. */
+  face: { on: boolean; done: boolean };
+}
+export interface TelegramPairing {
+  bot: string;
+  /** create: the user makes the bot in Telegram. start: they open it and press Start. */
+  step: "create" | "start";
+  url: string;
+  /** The letters the manager bot shows as well. */
+  check: string | null; username: string | null;
+}
 interface TelegramState {
-  status: TelegramStatus | null;
+  loaded: boolean;
+  chats: TelegramChat[];
+  /** The bot being connected; one at a time. */
+  pairing: TelegramPairing | null;
+  /** Why the last one was not connected. */
+  failure: { bot: string; text: string } | null;
   /** Whether PzzaCode's own bot can be reached to make one; null until asked. */
   managed: boolean | null;
-  /** Why the Telegram bot does not look like the one picked for it. */
-  faceProblem: string | null;
+  /** Why a Telegram bot does not look like its bot, by the bot. */
+  faceProblems: Readonly<Record<string, string>>;
 }
-export const useTelegram = create<TelegramState>(() => ({ status: null, managed: null, faceProblem: null }));
+export const useTelegram = create<TelegramState>(() => ({ loaded: false, chats: [], pairing: null, failure: null, managed: null, faceProblems: {} }));
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
-function readStatus(value: unknown): TelegramStatus {
-  if (isRecord(value)) {
-    const username = text(value.username), url = text(value.url), problem = text(value.problem);
-    if (value.state === "on" && username) return { state: "on", username, owner: text(value.owner) ?? "", problem, face: isRecord(value.face) ? { bot: text(value.face.bot), done: value.face.done === true } : { bot: null, done: true } };
-    if (value.state === "pairing" && url?.startsWith("https://t.me/")) {
-      return { state: "pairing", way: value.way === "own" ? "own" : "managed", step: value.step === "create" ? "create" : "start", url, check: text(value.check), username };
-    }
-    if (value.state === "off") return { state: "off", problem };
-  }
-  throw new Error("Telegram is unavailable right now.");
+function readChat(value: unknown): TelegramChat[] {
+  if (!isRecord(value)) return [];
+  const bot = text(value.bot), username = text(value.username);
+  if (!bot || !username) return [];
+  return [{ bot, username, owner: text(value.owner) ?? "", problem: text(value.problem), face: isRecord(value.face) ? { on: value.face.on === true, done: value.face.done === true } : { on: false, done: true } }];
+}
+function readPairing(value: unknown): TelegramPairing | null {
+  if (!isRecord(value)) return null;
+  const bot = text(value.bot), url = text(value.url);
+  return bot && url?.startsWith("https://t.me/") ? { bot, step: value.step === "create" ? "create" : "start", url, check: text(value.check), username: text(value.username) } : null;
 }
 
 /** Set by a click on Connect: its next step then opens by itself too, on this machine. */
 let opening = false;
 function take(value: unknown): void {
-  const before = useTelegram.getState().status;
-  const status = readStatus(value);
-  useTelegram.setState({ status, ...(isRecord(value) && typeof value.managed === "boolean" ? { managed: value.managed } : {}) });
-  if (status.state === "on") void wearFace(status.face);
-  if (status.state !== "pairing") opening = false;
-  else if (opening && (before?.state !== "pairing" || before.url !== status.url)) openTelegram(status.url);
+  if (!isRecord(value) || !Array.isArray(value.bots)) throw new Error("Telegram is unavailable right now.");
+  const before = useTelegram.getState().pairing;
+  const chats = value.bots.flatMap(readChat), pairing = readPairing(value.pairing);
+  const failure = isRecord(value.failure) ? { bot: text(value.failure.bot) ?? "", text: text(value.failure.text) ?? "" } : null;
+  useTelegram.setState({ loaded: true, chats, pairing, failure, ...(typeof value.managed === "boolean" ? { managed: value.managed } : {}) });
+  for (const chat of chats) void wearFace(chat);
+  if (!pairing) opening = false;
+  else if (opening && before?.url !== pairing.url) openTelegram(pairing.url);
 }
 
-/** What was sent last, so one that Telegram refused is not sent over and over. */
-let sent = "";
-/** Gives the Telegram bot the name and picture of the bot picked for it. */
-async function wearFace({ bot: id, done }: { bot: string | null; done: boolean }): Promise<void> {
-  const bot = useBots.getState().bots.find((item) => item.id === id);
-  if (done) { sent = ""; useTelegram.setState({ faceProblem: null }); }
-  if (done || !bot) return;
-  const picture = pictureOf(bot), look = JSON.stringify([bot.id, bot.name, picture]);
-  if (look === sent) return;
-  sent = look;
-  useTelegram.setState({ faceProblem: null });
-  try { take(await telegramRequest("/wear", { bot: bot.id, picture, photo: await botPhoto(bot) })); }
-  catch (cause) { if (sent === look) useTelegram.setState({ faceProblem: cause instanceof Error ? cause.message : "The new name and picture did not reach Telegram." }); }
+/** What was sent last for each bot, so one that Telegram refused is not sent over and over. */
+const sent = new Map<string, string>();
+function faceProblem(bot: string, problem: string | null): void {
+  const { [bot]: before, ...others } = useTelegram.getState().faceProblems;
+  if ((before ?? null) !== problem) useTelegram.setState({ faceProblems: problem ? { ...others, [bot]: problem } : others });
 }
-export async function pickFace(bot: string | null): Promise<void> { sent = ""; take(await telegramRequest("/face", { bot })); }
-export async function retryFace(): Promise<void> { sent = ""; await refreshTelegram(); }
+/** Gives a bot's Telegram bot its name and picture. */
+async function wearFace({ bot: id, face }: TelegramChat): Promise<void> {
+  const bot = useBots.getState().bots.find((item) => item.id === id);
+  if (face.done) { sent.delete(id); faceProblem(id, null); }
+  if (face.done || !bot) return;
+  const picture = pictureOf(bot), look = JSON.stringify([bot.name, picture]);
+  if (look === sent.get(id)) return;
+  sent.set(id, look);
+  faceProblem(id, null);
+  try { take(await telegramRequest("/wear", { bot: id, picture, photo: await botPhoto(bot) })); }
+  catch (cause) { if (sent.get(id) === look) faceProblem(id, cause instanceof Error ? cause.message : "The new name and picture did not reach Telegram."); }
+}
+export async function pickFace(bot: string, on: boolean): Promise<void> { sent.delete(bot); take(await telegramRequest("/face", { bot, on })); }
+export async function retryFace(bot: string): Promise<void> { sent.delete(bot); await refreshTelegram(); }
 
 export async function refreshTelegram(ways = false): Promise<void> {
   // An agent that does not answer already shows as the window's own error.
   await telegramRequest(ways ? "?ways" : "").then(take).catch(() => {});
 }
-/** Without a token PzzaCode's manager bot makes the bot. */
-export async function connectTelegram(token?: string): Promise<void> {
+/** Without a token PzzaCode's manager bot makes the Telegram bot. */
+export async function connectTelegram(bot: string, token?: string): Promise<void> {
   opening = true;
-  try { take(await telegramRequest("/connect", token === undefined ? {} : { token })); }
+  try { take(await telegramRequest("/connect", { bot, ...(token === undefined ? {} : { token }) })); }
   catch (cause) { opening = false; throw cause; }
 }
 export async function cancelTelegram(): Promise<void> { take(await telegramRequest("/cancel", {})); }
-export async function disconnectTelegram(): Promise<void> { take(await telegramRequest("/disconnect", {})); }
+export async function disconnectTelegram(bot: string): Promise<void> { take(await telegramRequest("/disconnect", { bot })); }
 
+export const chatUrl = (chat: TelegramChat): string => `https://t.me/${chat.username}`;
 export function openTelegram(url: string): void {
   if (HAS_TAURI) void openUrl(url).catch(() => { /* the code beside the button does the same */ });
   else window.open(url, "_blank", "noopener,noreferrer");

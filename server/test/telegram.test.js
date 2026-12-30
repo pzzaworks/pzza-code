@@ -12,19 +12,19 @@ import { checkWord, createLinkStore, createTelegram } from "../lib/telegram.js";
 import { createTokenStore, telegramCall, TelegramError } from "../lib/telegram-api.js";
 import { createRelay } from "../../telegram-relay/relay.js";
 
-const TOKEN = `123456789:${"A".repeat(35)}`;
+const TOKEN = `123456789:${"A".repeat(35)}`, OTHER = `223456789:${"C".repeat(35)}`;
 const OWNER = { id: 42, first_name: "Sam", is_bot: false };
 const CLAUDE_ASKS = ["⏺ Bash(npm test)", "", " Bash command", "   npm test", " Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again for npm test", "   3. No, and tell it what to do differently (esc)", "", " Esc to cancel"];
 const until = async (check, what) => { for (let turn = 0; turn < 400; turn++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 5)); } assert.fail(`never happened: ${what}`); };
 
-/** Telegram as one bot sees it: updates to hand out, and every call made. */
-function fakeTelegram() {
+/** Telegram as one of its bots sees it: updates to hand out, and every call made. */
+function fakeTelegram(own = TOKEN, username = "nightcrew_bot") {
   const calls = [], queue = [];
   let next = 1, wake = () => {};
   const call = async (token, method, params = {}, { signal, files } = {}) => {
-    if (token !== TOKEN) throw new TelegramError("Unauthorized", 401);
+    if (token !== own) throw new TelegramError("Unauthorized", 401);
     if (method !== "getUpdates") calls.push([method, params, files]);
-    if (method === "getMe") return { id: 1, username: "nightcrew_bot" };
+    if (method === "getMe") return { id: 1, username };
     if (method === "getWebhookInfo") return { url: "" };
     if (method === "sendMessage") return { message_id: 1000 + calls.length };
     if (method !== "getUpdates") return true;
@@ -41,7 +41,8 @@ function fakeTelegram() {
   return { call, calls, write, tap, sent };
 }
 
-function setup({ saved = { username: "nightcrew_bot", owner: { id: 42, name: "Sam" }, offset: 0, talk: null, about: [] }, ...options } = {}) {
+/** `on` names the bots that are on Telegram: the first with TOKEN, the second with OTHER. */
+function setup({ on = ["Nightwatch"], crew = null, ...options } = {}) {
   const world = { sessions: new Map(), pressed: [], pasted: [], onPress: () => {} };
   const device = {
     create: async (body) => { world.sessions.set(body.name, { epoch: 1, status: "busy", screen: ["ready"] }); return { agentStarted: true }; },
@@ -55,17 +56,26 @@ function setup({ saved = { username: "nightcrew_bot", owner: { id: 42, name: "Sa
   };
   const clock = { now: Date.now() };
   let telegram;
-  const bots = createBots({ store: { load: () => ({ bots: [], jobs: [], runs: [] }), save: () => {} }, device, now: () => clock.now, log: () => {}, onNews: (item) => telegram.news(item), settleScreen: async () => {} });
-  const phone = fakeTelegram();
-  const kept = { link: saved, token: saved ? TOKEN : null };
+  const bots = createBots({ store: { load: () => ({ bots: [], jobs: [], runs: [] }), save: () => {} }, device, now: () => clock.now, log: () => {}, onNews: (item) => telegram.news(item), onGone: (bot) => void telegram.disconnect({ bot }), settleScreen: async () => {} });
+  const phone = fakeTelegram(), second = fakeTelegram(OTHER, "scribe_bot");
+  const ids = {};
+  const add = (name) => (ids[name] = bots.handle("/bots/save", { name, agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep" }).id);
+  const kept = { links: {}, tokens: new Map(crew ? [[null, TOKEN]] : []) };
+  const linkOf = (username) => ({ username, owner: { id: 42, name: "Sam" }, offset: 0, face: true, worn: { name: null, picture: null } });
   telegram = createTelegram({
-    bots, call: phone.call, log: () => {}, wait: () => new Promise(resolve => setTimeout(resolve, 5)),
-    store: { load: () => kept.link && structuredClone(kept.link), save: (link) => { kept.link = link && structuredClone(link); } },
-    tokens: { read: async () => kept.token, write: async (token) => { kept.token = token; }, remove: async () => { kept.token = null; } }, ...options,
+    bots, call: (token, ...rest) => (token === OTHER ? second : phone).call(token, ...rest), log: () => {}, wait: () => new Promise(resolve => setTimeout(resolve, 5)),
+    store: {
+      load: () => {
+        if (crew) return { links: {}, crew: { bot: ids[crew] ?? null, link: linkOf("nightcrew_bot") } };
+        on.forEach((name, index) => { if (ids[name]) { kept.links[ids[name]] = linkOf(index ? "scribe_bot" : "nightcrew_bot"); kept.tokens.set(ids[name], index ? OTHER : TOKEN); } });
+        return { links: structuredClone(kept.links), crew: null };
+      },
+      save: (links) => { kept.links = structuredClone(links); },
+    },
+    tokens: { read: async (bot) => kept.tokens.get(bot) ?? null, write: async (bot, token) => { kept.tokens.set(bot, token); }, remove: async (bot) => { kept.tokens.delete(bot); } }, ...options,
   });
-  const add = (name) => bots.handle("/bots/save", { name, agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep" }).id;
   const step = async (ms = 4000) => { clock.now += ms; await bots.tick(); };
-  return { bots, telegram, phone, world, kept, clock, add, step };
+  return { bots, telegram, phone, second, world, kept, clock, ids, add, step };
 }
 
 test("an order from the phone reaches its bot, and its last words come back", async () => {
@@ -87,10 +97,6 @@ test("an order from the phone reaches its bot, and its last words come back", as
   phone.tap(news.reply_markup.inline_keyboard[0][0].callback_data);
   await until(() => phone.sent().length === 3, "the full output");
   assert.match(phone.sent()[2].text, /Bash\(npm test\)/);
-  // A reply to a bot's message goes to that bot.
-  phone.write("now lint", { reply_to_message: { message_id: 1000 + phone.calls.findIndex(([, params]) => params === news) + 1 } });
-  await until(() => bots.snapshot().runs.length === 2, "the reply became an order");
-  assert.equal(bots.snapshot().runs[1].prompt, "now lint");
   await telegram.stop();
 });
 
@@ -110,19 +116,72 @@ test("only the owner, in their own chat, is listened to", async () => {
   await telegram.stop();
 });
 
-test("without a name the order goes to whoever is picked", async () => {
-  const { bots, telegram, phone, add } = setup();
-  add("Nightwatch"); const scribe = add("Scribe");
+test("every bot has a chat of its own: orders, news and buttons stay with it", async () => {
+  const { bots, telegram, phone, second, world, ids, add, step } = setup({ on: ["Nightwatch", "Scribe"] });
+  add("Nightwatch"); add("Scribe"); add("Gardener");
   await telegram.start();
-  phone.write("write the release notes");
-  await until(() => phone.sent().length === 1, "the question");
-  assert.deepEqual(phone.sent()[0].reply_markup.inline_keyboard.map(row => row[0].text), ["Nightwatch", "Scribe"]);
-  phone.tap(`k:${scribe}`, { message: { reply_to_message: { message_id: 3, text: "write the release notes" } } });
+  assert.deepEqual(telegram.status().bots.map(chat => [chat.bot, chat.username]), [[ids.Nightwatch, "nightcrew_bot"], [ids.Scribe, "scribe_bot"]]);
+  phone.write("run the tests");
+  second.write("write the release notes");
+  await until(() => phone.sent().length === 1 && second.sent().length === 1, "both are confirmed");
+  assert.deepEqual(Object.fromEntries(bots.snapshot().runs.map(run => [run.botId, run.prompt])), { [ids.Nightwatch]: "run the tests", [ids.Scribe]: "write the release notes" });
+  // Nor does a button of one bot reach another.
+  const other = bots.snapshot().runs.find(run => run.botId === ids.Scribe).id;
+  phone.tap(`s:${other}`); phone.tap(`c:${ids.Scribe}`); phone.tap(`q:${ids.Scribe}:mark:0`);
+  await until(() => phone.calls.filter(([method]) => method === "answerCallbackQuery").length === 3, "the taps");
+  assert.equal(phone.sent().length, 1);
+  assert.equal(bots.snapshot().runs.find(run => run.id === other).endedAt, null);
+  bots.handle("/bots/ask", { id: ids.Gardener, prompt: "Weed" });
+  await step(); await step();
+  for (const name of ["Scribe", "Gardener"]) Object.assign(world.sessions.get(name), { status: "idle", epoch: 2, screen: [`⏺ ${name} has finished.`] });
+  await step(); await step();
+  await until(() => second.sent().length === 2, "Scribe's news");
+  assert.match(second.sent()[1].text, /Scribe has finished/);
+  assert.equal(phone.sent().length, 1, "news of the others does not come here");
+  await telegram.stop();
+});
+
+test("a slash command that is not the chat's own goes to the agent", async () => {
+  const { bots, telegram, phone, add } = setup();
+  add("Nightwatch");
+  await telegram.start();
+  phone.write("/status");
+  await until(() => phone.sent().length === 1, "the status");
+  assert.match(phone.sent()[0].text, /Nightwatch<\/b> \(Claude Code\)\nFree/);
+  phone.write("/compact keep the plan");
   await until(() => bots.snapshot().runs.length === 1, "the order");
-  assert.equal(bots.snapshot().runs[0].botId, scribe);
-  phone.write("and the changelog");
-  await until(() => bots.snapshot().runs.length === 2, "it stays with that bot");
-  assert.equal(bots.snapshot().runs[1].botId, scribe);
+  assert.equal(bots.snapshot().runs[0].prompt, "/compact keep the plan");
+  assert.ok(phone.calls.find(([method]) => method === "setMyCommands")[1].commands.some(item => item.command === "status"), "Telegram offers them");
+  await telegram.stop();
+});
+
+test("the chat all bots shared goes on as that of the bot it looked like", async () => {
+  const { telegram, phone, kept, ids, add } = setup({ crew: "Scribe" });
+  add("Nightwatch"); add("Scribe");
+  await telegram.start();
+  assert.deepEqual(Object.keys(kept.links), [ids.Scribe]);
+  assert.deepEqual([...kept.tokens], [[ids.Scribe, TOKEN]]);
+  phone.write("/status");
+  await until(() => phone.sent().length === 1, "it still listens");
+  assert.match(phone.sent()[0].text, /Scribe/);
+  await telegram.stop();
+  // A Keychain that does not answer costs nothing: the next start tries again.
+  const locked = setup({ crew: "Scribe", tokens: { read: async () => null, write: async () => assert.fail("nothing to write"), remove: async () => assert.fail("nothing is thrown away") } });
+  locked.add("Scribe");
+  await locked.telegram.start();
+  assert.deepEqual([locked.telegram.status().bots, locked.kept.links], [[], {}]);
+  await locked.telegram.stop();
+});
+
+test("a deleted bot leaves Telegram, and the others stay", async () => {
+  const { bots, telegram, phone, second, kept, ids, add } = setup({ on: ["Nightwatch", "Scribe"] });
+  add("Nightwatch"); add("Scribe");
+  await telegram.start();
+  await bots.handle("/bots/remove", { id: ids.Nightwatch });
+  await until(() => phone.sent().length === 1, "the goodbye");
+  assert.deepEqual([Object.keys(kept.links), [...kept.tokens.keys()]], [[ids.Scribe], [ids.Scribe]]);
+  second.write("/status");
+  await until(() => second.sent().length === 1, "Scribe still listens");
   await telegram.stop();
 });
 
@@ -192,61 +251,61 @@ test("a stop that waited for this machine to wake does nothing", async () => {
 });
 
 test("a pasted token belongs to whoever opens the bot with the code", async () => {
-  const { telegram, phone, kept, add } = setup({ saved: null });
-  add("Nightwatch");
+  const { telegram, phone, kept, add } = setup({ on: [] });
+  const bot = add("Nightwatch"), scribe = add("Scribe");
   await telegram.start();
-  await assert.rejects(telegram.connect({ token: "hello" }), /not a bot token/);
-  await assert.rejects(telegram.connect({ token: `987654321:${"B".repeat(35)}` }), /does not know this token/);
-  await telegram.connect({ token: ` ${TOKEN} ` });
-  const { url, step } = telegram.status();
-  assert.equal(step, "start");
+  await assert.rejects(telegram.connect({ bot, token: "hello" }), /not a bot token/);
+  await assert.rejects(telegram.connect({ bot, token: `987654321:${"B".repeat(35)}` }), /does not know this token/);
+  await assert.rejects(telegram.connect({ bot: "gone", token: TOKEN }), /no longer there/);
+  await telegram.connect({ bot, token: ` ${TOKEN} ` });
+  const { url, step, bot: whose } = telegram.status().pairing;
+  assert.deepEqual([step, whose], ["start", bot]);
   assert.match(url, /^https:\/\/t\.me\/nightcrew_bot\?start=[\w-]{32}$/);
-  assert.equal(kept.token, null, "nothing is kept before the owner is known");
+  assert.equal(kept.tokens.size, 0, "nothing is kept before the owner is known");
   const code = url.split("=")[1];
   phone.write("/start", { from: { id: 66, first_name: "Eve", is_bot: false } });
   phone.write("/start wrong", { from: { id: 66, first_name: "Eve", is_bot: false } });
   phone.write(`/start ${code}`);
-  await until(() => telegram.status().state === "on", "connected");
-  assert.deepEqual(kept.link.owner, { id: 42, name: "Sam" });
-  assert.equal(kept.token, TOKEN);
-  assert.deepEqual(telegram.status().face, { bot: null, done: true }, "a bot of their own keeps its name and picture");
-  assert.ok(!JSON.stringify(kept.link).includes(TOKEN));
+  await until(() => telegram.status().bots.length === 1, "connected");
+  assert.deepEqual(kept.links[bot].owner, { id: 42, name: "Sam" });
+  assert.deepEqual([...kept.tokens], [[bot, TOKEN]]);
+  assert.deepEqual(telegram.status().bots[0].face, { on: false, done: true }, "a bot of their own keeps its name and picture");
+  assert.ok(!JSON.stringify(kept.links).includes(TOKEN));
   await until(() => telegram.listening(), "listening");
-  await telegram.disconnect();
-  assert.equal(kept.link, null);
-  assert.equal(kept.token, null);
-  assert.equal(telegram.status().state, "off");
+  await assert.rejects(telegram.connect({ bot, token: TOKEN }), /on Telegram already/);
+  await assert.rejects(telegram.connect({ bot: scribe, token: TOKEN }), /already belongs to Nightwatch/);
+  await telegram.disconnect({ bot });
+  assert.deepEqual([kept.links, kept.tokens.size, telegram.status()], [{}, 0, { bots: [], pairing: null, failure: null }]);
   await telegram.stop();
 });
 
-test("the Telegram bot has the name and picture of the bot picked for it", async () => {
+test("a Telegram bot has the name and picture of its bot", async () => {
   const { bots, telegram, phone, kept, add } = setup();
   const photo = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64");
   const looks = () => phone.calls.filter(([method]) => /^setMy(Name|ProfilePhoto)$/.test(method));
-  const first = add("Nightwatch"), second = add("Scribe");
-  const bot = (id) => bots.snapshot().bots.find(item => item.id === id);
+  const id = add("Nightwatch"), scribe = add("Scribe");
+  const bot = () => bots.snapshot().bots.find(item => item.id === id);
+  const face = () => telegram.status().bots[0].face;
+  const wear = (more = {}) => telegram.handle("/telegram/wear", { bot: id, picture: pictureOf(bot()), photo, ...more });
   await telegram.start();
-  assert.deepEqual(telegram.status().face, { bot: first, done: false }, "the first bot unless another is picked");
-  await assert.rejects(telegram.wearFace({ bot: first, picture: pictureOf(bot(first)), photo: "aGVsbG8=" }), /not a JPEG/);
-  await telegram.wearFace({ bot: first, picture: pictureOf(bot(first)), photo });
+  assert.deepEqual(face(), { on: true, done: false });
+  await assert.rejects(wear({ photo: "aGVsbG8=" }), /not a JPEG/);
+  await wear();
   assert.deepEqual(looks().map(([method]) => method), ["setMyName", "setMyProfilePhoto"]);
   assert.deepEqual(looks()[0][1], { name: "Nightwatch" });
   assert.deepEqual(looks()[1][1], { photo: { type: "static", photo: "attach://face" } });
   assert.deepEqual(looks()[1][2].face, Buffer.from(photo, "base64"));
-  assert.equal(telegram.status().face.done, true);
+  assert.equal(face().done, true);
   // A new name alone leaves the picture as it is.
-  bots.handle("/bots/save", { id: first, name: "Night shift", mascot: bot(first).mascot, agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep" });
-  assert.equal(telegram.status().face.done, false);
-  await telegram.wearFace({ bot: first, picture: pictureOf(bot(first)), photo });
+  bots.handle("/bots/save", { id, name: "Night shift", mascot: bot().mascot, agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep" });
+  assert.equal(face().done, false);
+  await wear({ picture: "an older look" });
+  assert.equal(looks().length, 2, "a picture of the one before is not used");
+  await wear();
   assert.deepEqual(looks().slice(2).map(([method, params]) => [method, params.name]), [["setMyName", "Night shift"]]);
-  telegram.pickFace({ bot: second });
-  await telegram.wearFace({ bot: first, picture: pictureOf(bot(first)), photo });
-  assert.equal(looks().length, 3, "a picture of the one before is not used");
-  assert.deepEqual(telegram.status().face, { bot: second, done: false });
-  assert.throws(() => telegram.pickFace({ bot: "gone" }), /no longer there/);
-  telegram.pickFace({ bot: null });
-  assert.deepEqual(telegram.status().face, { bot: null, done: true });
-  assert.equal(kept.link.face, null);
+  telegram.handle("/telegram/face", { bot: id, on: false });
+  assert.deepEqual([face(), kept.links[id].face], [{ on: false, done: true }, false]);
+  assert.throws(() => telegram.handle("/telegram/face", { bot: scribe, on: true }), /Connect this bot/);
   await telegram.stop();
 });
 
@@ -264,7 +323,8 @@ test("a picture travels to Telegram as a file its parameters point at", async (t
 });
 
 test("the background worker stays while Telegram is connected", async () => {
-  const { bots, telegram, clock } = setup();
+  const { bots, telegram, clock, add } = setup();
+  add("Nightwatch");
   await telegram.start();
   let pauses = 0;
   const next = await workThrough(bots, { listening: telegram.listening, ended: () => pauses === 5, pause: async () => { pauses++; }, now: () => clock.now });
@@ -299,10 +359,11 @@ const made = (from = OWNER) => ({ message: { message_id: 2, from, chat: { id: fr
 test("one click: the manager makes the bot and its token reaches this PzzaCode once", async () => {
   await withRelay(async ({ relay, asked, address }) => {
     await until(() => asked.some(([method]) => method === "getUpdates"), "the manager is up");
-    const { telegram, phone, kept } = setup({ saved: null, relay: address });
+    const { telegram, phone, kept, add } = setup({ on: [], relay: address });
+    const bot = add("Nightwatch");
     await telegram.start();
-    await telegram.connect({});
-    const first = telegram.status();
+    await telegram.connect({ bot });
+    const first = telegram.status().pairing;
     assert.equal(first.step, "create");
     const code = first.url.split("start=")[1];
     assert.equal(first.check, checkWord(code));
@@ -316,10 +377,10 @@ test("one click: the manager makes the bot and its token reaches this PzzaCode o
     assert.ok(!asked.some(([method]) => method === "getManagedBotToken"));
     await relay.onUpdate(made());
     assert.deepEqual(asked.find(([method]) => method === "setManagedBotAccessSettings")[1], { user_id: 777, is_access_restricted: true });
-    await until(() => telegram.status().step === "start", "the token arrived");
-    phone.write(`/start ${telegram.status().url.split("start=")[1]}`);
-    await until(() => telegram.status().state === "on", "connected");
-    assert.equal(kept.token, TOKEN);
+    await until(() => telegram.status().pairing?.step === "start", "the token arrived");
+    phone.write(`/start ${telegram.status().pairing.url.split("start=")[1]}`);
+    await until(() => telegram.status().bots.length === 1, "connected");
+    assert.equal(kept.tokens.get(bot), TOKEN);
     await telegram.stop();
   });
 });
@@ -361,19 +422,28 @@ test("the token stays off the command line and out of the link file", async () =
   const ran = [];
   let stored = "";
   const tokens = createTokenStore({ platform: "darwin", account: "/Users/dev/.config/pzzacode", security: async (args, input) => { ran.push(args.join(" ")); if (input) stored = /-w "([^"]+)"/.exec(input)[1]; return `${stored}\n`; } });
-  await tokens.write(TOKEN);
-  assert.equal(await tokens.read(), TOKEN);
+  await tokens.write("bot-1", TOKEN);
+  assert.equal(await tokens.read("bot-1"), TOKEN);
+  assert.ok(ran.at(-1).includes("/Users/dev/.config/pzzacode#bot-1"));
+  await tokens.read(null);
+  assert.match(ran.at(-1), /pzzacode -w$/);
   assert.ok(ran.every(line => !line.includes(TOKEN)));
-  await assert.rejects(tokens.write('1" -w "x'));
+  await assert.rejects(tokens.write("bot-1", '1" -w "x'));
+  await assert.rejects(tokens.write('a" -w "x', TOKEN));
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pzza-telegram-"));
   const file = createTokenStore({ platform: "linux", file: path.join(folder, "telegram-token") });
-  await file.write(TOKEN);
-  assert.equal(fs.statSync(path.join(folder, "telegram-token")).mode & 0o777, 0o600);
+  await file.write("bot-1", TOKEN);
+  assert.deepEqual([await file.read("bot-1"), await file.read("bot-2")], [TOKEN, null]);
+  assert.equal(fs.statSync(path.join(folder, "telegram-token-bot-1")).mode & 0o777, 0o600);
   const store = createLinkStore(path.join(folder, "telegram.json"));
-  store.save({ username: "nightcrew_bot", owner: { id: 42, name: "Sam" }, offset: 9, talk: null, about: [[1, "a"]] });
-  assert.equal(store.load().offset, 9);
-  store.save(null);
-  assert.equal(store.load(), null);
+  const link = { username: "nightcrew_bot", owner: { id: 42, name: "Sam" }, offset: 9, face: true, worn: { name: "Scribe", picture: null } };
+  store.save({ "bot-1": link });
+  assert.deepEqual(store.load(), { links: { "bot-1": link }, crew: null });
+  store.save({});
+  assert.deepEqual(store.load(), { links: {}, crew: null });
+  // As 0.3.30 left it.
+  fs.writeFileSync(path.join(folder, "telegram.json"), JSON.stringify({ ...link, face: "bot-2", talk: null, about: [[1, "bot-2"]] }));
+  assert.deepEqual(store.load(), { links: {}, crew: { bot: "bot-2", link } });
   fs.rmSync(folder, { recursive: true });
 });
 

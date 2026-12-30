@@ -12,6 +12,9 @@ export class TelegramError extends Error {
   constructor(message, code = 0, retryAfter = 0) { super(message); this.code = code; this.retryAfter = retryAfter; }
 }
 
+/** What the user is told, with the HTTP status it goes out with. */
+export class LinkError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
+
 /** A method call that carries files, which its parameters name as attach://<name>. */
 function form(params, files) {
   const body = new FormData();
@@ -37,7 +40,7 @@ export async function telegramCall(token, method, params = {}, { signal, timeout
   throw new TelegramError(reason, Number(value?.error_code) || 500, Number(value?.parameters?.retry_after) || 0);
 }
 
-// ------------------------------------------------------------------ the token
+// ------------------------------------------------------------------ the tokens
 
 const SERVICE = "PzzaCode Telegram bot";
 const run = (args, input) => new Promise((resolve, reject) => {
@@ -46,27 +49,39 @@ const run = (args, input) => new Promise((resolve, reject) => {
   child.stdin?.end(input ?? "");
 });
 
-/** The login Keychain on a Mac. Elsewhere a file only this user can read, like the agent's own token. */
+/**
+ * Each bot's token, by the bot's id; null stands for the one all bots shared
+ * before 0.3.31. The login Keychain on a Mac. Elsewhere files only this user
+ * can read, like the agent's own token.
+ */
 export function createTokenStore({ platform = process.platform, account = STATE_DIR, file = path.join(STATE_DIR, "telegram-token"), security = run } = {}) {
-  if (platform !== "darwin") return {
-    read: async () => { try { return fs.readFileSync(file, "utf8").trim() || null; } catch { return null; } },
-    write: async (token) => {
-      const next = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(next, token, { mode: 0o600 });
-      fs.renameSync(next, file);
-    },
-    remove: async () => { fs.rmSync(file, { force: true }); },
+  const suffix = (bot, mark) => {
+    if (bot !== null && !/^[\w-]{1,64}$/.test(bot)) throw new Error("The bot's token could not be kept.");
+    return bot === null ? "" : `${mark}${bot}`;
   };
-  const name = ["-s", SERVICE, "-a", account];
-  const read = async () => { try { return (await security(["find-generic-password", ...name, "-w"])).trim() || null; } catch { return null; } };
+  if (platform !== "darwin") {
+    const of = (bot) => `${file}${suffix(bot, "-")}`;
+    return {
+      read: async (bot) => { try { return fs.readFileSync(of(bot), "utf8").trim() || null; } catch { return null; } },
+      write: async (bot, token) => {
+        const next = `${of(bot)}.${process.pid}.tmp`;
+        fs.writeFileSync(next, token, { mode: 0o600 });
+        fs.renameSync(next, of(bot));
+      },
+      remove: async (bot) => { fs.rmSync(of(bot), { force: true }); },
+    };
+  }
+  const of = (bot) => `${account}${suffix(bot, "#")}`;
+  const name = (bot) => ["-s", SERVICE, "-a", of(bot)];
+  const read = async (bot) => { try { return (await security(["find-generic-password", ...name(bot), "-w"])).trim() || null; } catch { return null; } };
   return {
     read,
     // Through stdin, since other programs can read a command line.
-    write: async (token) => {
+    write: async (bot, token) => {
       if (!BOT_TOKEN.test(token) || /["\\\n\r]/.test(account)) throw new Error("The bot's token could not be kept in the Keychain.");
-      await security(["-i"], `add-generic-password -U -s "${SERVICE}" -a "${account}" -w "${token}"\n`);
-      if (await read() !== token) throw new Error("The bot's token could not be kept in the Keychain.");
+      await security(["-i"], `add-generic-password -U -s "${SERVICE}" -a "${of(bot)}" -w "${token}"\n`);
+      if (await read(bot) !== token) throw new Error("The bot's token could not be kept in the Keychain.");
     },
-    remove: async () => { await security(["delete-generic-password", ...name]).catch(() => {}); },
+    remove: async (bot) => { await security(["delete-generic-password", ...name(bot)]).catch(() => {}); },
   };
 }

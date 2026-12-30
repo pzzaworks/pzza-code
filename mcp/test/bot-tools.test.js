@@ -44,13 +44,17 @@ const call = async (name, input = {}) => { const { tool, args } = calledTool(nam
 test("a bot is made, changed, given a schedule and deleted by its name", async () => {
   await call("create_bot", { name: "Night Shift", agent: { id: "claude", mode: "plan", account: "/Users/dev/.claude-two" }, cwd: "~/project", mascot: "flame" });
   await assert.rejects(call("create_bot", { name: "night shift", agent: { id: "claude", mode: "plan" }, cwd: "~" }), /already a bot called/);
-  await call("update_bot", { bot: "night shift", color: "#9ece6a", brief: "Never push.", agent: { id: "claude", mode: "acceptEdits" } });
+  await call("update_bot", { bot: "night shift", color: "#9ece6a", systemPrompt: "Never push.", agent: { id: "claude", mode: "acceptEdits" } });
   let bot = await call("get_bot", { bot: "NIGHT SHIFT" });
-  assert.deepEqual([bot.name, bot.state, bot.color, bot.brief, bot.memory, bot.mascot, bot.cwd], ["Night Shift", "idle", "#9ece6a", "Never push.", "keep", "flame", "~/project"]);
+  assert.deepEqual([bot.name, bot.state, bot.color, bot.systemPrompt, bot.memory, bot.mascot, bot.cwd], ["Night Shift", "idle", "#9ece6a", "Never push.", "keep", "flame", "~/project"]);
   assert.deepEqual(bot.agent, { id: "claude", mode: "acceptEdits", account: "/Users/dev/.claude-two" }, "the same agent keeps its account");
   await call("update_bot", { bot: bot.id, agent: { id: "codex", mode: "default" }, color: "white" });
   bot = await call("get_bot", { bot: bot.id });
-  assert.deepEqual([bot.agent, bot.color, bot.brief], [{ id: "codex", mode: "default" }, "white", "Never push."]);
+  assert.deepEqual([bot.agent, bot.color, bot.systemPrompt], [{ id: "codex", mode: "default" }, "white", "Never push."]);
+
+  await call("set_shared_system_prompt", { systemPrompt: "Be brief." });
+  bot = await call("get_bot", { bot: bot.id });
+  assert.deepEqual([bot.sharedSystemPrompt, bot.systemPrompt], ["Be brief.", "Never push."]);
 
   const { jobId } = await call("ask_bot", { bot: "Night Shift", prompt: "Run the tests", when: { kind: "weekly", time: "02:00", days: ["mon", "fri"], zone: "Europe/Istanbul" }, catchUp: false });
   const changed = await call("update_bot_job", { job: jobId, enabled: false });
@@ -101,13 +105,12 @@ test("a schedule is read in its time zone, and a wrong one is refused", () => {
 });
 
 test("Telegram is connected without a token passing through, and the bots are easy to find", async () => {
-  await call("connect_bots_telegram");
-  await call("set_bots_telegram_face", { bot: "Asker" });
-  await call("set_bots_telegram_face");
-  await call("disconnect_bots_telegram");
+  await call("connect_bots_telegram", { bot: "Asker" });
+  await call("set_bots_telegram_face", { bot: "Asker", on: false });
+  await call("disconnect_bots_telegram", { bot: "Asker" });
   const { id } = await call("get_bot", { bot: "Asker" });
-  assert.deepEqual(telegram, [["/telegram/connect", {}], ["/telegram/face", { bot: id }], ["/telegram/face", { bot: null }], ["/telegram/disconnect", {}]]);
-  assert.deepEqual(calledTool("connect_bots_telegram").tool.inputSchema.properties, {});
+  assert.deepEqual(telegram, [["/telegram/connect", { bot: id }], ["/telegram/face", { bot: id, on: false }], ["/telegram/disconnect", { bot: id }]]);
+  assert.deepEqual(Object.keys(calledTool("connect_bots_telegram", { bot: "Asker" }).tool.inputSchema.properties), ["bot"]);
   assert.ok(listTools("codex").some(tool => tool.name === "ask_bot"));
   assert.ok(findTools("pause bot schedule").some(tool => tool.name === "pause_bot"));
   for (const name of ["delete_bot", "delete_bot_job", "stop_bot", "answer_bot", "disconnect_bots_telegram"]) assert.equal(calledTool(name).tool.annotations.destructiveHint, true, name);

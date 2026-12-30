@@ -20,7 +20,7 @@ export const MCP_INSTRUCTIONS = `PzzaCode is the app that shows this user's term
 ## Bots
 
 - Bots are named coding agents of the user that work when asked and on a schedule, even while the app is closed. For work that repeats or comes later, offer one instead of a cron job.
-- list_bots shows them, create_bot makes one, ask_bot gives it work now or with when on a schedule, get_bot reads its replies, its jobs and the question it waits with. bot_history lists what they did, this year and last.
+- list_bots shows them, create_bot makes one, ask_bot gives it work now or with when on a schedule, get_bot reads its replies, its jobs and the question it waits with. bot_history lists what they did, this year and last. A bot's role and lasting rules go into its systemPrompt, not into every job; set_shared_system_prompt sets one for all bots.
 - Make, change or delete bots only as the user asked. answer_bot passes on the user's decision; never approve a bot's request on your own.
 
 ${GIT_PROTECTION_INSTRUCTIONS}`;

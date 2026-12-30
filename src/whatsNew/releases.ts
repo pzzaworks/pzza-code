@@ -45,6 +45,32 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.31",
+    stories: [
+      {
+        title: "Every bot has its own chat on Telegram", text: "Each one gets a Telegram bot with its own name and picture. Write to it directly; its news and questions come back there.", open: "bots",
+        picture: { kind: "crew", figures: [
+          { mascot: "slice", color: "#9ece6a", mood: "working", name: "Nightwatch", note: "is on it" }, { mascot: "tomato", color: "#ff9e64", mood: "waiting", name: "Paperboy", note: "needs you" }, { mascot: "basil", color: "#bb9af7", mood: "asleep", name: "Gardener", note: "is done" },
+        ] },
+      },
+      {
+        title: "Give your bots a system prompt", text: "Say once who a bot is and what it must never do. One more is for every bot, such as the language they answer in.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "mushroom", color: "#7aa2f7", mood: "awake" }, lines: [
+          { from: "me", text: "You look after this repository at night. Fix the code, never the test. Never push." }, { from: "them", text: "Fixed two failing tests in the code. The changes wait for you, not pushed." },
+        ] },
+      },
+    ],
+    small: [
+      ["bot", "Open a bot's Telegram chat, or connect it, right from its page"],
+      ["update", "A Telegram bot you connected before now belongs to the bot whose picture was chosen for it; connect the others once"],
+      ["text", "What you told a bot under Always told is now its system prompt, with room for 8,000 characters"],
+      ["terminal", "Claude Code, Codex, Pi, Qwen Code, Droid, CodeBuddy, Qoder and Grok get it as their real system prompt; other agents read it first in every conversation"],
+      ["keyboard", "Slash commands you send a bot on Telegram reach its agent"],
+      ["fix", "A bot is recognized when its instructions mention flags such as -p"],
+      ["sparkle", "Agents connected to PzzaCode can set system prompts and connect each bot to Telegram"],
+    ],
+  },
+  {
     version: "0.3.30",
     stories: [
       {

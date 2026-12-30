@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { freeLook, type BotMascot } from "../../server/lib/bot-mascots.js";
-import { sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { agentTakesSystem, sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { accountsForAgent, hasAccountChoice, useDeviceAccounts } from "../agentAccounts";
 import { agentSelectOptions } from "../agentChoices";
 import { deviceHost } from "../devices";
@@ -18,7 +18,7 @@ import { Select } from "../ui/Select";
 import { SplitStage } from "../ui/SplitStage";
 import { SubmitKey } from "../ui/SubmitKey";
 import { useAutoGrow } from "../ui/useAutoGrow";
-import { askBot, saveBot, type Bot, type BotAgent, type BotFields } from "./botApi";
+import { askBot, saveBot, saveSharedSystem, type Bot, type BotAgent, type BotFields } from "./botApi";
 import { moodOf } from "./botActions";
 import { BotComposer } from "./BotComposer";
 import { BotFace } from "./BotFace";
@@ -28,13 +28,17 @@ import { planFrom, planSchedule } from "./BotWhen";
 import { scheduleWords } from "./botWords";
 
 // Makes a bot, or changes one: its name and mascot, the agent behind it,
-// where it works, what it is always told, and for a new one its first job.
+// where it works, its system prompt, and for a new one its first job.
 
-const NAME_MAX = 40, BRIEF_MAX = 2000;
+const NAME_MAX = 40, SYSTEM_MAX = 8000;
 const AGENT_OPTIONS = agentSelectOptions().map((option) => ({ ...option, icon: <AgentIcon id={option.value} size={13} /> }));
 const MEMORY = [
   { value: "keep", label: "Carries on" },
   { value: "fresh", label: "Starts fresh" },
+] as const;
+const SYSTEM_OF = [
+  { value: "own", label: "This bot" },
+  { value: "shared", label: "Every bot" },
 ] as const;
 const MEMORY_NOTE = { keep: "One conversation that goes on: it remembers what it told you last time.", fresh: "A new conversation for every job, with nothing left over from the last one." } as const;
 
@@ -68,11 +72,17 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const [cwd, setCwd] = useState(() => bot?.cwd ?? likelyFolder());
   const [memory, setMemory] = useState<BotFields["memory"]>(bot?.memory ?? draft?.memory ?? "keep");
   const [brief, setBrief] = useState(bot?.brief ?? draft?.brief ?? "");
+  const savedShared = useBots((state) => state.system);
+  // Null until the user changes it here, so a change made elsewhere is never written over.
+  const [sharedEdit, setSharedEdit] = useState<string | null>(null);
+  const shared = sharedEdit ?? savedShared;
+  const [systemOf, setSystemOf] = useState<"own" | "shared">("own");
+  const system = systemOf === "own" ? brief : shared;
   const [prompt, setPrompt] = useState(draft?.prompt ?? "");
   const [plan, setPlan] = useState(() => planFrom(draft?.when));
   const [saving, setSaving] = useState(false);
-  const nameInput = useRef<HTMLInputElement>(null), briefInput = useRef<HTMLTextAreaElement>(null);
-  useAutoGrow(briefInput, brief, { minLines: 1, maxLines: 10 });
+  const nameInput = useRef<HTMLInputElement>(null), systemInput = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(systemInput, system, { minLines: 4, maxLines: 16 });
   useEffect(() => { nameInput.current?.focus(); }, []);
 
   const accounts = useDeviceAccounts(host);
@@ -90,7 +100,10 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
     if (problem || saving) return;
     setSaving(true);
     let id = "";
-    const saved = await act(async () => { id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, cwd, memory, brief: brief.trim() }, bot?.id); });
+    const saved = await act(async () => {
+      if (sharedEdit !== null && sharedEdit.trim() !== savedShared) await saveSharedSystem(sharedEdit.trim());
+      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, cwd, memory, brief: brief.trim() }, bot?.id);
+    });
     if (!saved) { setSaving(false); return; }
     // The bot exists from here on: when its first job is refused, its page keeps the text and says why.
     let refused: string | null = null;
@@ -151,9 +164,18 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
             <p className="bot-note">{MEMORY_NOTE[memory]}</p>
           </div>
           <div className="bot-field">
-            <h3 className="bot-heading"><label htmlFor="bot-brief">Always told</label></h3>
-            <textarea id="bot-brief" ref={briefInput} rows={1} className="field-input bot-brief" value={brief} maxLength={BRIEF_MAX} placeholder="Never push. Keep summaries under five lines." onChange={(event) => setBrief(event.target.value)} />
-            <p className="bot-note">Said at the start of every conversation.</p>
+            <div className="bot-system-head">
+              <h3 className="bot-heading"><label htmlFor="bot-system">System prompt</label></h3>
+              <Segmented<"own" | "shared"> size="sm" value={systemOf} options={SYSTEM_OF} ariaLabel="Whose system prompt" onChange={setSystemOf} />
+            </div>
+            <textarea id="bot-system" ref={systemInput} rows={4} className="field-input bot-system" value={system} maxLength={SYSTEM_MAX}
+              placeholder={systemOf === "own" ? "You look after this repository at night. Fix the code, never the test. Never push." : "Answer in Turkish. Keep summaries under five lines."}
+              onChange={(event) => (systemOf === "own" ? setBrief : setSharedEdit)(event.target.value)} />
+            <p className="bot-note">
+              {systemOf === "shared" ? "All your bots get this first, then their own. " : shared.trim() ? "Comes after the one every bot has. " : null}
+              {systemOf === "own" && !agentTakesSystem(definition) ? `${definition?.label ?? agent.id} cannot be started with one, so it reads this at the start of every conversation. ` : null}
+              {bot || systemOf === "shared" ? "A change starts a new conversation at the next job." : null}
+            </p>
           </div>
           {bot ? null : (
             <div className="bot-field">

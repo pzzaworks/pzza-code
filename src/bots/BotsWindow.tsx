@@ -31,7 +31,7 @@ export function BotsWindow() {
   const main = view.kind === "new" ? <BotForm key="new" draft={view.draft} />
     : view.kind === "edit" && picked ? <BotForm key={picked.id} bot={picked} />
     : view.kind === "bot" && picked ? <BotPage key={picked.id} bot={picked} draft={view.draft} />
-    : bots.length && view.kind === "telegram" ? <TelegramPage />
+    : bots.length && view.kind === "telegram" ? <TelegramPage own={view.own} />
     : bots.length ? <BotsToday />
     : loaded ? <Welcome /> : <p className="usage-empty bots-waking">{error ?? "Waking the bots…"}</p>;
   return (
@@ -58,8 +58,9 @@ function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | und
   const view = useBotsUi((state) => state.view.kind);
   const today = view === "today" || view === "crew";
   const { runs, jobs } = useBots();
-  const phone = useTelegram((state) => state.status);
-  // The Telegram bot looks like one of them, so it hears of a new name or mascot.
+  const { chats, pairing } = useTelegram();
+  const troubled = chats.some((chat) => chat.problem);
+  // Their Telegram bots look like them, so they hear of a new name or mascot.
   const looks = JSON.stringify(bots.map(({ id, name, mascot, color, agent }) => [id, name, mascot, color, agent.id]));
   useEffect(() => { void refreshTelegram(); }, [looks]);
   const now = useNow(true, 15000);
@@ -102,10 +103,10 @@ function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | und
         })}
       </div>
       <div className="sw-rail-foot">
-        <button type="button" className={`sw-item bot-row ${view === "telegram" ? "is-selected" : ""} ${phone?.state === "on" && phone.problem ? "is-waiting" : ""}`} aria-current={view === "telegram" || undefined} onClick={() => go({ kind: "telegram" })}>
+        <button type="button" className={`sw-item bot-row ${view === "telegram" ? "is-selected" : ""} ${troubled ? "is-waiting" : ""}`} aria-current={view === "telegram" || undefined} onClick={() => go({ kind: "telegram" })}>
           <span className="bot-row-face"><TelegramMark /></span>
           <span className="bot-row-name">Telegram</span>
-          <span className="bot-row-doing">{phone?.state === "on" ? (phone.problem ? "Needs a look" : `@${phone.username}`) : phone?.state === "pairing" ? "Connecting" : "Not connected"}</span>
+          <span className="bot-row-doing">{troubled ? "Needs a look" : pairing ? "Connecting" : !chats.length ? "Not connected" : chats.length === bots.length ? (bots.length === 1 ? "Connected" : "All connected") : `${chats.length} of ${bots.length} connected`}</span>
         </button>
       </div>
     </nav>
@@ -131,7 +132,7 @@ function Welcome() {
             {crew.map(({ recipe, mood }) => <BotFace key={recipe.name} agent={recipe.agent} mascot={recipe.mascot} color={recipe.color} mood={mood} size={84} />)}
           </div>
           <h2>Give an agent a name and a job</h2>
-          <p>A bot is an agent with its own session, folder and standing instructions. Ask it now, set it for tonight, or have it come back every Monday.</p>
+          <p>A bot is an agent with its own session, folder and system prompt. Ask it now, set it for tonight, or have it come back every Monday.</p>
           <button type="button" className="btn btn-accent" onClick={() => go({ kind: "new" })}><Plus size={14} aria-hidden="true" />New bot</button>
         </SplitStage>
         <h3 className="bot-heading">Or start from one of these</h3>
