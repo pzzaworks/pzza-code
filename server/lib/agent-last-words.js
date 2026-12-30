@@ -76,6 +76,9 @@ function lastMessage(lines, agent, deepest) {
   return text.slice(start, end).map(line => line.trim()).filter(line => !RULE.test(line) && !line.startsWith("⎿"));
 }
 
+/** The line the last marked message starts at, or -1. */
+export const lastMessageStart = (lines) => lines.findLastIndex(line => MESSAGE.test(line) && !TOOL_CALL.test(line));
+
 /**
  * The last thing the agent said, shortened to one line, or null when there
  * is no message of its own (only tool output, housekeeping or nothing).

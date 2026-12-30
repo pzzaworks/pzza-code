@@ -23,6 +23,7 @@ import { DEVBOX, IS_CLIENT } from "./config.js";
 import { SSH_TOKEN, deviceEnv } from "./shell.js";
 import { RESUME_SESSION, sessionAgent, sessionAgentResumeCommand, sessionAgentResumeIdCommand, validAgentAccount, validAgentSessionId } from "./session-agents.js";
 import { normalizeSessionName } from "./session-name.js";
+import { TYPED_LINE_MAX, TYPE_FILE_SH } from "./typed-command.js";
 
 export const RESTORE_LIMITS = { sessions: 64, windows: 32, timeoutMs: 20000, buffer: 1024 * 1024, folder: 4096 };
 
@@ -64,6 +65,11 @@ export const PLACEHOLDER_HISTORY = 100;
 // of that name is in use; 23: tmux could not create it.
 export const RESTORE_SCRIPT = `export LC_ALL=C
 t() { tmux -u "$@"; }
+${TYPE_FILE_SH}
+type_line() {
+  if [ "\${#2}" -gt ${TYPED_LINE_MAX} ]; then printf %s "$2" | type_file "$1"
+  else t send-keys -t "$1" -l "$2" && t send-keys -t "$1" Enter; fi
+}
 emit() { printf '\\036%s\\n%s\\n' "$1" "$2"; }
 name=$1
 shift
@@ -96,7 +102,7 @@ while [ $# -ge 3 ]; do
   t set-option -w -t "=$name:$idx" allow-passthrough on >/dev/null 2>&1
   emit window "$idx"
   if [ -n "$line" ]; then
-    if t send-keys -t "=$name:$idx" -l "$line" && t send-keys -t "=$name:$idx" Enter; then emit resumed "$idx"; fi
+    if type_line "=$name:$idx" "$line"; then emit resumed "$idx"; fi
   fi
 done
 exit 0`;

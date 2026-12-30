@@ -525,7 +525,7 @@
       "byId": null
     },
     {
-      "command": "env 'OPENCODE_CONFIG_CONTENT={\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' opencode -c --agent build",
+      "command": "env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode -c",
       "programs": [
         "opencode"
       ],
@@ -539,7 +539,7 @@
       "byId": null
     },
     {
-      "command": "opencode -c --agent plan",
+      "command": "env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"plan\",\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent plan \"$@\"' opencode -c",
       "programs": [
         "opencode"
       ],

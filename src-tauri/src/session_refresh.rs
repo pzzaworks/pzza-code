@@ -47,7 +47,7 @@ const SESSIONS_FORMAT: &str = "#{session_id}\t#{session_name}";
 const WINDOWS_FORMAT: &str = "#{session_id}\t#{window_index}\t#{window_active}\t#{automatic-rename}\t#{window_width}\t#{window_height}\t#{window_layout}\t#{window_name}";
 const PANES_FORMAT: &str = "#{session_id}\t#{window_index}\t#{pane_index}\t#{pane_active}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}";
 const SCROLLBACK_START: &str = "-2000";
-const MAX_AGENT_COMMAND: usize = 256;
+const MAX_AGENT_COMMAND: usize = 512;
 // Prints a pane's saved output, deletes it, then becomes the pane's shell.
 const RESTORE_SCRIPT: &str = "f=$1; shift; if [ -n \"$f\" ] && [ -f \"$f\" ]; then cat -- \"$f\"; rm -f -- \"$f\"; printf '\\033[0m\\n'; fi; exec \"$@\"";
 pub(crate) const SHELLS: &[&str] = &["zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "nu"];
@@ -352,9 +352,40 @@ pub fn programs_now(tmux: Tmux) -> Vec<PaneProgram> {
     crate::pane_programs::local_programs(&pane_refs(tmux), &agent_pane)
 }
 
-/// Types a program's line into a pane and runs it.
+// Until a new shell reads its input itself, the terminal keeps the typed line
+// and cuts one longer than its limit (1024 bytes on macOS), the Enter included.
+const TYPED_LINE_MAX: usize = 900;
+
+/// Types a line into a pane and runs it. A long one goes into a private file
+/// that is gone before its command starts, and the line that reads it is typed
+/// instead, as server/lib/typed-command.js does.
 fn type_line(tmux: Tmux, target: &str, line: &str) -> bool {
-    run(tmux, &strings(&["send-keys", "-t", target, "-l", line])).and_then(|_| run(tmux, &strings(&["send-keys", "-t", target, "Enter"]))).is_ok()
+    let type_keys = |keys: &str| run(tmux, &strings(&["send-keys", "-t", target, "-l", keys])).and_then(|_| run(tmux, &strings(&["send-keys", "-t", target, "Enter"]))).is_ok();
+    if line.len() <= TYPED_LINE_MAX {
+        return type_keys(line);
+    }
+    let Some(file) = command_file(line) else { return false };
+    let shell = read(tmux, &["show-options", "-gv", "default-shell"]).unwrap_or_default();
+    let reader = if ["csh", "tcsh", "fish"].contains(&shell.trim().rsplit('/').next().unwrap_or_default()) { "source" } else { "." };
+    let typed = type_keys(&format!(" {reader} {}", file.display()));
+    if !typed {
+        let _ = fs::remove_file(&file);
+    }
+    typed
+}
+
+/// The file a long line is read from; its first line removes it.
+fn command_file(line: &str) -> Option<PathBuf> {
+    let plain = |path: &Path| path.is_absolute() && path.to_str().is_some_and(|text| text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/._+-".contains(&byte)));
+    let directory = Some(std::env::temp_dir()).filter(|path| plain(path)).unwrap_or_else(|| PathBuf::from("/tmp"));
+    let path = directory.join(format!("pzza-command.{}", crate::agent::random_hex(6)?));
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).ok()?;
+    let written = file.write_all(format!("/bin/rm -f {}\n{line}\n", path.display()).as_bytes());
+    if written.is_err() {
+        let _ = fs::remove_file(&path);
+        return None;
+    }
+    Some(path)
 }
 
 /// How a restored pane becomes interactive: the server's default shell as a
@@ -1430,16 +1461,14 @@ pub fn restore(
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
-        let typed = run(tmux, &strings(&["send-keys", "-t", &target, "-l", &typed_command]))
-            .and_then(|_| run(tmux, &strings(&["send-keys", "-t", &target, "Enter"])));
-        match typed {
-            Ok(_) => {
+        match type_line(tmux, &target, &typed_command) {
+            true => {
                 outcome.started.push(AgentResume { session: session.clone(), window: Some(window), command, only_if_busy: false, conversation, launcher });
                 if !outcome.report.resumed.contains(&session) {
                     outcome.report.resumed.push(session);
                 }
             }
-            Err(_) => outcome.report.failed.push(FailedSession { session, error: "Its agent could not be started again.".into() }),
+            false => outcome.report.failed.push(FailedSession { session, error: "Its agent could not be started again.".into() }),
         }
     }
     let still_owed = |agent: &AgentResume| {
@@ -2389,11 +2418,10 @@ pub fn refresh_in_place(tmux: Tmux, data: &Path, names: &[String], agents: Vec<A
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
-        let typed = run(tmux, &strings(&["send-keys", "-t", &target, "-l", &line])).and_then(|_| run(tmux, &strings(&["send-keys", "-t", &target, "Enter"])));
-        match typed {
-            Ok(_) if !report.resumed.contains(&session) => report.resumed.push(session),
-            Ok(_) => {}
-            Err(_) => report.failed.push(FailedSession { session, error: "Its agent could not be started again.".into() }),
+        match type_line(tmux, &target, &line) {
+            true if !report.resumed.contains(&session) => report.resumed.push(session),
+            true => {}
+            false => report.failed.push(FailedSession { session, error: "Its agent could not be started again.".into() }),
         }
     }
     for program in &restarts {
@@ -2701,15 +2729,15 @@ mod tests {
     fn agents_resume_in_the_active_pane_only_from_catalog_commands() {
         assert!(valid_agent_command("claude -c --permission-mode acceptEdits"));
         assert!(valid_agent_command("codex resume --last --sandbox read-only --ask-for-approval on-request"));
-        assert!(valid_agent_command("opencode -c --agent plan"));
+        assert!(valid_agent_command(r#"env 'OPENCODE_CONFIG_CONTENT={"default_agent":"plan","agent":{"build":{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}}}' sh -c 'case $("$0" --help 2>&1) in *--standalone*) exec "$0" --standalone "$@" ;; esac; exec "$0" --agent plan "$@"' opencode -c"#));
         assert!(valid_agent_command("gemini --resume latest --approval-mode default"));
         assert!(valid_agent_command("kiro-cli chat --resume"));
-        assert!(valid_agent_command(r#"env 'OPENCODE_CONFIG_CONTENT={"permission":{"edit":"ask","bash":"ask","webfetch":"ask"},"agent":{"build":{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}}}' opencode -c --agent build"#));
+        assert!(valid_agent_command(r#"env 'OPENCODE_CONFIG_CONTENT={"default_agent":"build","permission":{"edit":"ask","bash":"ask","webfetch":"ask"},"agent":{"build":{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}}}' sh -c 'case $("$0" --help 2>&1) in *--standalone*) exec "$0" --standalone "$@" ;; esac; exec "$0" --agent build "$@"' opencode -c"#));
         // A user's agent.build.permission outranked the old global-only override, so it no longer restores.
         assert!(!valid_agent_command(r#"env 'OPENCODE_PERMISSION={"edit":"ask","bash":"ask","webfetch":"ask"}' opencode -c"#));
         // Plain words that are not catalog commands, agents that cannot resume by themselves, and
         // the pre-catalog Claude command (now auto mode) are all refused.
-        for unsafe_command in ["", "-c", "claude -c", "claude -c --permission-mode manual ", "claude -c --permission-mode manual --dangerously-skip-permissions", "goose session --resume", "cline --auto-approve false", "bash", "claude; rm -rf /", "claude 'x'", "claude $(id)", "claude\n", "claude && x", &"a".repeat(300)] {
+        for unsafe_command in ["", "-c", "claude -c", "claude -c --permission-mode manual ", "claude -c --permission-mode manual --dangerously-skip-permissions", "goose session --resume", "cline --auto-approve false", "bash", "claude; rm -rf /", "claude 'x'", "claude $(id)", "claude\n", "claude && x", &"a".repeat(600)] {
             assert!(!valid_agent_command(unsafe_command), "{unsafe_command:?}");
         }
         let sessions = vec![SavedSession {
@@ -3339,7 +3367,7 @@ mod tests {
         assert!(agent_program("2.1.322", "claude -c --permission-mode manual"), "Claude Code's native binary is named after its version");
         assert!(agent_program("claude", "claude -c --permission-mode plan"));
         assert!(agent_program("node", "codex resume --last --sandbox read-only --ask-for-approval on-request"));
-        assert!(agent_program("opencode", r#"env 'OPENCODE_CONFIG_CONTENT={"permission":{"edit":"ask","bash":"ask","webfetch":"ask"},"agent":{"build":{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}}}' opencode -c --agent build"#), "an environment prefix is not the program");
+        assert!(agent_program("opencode", r#"env 'OPENCODE_CONFIG_CONTENT={"default_agent":"build","permission":{"edit":"ask","bash":"ask","webfetch":"ask"},"agent":{"build":{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}}}' sh -c 'case $("$0" --help 2>&1) in *--standalone*) exec "$0" --standalone "$@" ;; esac; exec "$0" --agent build "$@"' opencode -c"#), "an environment prefix is not the program");
         assert!(agent_program("kiro-cli-chat", "kiro-cli chat --resume"));
         assert!(agent_program("python3.12", "aider --restore-chat-history"));
         assert!(agent_program(".kilo", r#"env 'KILO_CONFIG_CONTENT={"permission":{"edit":"ask","bash":"ask","webfetch":"ask"},"agent":{"code":{"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}}}' kilo --continue"#));

@@ -19,14 +19,16 @@ import { SSH_TOKEN } from "./shell.js";
 import { createDeviceSession } from "./session-create.js";
 import { paneOutputActivity, sessionActivity, terminateSession } from "./tmux.js";
 import { redactTerminalOutput } from "./terminal-redaction.js";
+import { agentLastWords, agentReply, lastMessageStart } from "./agent-last-words.js";
+import { createBotHistory, historyEntry } from "./bot-history.js";
 import { agentForProgram, agentTakesPrompt, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
-import { freeMascot, isBotMascot, isMascotColor } from "./bot-mascots.js";
-import { nextBotRun, readBotSchedule } from "./bot-schedule.js";
+import { freeLook, isBotMascot, isMascotColor } from "./bot-mascots.js";
+import { isTimeZone, nextBotRun, readBotSchedule } from "./bot-schedule.js";
 import { interruptSession, pasteText, pasteToSession, pressKeys, readChoices, readSessionScreen, screenAsks } from "./bot-terminal.js";
 
 export const BOT_LIMITS = {
   bots: 60, jobs: 40, name: 40, brief: 2000, prompt: 6000, runs: 30, queued: 20,
-  tailLines: 60, tailChars: 4000, fileBytes: 16 * 1024 * 1024,
+  tailLines: 60, tailChars: 4000, replyLines: 240, replyChars: 12000, historyPage: 200, fileBytes: 64 * 1024 * 1024,
 };
 const TICK_MS = 4000;
 /** No output for this long means an agent that does not report its turns has stopped. */
@@ -111,6 +113,18 @@ export function botMessage(bot, prompt, opening) {
 const rowAgent = (row) => (row ? sessionAgent(row.command)?.id ?? agentForProgram(row.command) ?? sessionAgent(row.effectiveProvider)?.id : undefined);
 const atShell = (row) => SHELLS.has(String(row?.command ?? "").toLowerCase().replace(/^-/, "").split("/").pop());
 
+/** The last thing the agent said in a run, in one line. */
+const saidIn = (run, bot) => (run.endedAt !== null && run.tail.length && bot ? agentLastWords(run.tail, bot.agent.id) : null);
+
+/** The end of the screen a run leaves behind: more of it when its last reply is longer than that. */
+function keptScreen(lines) {
+  const reply = lastMessageStart(lines);
+  const short = lines.length - BOT_LIMITS.tailLines;
+  const said = reply < 0 ? 0 : lines.slice(reply).join("\n").length;
+  return lines.slice(Math.max(0, reply < 0 ? short : Math.min(short, reply))).join("\n")
+    .slice(-Math.min(BOT_LIMITS.replyChars, Math.max(BOT_LIMITS.tailChars, said))).split("\n");
+}
+
 // ------------------------------------------------------------------ saved state
 
 function savedBot(value) {
@@ -142,7 +156,7 @@ function savedRun(value) {
   const run = {
     id: value.id, botId: value.botId, jobId: typeof value.jobId === "string" ? value.jobId : null, prompt: value.prompt,
     state: value.state, at: value.at, startedAt: time("startedAt"), endedAt: time("endedAt"),
-    note: typeof value.note === "string" ? value.note : null, tail: Array.isArray(value.tail) ? value.tail.filter(line => typeof line === "string") : [],
+    note: typeof value.note === "string" ? value.note : null, said: typeof value.said === "string" ? value.said : null, tail: Array.isArray(value.tail) ? value.tail.filter(line => typeof line === "string") : [],
     unsent: value.unsent === true, sentAt: time("sentAt"), sawAgent: value.sawAgent === true, sawBusy: value.sawBusy === true, reopened: value.reopened === true,
   };
   // Closed between creating the session and hearing back: whether the agent got
@@ -153,6 +167,7 @@ function savedRun(value) {
 
 export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
   return {
+    history: createBotHistory(path.join(path.dirname(file), "bot-history")),
     load() {
       let value;
       try {
@@ -165,7 +180,7 @@ export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
       }
       const list = (key, read) => (isObject(value) && Array.isArray(value[key]) ? value[key].map(read).filter(Boolean) : []);
       const bots = list("bots", savedBot);
-      for (const bot of bots) bot.mascot ??= freeMascot(bots);
+      for (const bot of bots) bot.mascot ??= freeLook(bots, () => 0).mascot;
       const known = new Set(bots.map(bot => bot.id));
       return { bots, jobs: list("jobs", savedJob).filter(job => known.has(job.botId)), runs: list("runs", savedRun).filter(run => known.has(run.botId)) };
     },
@@ -186,7 +201,7 @@ const DEVICE = {
 };
 
 /** `onNews` hears of a run that ended or stopped to ask, for whoever has no window to show it. */
-export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)) } = {}) {
+export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random } = {}) {
   const state = store.load();
   // Answers carry this, so an unchanged list is not sent (or drawn) again.
   const boot = crypto.randomUUID();
@@ -197,6 +212,14 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   // Per active run, what only matters while watching: the last output epoch
   // (device clock), when it moved (this clock) and readings without the session.
   const watches = new Map();
+
+  const remember = (run) => {
+    const entry = historyEntry(run);
+    try { if (entry) history.add(entry); } catch (error) { log(`PzzaCode agent: could not add to the bots' history (${error.code ?? error.message})`); }
+  };
+  for (const run of state.runs) run.said ??= saidIn(run, state.bots.find(bot => bot.id === run.botId));
+  // Runs from before there was a history start it.
+  if (history.empty()) for (const run of state.runs) remember(run);
 
   const botOf = (id) => state.bots.find(bot => bot.id === id);
   const runsOf = (id) => state.runs.filter(run => run.botId === id);
@@ -218,7 +241,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (runsOf(bot.id).filter(run => run.state === "queued").length >= BOT_LIMITS.queued) throw new BotError(`${bot.name} already has ${BOT_LIMITS.queued} things waiting. Let it finish some first.`, 409);
     const run = {
       id: crypto.randomUUID(), botId: bot.id, jobId: job?.id ?? null, prompt, state: "queued", at: now(), startedAt: null, endedAt: null,
-      note: null, tail: [], unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
+      note: null, said: null, tail: [], unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
     };
     state.runs.push(run);
     return run;
@@ -227,10 +250,11 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   function settle(run, outcome, note = null, lines = null) {
     watches.delete(run.id);
     if (lines) {
-      const tail = redactTerminalOutput(lines.slice(-BOT_LIMITS.tailLines).join("\n"), { keepIdentifiers: true }).text;
-      run.tail = tail.slice(-BOT_LIMITS.tailChars).split("\n");
+      run.tail = keptScreen(redactTerminalOutput(lines.slice(-BOT_LIMITS.replyLines).join("\n"), { keepIdentifiers: true }).text.split("\n"));
     }
     Object.assign(run, { state: outcome, note, endedAt: now(), unsent: false });
+    run.said = saidIn(run, botOf(run.botId));
+    remember(run);
     changed();
     tell(run);
   }
@@ -264,10 +288,12 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       // The same job still waiting or working already covers this turn.
       if (bot.paused || open) continue;
       if (time - due > LATE_MS && !job.catchUp) {
-        state.runs.push({
+        const missed = {
           id: crypto.randomUUID(), botId: bot.id, jobId: job.id, prompt: job.prompt, state: "missed", at: due, startedAt: null, endedAt: time,
-          note: "PzzaCode was closed or this machine was asleep.", tail: [], unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
-        });
+          note: "PzzaCode was closed or this machine was asleep.", said: null, tail: [], unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
+        };
+        state.runs.push(missed);
+        remember(missed);
         continue;
       }
       job.lastAt = time;
@@ -306,6 +332,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     watches.delete(run.id);
     const definition = sessionAgent(bot.agent.id);
     if (exists && running === bot.agent.id && bot.memory === "keep" && !bot.renew) {
+      // A question left open there would take the message, and its Enter, as the answer.
+      const lines = await device.screen(bot.host, bot.session).catch(() => null);
+      if (!lines) return mark(run, "queued", "Waiting for the device to answer.");
+      if (screenAsks(lines)) {
+        Object.assign(run, { startedAt: now(), unsent: true, reopened: true, sawAgent: true });
+        return mark(run, "waiting", "It has a question before it can start.");
+      }
       Object.assign(run, { state: "working", note: null, startedAt: now(), sentAt: now(), sawAgent: true });
       changed();
       try { await device.paste(bot.host, bot.session, botMessage(bot, run.prompt, false)); }
@@ -336,7 +369,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       });
       Object.assign(bot, { session: name, renew: false, conversation: reopen });
       if (created.agentStarted === false) return settle(run, "failed", `${definition.label} could not be started in its session.`);
-      Object.assign(run, inline ? { state: "working", sentAt: now() } : { unsent: true, reopened: !!reopen });
+      // Working only once the agent is seen: until then its command may have failed.
+      Object.assign(run, inline ? { sentAt: now() } : { unsent: true, reopened: !!reopen });
       changed();
     } catch (error) {
       settle(run, "failed", error instanceof Error ? error.message : "Could not start its session.");
@@ -365,6 +399,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const running = rowAgent(row) === bot.agent.id;
     const launch = running ? row.launch : undefined;
     if (running && !run.sawAgent) { run.sawAgent = true; changed(); }
+    const going = run.sawAgent ? "working" : "starting";
     if (launch?.status === "busy" && !run.sawBusy && !run.unsent) { run.sawBusy = true; changed(); }
     if (launch?.conversation && launch.conversation !== bot.conversation && validAgentSessionId(sessionAgent(bot.agent.id), launch.conversation)) { bot.conversation = launch.conversation; changed(); }
 
@@ -387,12 +422,12 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     // Claude Code says when its turn ends. A status older than the message only
     // counts after a while: the agent may still be reading it.
     const reported = launch?.status === "idle" && quiet >= READY_QUIET_MS && (run.sawBusy || time - run.sentAt > BOT_QUIET_MS);
-    if (!reported && quiet < BOT_QUIET_MS) return mark(run, "working");
+    if (!reported && quiet < BOT_QUIET_MS) return mark(run, going);
     const lines = await device.screen(bot.host, bot.session).catch(() => null);
     if (!lines) return;
     if (screenAsks(lines)) return mark(run, "waiting", "It needs an answer.");
     // Mid-turn but silent (a long build, a model thinking): still working.
-    if (launch?.status === "busy" || !run.sawAgent) return mark(run, "working");
+    if (launch?.status === "busy" || !run.sawAgent) return mark(run, going);
     settle(run, "done", null, lines);
   }
 
@@ -454,11 +489,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   async function question(id) {
     const bot = requireBot(id);
     if (activeRun(bot.id)?.state !== "waiting" || !bot.session) throw new BotError(`${bot.name} is not waiting for an answer any more.`, 409);
-    const asked = readChoices(await device.screen(bot.host, bot.session));
+    const lines = await device.screen(bot.host, bot.session);
+    const asked = readChoices(lines);
     if (!asked) return null;
     const clean = (text) => redactTerminalOutput(text, { keepIdentifiers: true }).text;
+    const said = agentReply(clean(lines.slice(0, asked.start).join("\n")).split("\n"), bot.agent.id);
     const name = crypto.createHash("sha256").update(JSON.stringify([bot.session, asked.question, asked.options])).digest("hex").slice(0, 10);
-    return { kind: asked.kind, options: asked.options.map(clean), selected: asked.selected, text: clean(asked.question.join("\n")), mark: name };
+    return { kind: asked.kind, options: asked.options.map(clean), selected: asked.selected, text: clean(asked.question.join("\n")), said, mark: name };
   }
 
   /** Picks an option of the question `mark` names. Every key is checked on the screen before Enter follows. */
@@ -490,7 +527,9 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   // ---------------------------------------------------------------- requests
 
   const publicBot = ({ renew: _renew, ...bot }) => bot;
-  const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, ...run }) => run;
+  // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
+  const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, ...run }) => ({ ...run, output: tail.length > 0 });
+  const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
   function snapshot(since) {
     const rev = `${boot}:${revision}`;
     return since === rev ? { rev } : { rev, bots: state.bots.map(publicBot), jobs: state.jobs, runs: state.runs.map(publicRun) };
@@ -504,7 +543,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), mascot: freeMascot(state.bots), color: null, ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false };
         state.bots.push(bot);
         changed();
         return { id: bot.id };
@@ -532,6 +571,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       state.bots = state.bots.filter(item => item !== bot);
       state.jobs = state.jobs.filter(job => job.botId !== bot.id);
       state.runs = state.runs.filter(run => run.botId !== bot.id);
+      try { history.forget(bot.id); } catch (error) { log(`PzzaCode agent: could not clear the bot's history (${error.code ?? error.message})`); }
       changed();
       return { ok: true };
     },
@@ -599,6 +639,23 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (!bot.session) return { lines: [] };
       return { lines: (await device.screen(bot.host, bot.session)).slice(-BOT_LIMITS.tailLines) };
     },
+    "/bots/output": (body) => {
+      onlyKeys(body, ["id"]);
+      return { lines: outputOf(body.id) };
+    },
+    /** How much each bot did on each day of a year. */
+    "/bots/calendar": (body) => {
+      onlyKeys(body, ["year", "zone"]);
+      if (!Number.isInteger(body.year) || body.year < 2000 || body.year > 9999 || (body.zone !== undefined && !isTimeZone(body.zone))) throw new BotError("Choose a year.");
+      return { days: history.days(body.year, body.zone) };
+    },
+    /** What they did, newest first: of one bot or all, in a stretch of time or ever. */
+    "/bots/history": (body) => {
+      onlyKeys(body, ["bot", "from", "to", "skip", "limit"]);
+      const { bot, from, to, skip = 0, limit = 50 } = body;
+      if ((bot !== undefined && typeof bot !== "string") || [from, to].some(at => at !== undefined && !isTime(at)) || !Number.isInteger(skip) || skip < 0 || !Number.isInteger(limit) || limit < 1 || limit > BOT_LIMITS.historyPage) throw new BotError("Invalid bot request.");
+      return history.list({ bot, from, to, skip, limit });
+    },
     "/bots/question": async (body) => {
       onlyKeys(body, ["id"]);
       return { question: await question(body.id) };
@@ -641,7 +698,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   }
 
   return {
-    router, tick, snapshot, sessionRenamed, nextWork, stop, question, answer,
+    router, tick, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer,
     handle: (route, body) => handlers[route](body),
     start: () => { timer = setInterval(() => void tick(), TICK_MS); },
   };

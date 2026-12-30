@@ -7,6 +7,7 @@ import { pictureOf } from "../lib/bot-mascots.js";
 import { readChoices, screenAsks } from "../lib/bot-terminal.js";
 import { createBots } from "../lib/bots.js";
 import { workThrough } from "../lib/bots-service.js";
+import { questionHtml, replyHtml } from "../lib/telegram-text.js";
 import { checkWord, createLinkStore, createTelegram } from "../lib/telegram.js";
 import { createTokenStore, telegramCall, TelegramError } from "../lib/telegram-api.js";
 import { createRelay } from "../../telegram-relay/relay.js";
@@ -346,7 +347,7 @@ test("choices are read from a screen only when one pick answers them", () => {
   const asked = readChoices(CLAUDE_ASKS);
   assert.equal(asked.selected, 0);
   assert.equal(asked.options.length, 3);
-  assert.deepEqual(readChoices(["Run it?", "  Yes", "› No"]), { kind: "list", options: ["Yes", "No"], selected: 1, question: ["Run it?"] });
+  assert.deepEqual(readChoices(["Run it?", "  Yes", "› No"]), { kind: "list", options: ["Yes", "No"], selected: 1, question: ["Run it?"], start: 0 });
   assert.equal(readChoices(["Apply the edit? (y/n)"]).kind, "letter");
   assert.equal(readChoices(["Pick any", "❯ 1. [ ] Yes", "  2. [ ] No", "Enter to select"]), null);
   assert.equal(readChoices(["> yes, do that", "⏺ Done."]), null);
@@ -374,4 +375,38 @@ test("the token stays off the command line and out of the link file", async () =
   store.save(null);
   assert.equal(store.load(), null);
   fs.rmSync(folder, { recursive: true });
+});
+
+test("a question reads like a message: whole sentences, the question in bold, its command in a block", () => {
+  const screen = [
+    "⏺ I read the drafts. They are ready.", "", "─".repeat(60), " Bash command", "", "   git push origin main", "   Push the finished drafts", "",
+    " This command publishes the branch and everyone who follows", " the repository can read it from then on.", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No",
+  ];
+  const { question, start } = readChoices(screen);
+  const text = questionHtml(question.join("\n"), 2000);
+  assert.ok(!text.includes("⏺") && !text.includes("drafts. They"), "what it said before is not part of the question");
+  assert.ok(text.includes("<pre>git push origin main\nPush the finished drafts</pre>"), text);
+  assert.ok(text.includes("everyone who follows the repository can read it"), text);
+  assert.ok(text.endsWith("<b>Do you want to proceed?</b>"), text);
+  assert.ok(start >= 2);
+});
+
+test("text from a terminal never becomes markup, and a long reply folds", () => {
+  assert.equal(replyHtml([{ fixed: false, text: "a <b> & c" }, { fixed: true, text: "<x>" }], 100), "a &lt;b&gt; &amp; c\n\n<pre>&lt;x&gt;</pre>");
+  assert.ok(questionHtml("Delete <script>?", 100).includes("<b>Delete &lt;script&gt;?</b>"));
+  assert.match(replyHtml([{ fixed: false, text: "word ".repeat(500) }], 3000), /^<blockquote expandable>[^]*<\/blockquote>$/);
+  assert.ok(replyHtml([{ fixed: false, text: "x".repeat(9000) }], 3200).length < 3300);
+});
+
+test("an answered question says so where it stands", async () => {
+  const { telegram, phone } = await askedForLeave();
+  const asked = phone.sent()[0];
+  phone.tap(asked.reply_markup.inline_keyboard[0][0].callback_data, { message: { text: "Nightwatch needs you\nDo you want to proceed?", entities: [{ type: "bold", offset: 0, length: 10 }] } });
+  await until(() => phone.calls.some(([method]) => method === "editMessageText"), "the note");
+  const [, edited] = phone.calls.find(([method]) => method === "editMessageText");
+  assert.equal(edited.message_id, 7);
+  assert.match(edited.text, /You answered: Yes/);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(phone.sent().length, 1, "no second message");
+  await telegram.stop();
 });

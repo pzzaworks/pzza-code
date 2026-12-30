@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { freeMascot, type BotMascot } from "../../server/lib/bot-mascots.js";
+import { freeLook, type BotMascot } from "../../server/lib/bot-mascots.js";
 import { sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { accountsForAgent, hasAccountChoice, useDeviceAccounts } from "../agentAccounts";
 import { agentSelectOptions } from "../agentChoices";
@@ -59,8 +59,10 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const now = useNow(true, 15000);
   const { go, act } = useBotsUi.getState();
   const [name, setName] = useState(bot?.name ?? draft?.name ?? "");
-  const [mascot, setMascot] = useState<BotMascot>(() => bot?.mascot ?? draft?.mascot ?? freeMascot(useBots.getState().bots));
-  const [color, setColor] = useState<string | null>(bot?.color ?? null);
+  // A new one looks like nobody else until the user says how.
+  const [look] = useState(() => freeLook(useBots.getState().bots));
+  const [mascot, setMascot] = useState<BotMascot>(bot?.mascot ?? draft?.mascot ?? look.mascot);
+  const [color, setColor] = useState<string | null>(bot ? bot.color : draft?.color ?? look.color);
   const [agent, setAgent] = useState<BotAgent>(bot?.agent ?? agentOf(draft?.agent ?? "claude"));
   const [host, setHost] = useState(bot?.host ?? "");
   const [cwd, setCwd] = useState(() => bot?.cwd ?? likelyFolder());

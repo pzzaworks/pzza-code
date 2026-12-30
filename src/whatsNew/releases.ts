@@ -45,6 +45,35 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.30",
+    stories: [
+      {
+        title: "A whole year of your bots", text: "The calendar shows a day, a month or the year: what each bot did, what went wrong and what is planned.", open: "bots",
+        picture: { kind: "image", file: "bots-year.png", alt: "Eight months of the bots' calendar, each day darker or lighter by how much was done" },
+      },
+      {
+        title: "No two new bots look the same", text: "A new bot starts with a mascot and a color none of the others has. Change both as you like.", open: "bots",
+        picture: { kind: "crew", figures: [
+          { mascot: "pineapple", color: "#73daca", mood: "working" }, { mascot: "pepper", color: "#f7768e", mood: "awake" }, { mascot: "anchovy", color: "#7aa2f7", mood: "asleep" }, { mascot: "flame", color: "#ff9e64", mood: "working" },
+        ] },
+      },
+      {
+        title: "Telegram messages you can read", text: "A question comes whole, with its command set apart, and says what you answered. A finished job brings the full reply.",
+        picture: { kind: "chat", with: { mascot: "chef", color: "#9ece6a", mood: "waiting" }, lines: [
+          { from: "them", text: "May I push the finished drafts?", keys: ["Yes", "No"] }, { from: "me", text: "Yes" }, { from: "them", text: "Pushed. Three drafts are ready to read." },
+        ] },
+      },
+    ],
+    small: [
+      ["fix", "Give a bot or a new session a long instruction: it no longer waits forever as Working"],
+      ["terminal", "A bot whose agent still asks something waits for you instead of typing over the question"],
+      ["text", "Long lists of jobs and past work start short and open further as you go"],
+      ["bell", "Long notification titles stay on one line in the panel; Settings shows them whole"],
+      ["bot", "OpenCode 2 starts in Ask and Plan as well"],
+      ["sparkle", "Agents connected to PzzaCode can look up what your bots did"],
+    ],
+  },
+  {
     version: "0.3.29",
     stories: [],
     small: [

@@ -24,7 +24,7 @@ export async function reloadBots(): Promise<void> {
 }
 
 /** A bot and first job to start from; the user confirms both. */
-export interface BotDraft extends Partial<Pick<BotFields, "name" | "mascot" | "brief" | "memory">> { agent?: BotAgent["id"]; prompt?: string; when?: BotSchedule }
+export interface BotDraft extends Partial<Pick<BotFields, "name" | "mascot" | "color" | "brief" | "memory">> { agent?: BotAgent["id"]; prompt?: string; when?: BotSchedule }
 export type BotsView =
   | { kind: "today" }
   /** The crew itself: on a narrow window the list, on a wide one the day beside it. */

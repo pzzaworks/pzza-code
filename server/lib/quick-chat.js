@@ -20,7 +20,7 @@ export function quickChatCommand(agent, host = "", account = undefined) {
   const definition = sessionAgent(agent);
   // The account folder (CLAUDE_CONFIG_DIR) the agent runs with on this device,
   // so Quick Chat opens the same account as the sessions started there.
-  const { env, argv } = sessionAgentLaunch({ id: agent, mode: definition.defaultMode, ...(account !== undefined ? { account } : {}) });
+  const { env, argv, script } = sessionAgentLaunch({ id: agent, mode: definition.defaultMode, ...(account !== undefined ? { account } : {}) });
   const [binary, ...args] = argv;
   const folders = [...new Set([...definition.installDirs, ".local/bin"])];
   const candidates = folders.map(folder => `"$HOME"/${shQuote(`${folder}/${binary}`)}`).join(" ");
@@ -51,7 +51,7 @@ export function quickChatCommand(agent, host = "", account = undefined) {
     done
   fi
   [ -n "$executable" ] || exit 42
-  ${tmux} new-session -d -s pzza-quick-chat -x 160 -y 45 -c "$HOME" -e PZZA_QUICK_CHAT_AGENT=${agent} -e PZZA_QUICK_CHAT_LAUNCHER=${agent}${environment} -e "PATH=$PATH" sh -c ${shQuote('exec "$@"')} quick-chat "$executable"${args.map(argument => ` ${shQuote(argument)}`).join("")} 2>/dev/null || ${tmux} has-session -t '=pzza-quick-chat' 2>/dev/null || exit 43`;
+  ${tmux} new-session -d -s pzza-quick-chat -x 160 -y 45 -c "$HOME" -e PZZA_QUICK_CHAT_AGENT=${agent} -e PZZA_QUICK_CHAT_LAUNCHER=${agent}${environment} -e "PATH=$PATH" sh -c ${script ? shQuote(script) : `${shQuote('exec "$@"')} quick-chat`} "$executable"${args.map(argument => ` ${shQuote(argument)}`).join("")} 2>/dev/null || ${tmux} has-session -t '=pzza-quick-chat' 2>/dev/null || exit 43`;
   return `command -v tmux >/dev/null 2>&1 || exit 41
 if ! ${tmux} has-session -t '=pzza-quick-chat' 2>/dev/null; then${create}
 fi

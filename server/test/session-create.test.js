@@ -105,7 +105,7 @@ test("agent launches accept only catalog agents and modes before executing", asy
   assert.equal(called, false);
   assert.equal(sessionAgentCommand({ id: "claude", mode: "bypass" }), "claude --dangerously-skip-permissions");
   assert.equal(sessionAgentCommand({ id: "codex", mode: "default" }), "codex --sandbox workspace-write --ask-for-approval on-request");
-  assert.equal(sessionAgentCommand({ id: "opencode", mode: "default" }), "env 'OPENCODE_CONFIG_CONTENT={\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' opencode --agent build");
+  assert.equal(sessionAgentCommand({ id: "opencode", mode: "default" }), "env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode");
   // Safe defaults ask, whatever the CLI itself starts in.
   assert.equal(sessionAgentCommand({ id: "claude", mode: "default" }), "claude --permission-mode manual");
   assert.equal(sessionAgentCommand({ id: "codex", mode: "readOnly" }), "codex --sandbox read-only --ask-for-approval on-request");
@@ -170,7 +170,7 @@ test("an agent's account goes on its command line only, checked on the device be
 test("agent commands add resume flags and a single quoted starting prompt", () => {
   assert.equal(sessionAgentCommand({ id: "claude", mode: "plan", resume: true, prompt: "fix the login bug" }), "claude -c --permission-mode plan 'fix the login bug'");
   assert.equal(sessionAgentCommand({ id: "codex", mode: "readOnly", resume: true }), "codex resume --last --sandbox read-only --ask-for-approval on-request");
-  assert.equal(sessionAgentCommand({ id: "opencode", mode: "default", prompt: "it's $(whoami) `id`" }), "env 'OPENCODE_CONFIG_CONTENT={\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' opencode --agent build" + " --prompt 'it'\\''s $(whoami) `id`'");
+  assert.equal(sessionAgentCommand({ id: "opencode", mode: "default", prompt: "it's $(whoami) `id`" }), "env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode" + " --prompt 'it'\\''s $(whoami) `id`'");
   for (const prompt of ["", "   ", "two\nlines", "tab\tinside", "x".repeat(4001), 42, "--dangerously-skip-permissions", " -p x", "x\\' ; touch /tmp/pwned ; echo \\'"]) {
     assert.throws(() => sessionAgentCommand({ id: "claude", mode: "default", prompt }));
   }
@@ -316,16 +316,17 @@ test("a device setup types only its fixed command into a plain new terminal", as
   ]) await assert.rejects(createDeviceSession(body, reject), { status: 400 });
   const calls = [];
   const run = (command, args, options, callback) => {
-    calls.push({ command, args });
-    if (calls.length === 1) return { stdin: { on() {}, end() { callback(null, JSON.stringify({ ok: true })); } } };
-    callback(null, "");
-    return { stdin: null };
+    const call = { command, args };
+    calls.push(call);
+    return { stdin: { on() {}, end(text) { call.input = text; callback(null, JSON.stringify({ ok: true })); } } };
   };
   const created = await createDeviceSession({ name: "github-setup", host: "devbox", deviceSetup: "github" }, run);
   assert.deepEqual(created, { ok: true, host: "devbox", name: "github-setup", deviceSetupStarted: true });
   const typed = calls[1].args.at(-1);
-  assert.ok(typed.startsWith("'tmux' '-u' 'send-keys' '-t' '=github-setup:' '-l' "));
-  assert.ok(typed.includes(shQuote(deviceSetupCommand("github"))));
+  // Longer than a starting shell can be typed: it travels as a file's text, never on a command line.
+  assert.ok(typed.includes("mktemp") && typed.endsWith(shQuote("=github-setup:")));
+  assert.equal(calls[1].input, deviceSetupCommand("github"));
+  assert.ok(!typed.includes(deviceSetupCommand("github").slice(0, 60)));
 });
 
 test("the agent install setup opens only on this device and reaches the new device over an interactive ssh", async () => {

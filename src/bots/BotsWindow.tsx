@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, Bot as BotIcon, CalendarClock, Plus, X } from "lucide-react";
 import { Modal } from "../ui/Modal";
 import { SplitStage } from "../ui/SplitStage";
@@ -6,7 +6,8 @@ import { useNow } from "../tasks/TaskParts";
 import type { Bot } from "./botApi";
 import { moodOf } from "./botActions";
 import { BOT_RECIPES } from "./botRecipes";
-import { BotFace } from "./BotFace";
+import { SOFT_COLORS } from "../../server/lib/bot-mascots.js";
+import { BotFace, type BotMood } from "./BotFace";
 import { BotForm } from "./BotForm";
 import { BotPage } from "./BotPage";
 import { BotsToday } from "./BotsToday";
@@ -87,7 +88,7 @@ function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | und
       <div className="sw-rail-list">
         <button type="button" className={`sw-item bot-row bot-row-place ${today ? "is-selected" : ""}`} aria-current={today || undefined} onClick={() => go({ kind: "today" })}>
           <span className="bot-row-face"><CalendarClock size={19} strokeWidth={1.7} aria-hidden="true" /></span>
-          <span className="bot-row-name">Today</span>
+          <span className="bot-row-name">Calendar</span>
         </button>
         {bots.map((bot) => {
           const run = activeRun(runs, bot.id);
@@ -111,14 +112,23 @@ function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | und
   );
 }
 
+const shuffled = <T,>(items: readonly T[]): T[] => items.map((item) => ({ item, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ item }) => item);
+/** Only one of the four naps while the others are up to something. */
+const WELCOME_MOODS: readonly BotMood[] = ["working", "awake", "working", "asleep"];
+
 function Welcome() {
   const { go } = useBotsUi.getState();
+  // Other colors and moods every time it opens; a bot made from one keeps its color.
+  const [crew] = useState(() => {
+    const colors = shuffled(SOFT_COLORS), moods = shuffled(WELCOME_MOODS);
+    return BOT_RECIPES.map((recipe, index) => ({ recipe: { ...recipe, color: colors[index] }, mood: moods[index % moods.length] }));
+  });
   return (
     <div className="sw-scroll">
       <div className="bots-welcome">
         <SplitStage seed={29}>
           <div className="bots-welcome-cast">
-            {BOT_RECIPES.map((recipe, index) => <BotFace key={recipe.name} agent={recipe.agent} mascot={recipe.mascot} mood={index === 1 ? "working" : "asleep"} size={84} />)}
+            {crew.map(({ recipe, mood }) => <BotFace key={recipe.name} agent={recipe.agent} mascot={recipe.mascot} color={recipe.color} mood={mood} size={84} />)}
           </div>
           <h2>Give an agent a name and a job</h2>
           <p>A bot is an agent with its own session, folder and standing instructions. Ask it now, set it for tonight, or have it come back every Monday.</p>
@@ -126,10 +136,10 @@ function Welcome() {
         </SplitStage>
         <h3 className="bot-heading">Or start from one of these</h3>
         <ul className="bot-recipes">
-          {BOT_RECIPES.map((recipe) => (
+          {crew.map(({ recipe, mood }) => (
             <li key={recipe.name}>
               <button type="button" onClick={() => go({ kind: "new", draft: recipe })}>
-                <BotFace agent={recipe.agent} mascot={recipe.mascot} mood="asleep" size={38} />
+                <BotFace agent={recipe.agent} mascot={recipe.mascot} color={recipe.color} mood={mood} size={38} />
                 <span><strong>{recipe.name}</strong><span>{recipe.blurb}</span></span>
                 <ArrowRight size={15} aria-hidden="true" />
               </button>

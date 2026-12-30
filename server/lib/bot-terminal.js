@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import { SSH_TOKEN, deviceEnv, shQuote } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 
-const SCREEN_LINES = 120;
+const SCREEN_LINES = 240;
 
 export class BotTerminalError extends Error {}
 
@@ -69,15 +69,44 @@ const NUMBERED = /^(\d{1,2})[.)]\s+(\S.*)$/;
 const TICKS = /\[[ xX✓✔]\]|[☐☑☒◻◼]/;
 const bare = (row) => row.replace(/^[\s│┃|]*[❯›▶➤●>]?\s*/, "").replace(/[\s│┃|]+$/, "");
 
+// Agents set a question apart from what they said before it: with a rule across
+// the pane or the top of a box, or else it follows a message they marked.
+const EDGE = /^\s*(?:[─━]{8,}|[╭┌][─━]+.*[╮┐])\s*$/;
+const SAID = /^[⏺●•]\s/;
+
+/** Where the question that ends at the last of `lines` begins. */
+function questionStart(lines, most) {
+  let end = lines.length;
+  while (end > 0 && (!lines[end - 1].trim() || EDGE.test(lines[end - 1]))) end--;
+  const above = lines.slice(0, end);
+  const edge = above.findLastIndex(line => EDGE.test(line));
+  if (edge >= 0) return edge + 1;
+  const said = above.findLastIndex(line => SAID.test(line));
+  if (said >= 0) {
+    // What continues a message is indented by two; a question by less.
+    const next = above.findIndex((line, at) => at > said && line.trim() && !/^\s{2}/.test(line));
+    const gap = above.findIndex((line, at) => at > said && !line.trim());
+    return next >= 0 ? next : gap >= 0 ? gap + 1 : said;
+  }
+  return above.map((line, at) => (line.trim() ? at : -1)).filter(at => at >= 0).at(-most) ?? 0;
+}
+
+/** The question's rows without the box around them; its paragraphs stay apart. */
+const questionRows = (lines) => lines.filter(line => !EDGE.test(line) && !/^\s*[╰└][─━]+/.test(line))
+  .map(line => line.replace(/^\s*[│┃|]/, "").replace(/[\s│┃|]+$/, ""))
+  .filter((line, at, all) => line || (at > 0 && all[at - 1]))
+  .join("\n").replace(/^\n+|\s+$/g, "").split("\n");
+
 /**
  * What an agent that stopped asks, as a list to pick from: its options, the one
- * highlighted now and the rows above them. Null when it is laid out in a way
+ * highlighted now, the rows that ask, and the line they start at. Null when it is laid out in a way
  * that cannot be answered with a single pick. For a session known to wait.
  */
 export function readChoices(lines) {
-  const rows = lines.filter(line => line.trim()).slice(-40);
-  const last = rows.at(-1) ?? "";
-  if (YES_NO.test(last)) return { kind: "letter", options: ["Yes", "No"], selected: -1, question: rows.slice(-8) };
+  const places = lines.map((line, at) => (line.trim() ? at : -1)).filter(at => at >= 0).slice(-40);
+  const rows = places.map(at => lines[at]);
+  const asking = (end, most) => { const start = questionStart(lines.slice(0, end), most); return { question: questionRows(lines.slice(start, end)), start }; };
+  if (YES_NO.test(rows.at(-1) ?? "")) return { kind: "letter", options: ["Yes", "No"], selected: -1, ...asking(places.at(-1) + 1, 8) };
   // The list nearest the bottom is the one that takes the keys.
   for (let at = rows.length - 1; at >= 0; at--) {
     const marked = MARKED.exec(rows[at]);
@@ -104,7 +133,7 @@ export function readChoices(lines) {
       }
     }
     if (selected < 0 || options.length < 2 || options.length > 9 || options.some(option => TICKS.test(option))) return null;
-    return { kind: "list", options, selected, question: rows.slice(Math.max(0, first - 14), first) };
+    return { kind: "list", options, selected, ...asking(places[first], 14) };
   }
   return null;
 }

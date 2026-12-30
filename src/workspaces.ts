@@ -1,3 +1,4 @@
+import { SOFT_COLORS } from "../server/lib/bot-mascots.js";
 // Workspaces group sessions into tabs. The list is the user's: any workspace
 // can be renamed, hidden or deleted, as long as one stays visible. The active
 // workspace decides which sessions show.
@@ -13,24 +14,7 @@ export interface Workspace {
 }
 
 // Preset colors, for workspaces and the bots' mascots: sixteen soft ones, no two alike.
-export const WORKSPACE_COLORS = [
-  "#7aa2f7",
-  "#9ece6a",
-  "#e0af68",
-  "#f7768e",
-  "#bb9af7",
-  "#2ac3de",
-  "#ff9e64",
-  "#73daca",
-  "#b7c9f2",
-  "#45b98a",
-  "#f0da72",
-  "#ffc0ae",
-  "#f08fd0",
-  "#f7c4ec",
-  "#b5b257",
-  "#a79ba6",
-];
+export const WORKSPACE_COLORS = SOFT_COLORS;
 
 // What a first launch starts with; nothing depends on this workspace later on.
 export const INITIAL_WORKSPACES: Workspace[] = [

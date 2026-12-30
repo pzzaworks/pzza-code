@@ -9,6 +9,7 @@ import {
   parseCopyOutput, readSetupSections, scriptSections, setupApproved, setupCommandLine,
 } from "./worktree-setup.js";
 import { validBranchName } from "./worktree-land.js";
+import { fitsTypedLine, typedFileScript } from "./typed-command.js";
 
 export const SESSION_CREATE_TARGET = String.raw`
 import json, os, re, stat, subprocess, sys
@@ -65,15 +66,20 @@ json.dump({'ok': True}, sys.stdout)
 // Types the agent's command into the new session's shell and presses Enter.
 // tmux buffers the keys until the login shell reads them, so the agent starts in
 // the session's working directory with the user's own PATH and environment, and
-// the shell stays open there after the agent exits.
+// the shell stays open there after the agent exits. A long one (a starting
+// prompt) is typed by way of a file: see typed-command.js.
 function startSessionAgent(host, name, command, tmuxOptions, run) {
   const target = `=${name}:`;
-  const tmux = [...tmuxOptions, "send-keys", "-t", target, "-l", command, ";", "send-keys", "-t", target, "Enter"];
-  const [file, args] = host
-    ? ["ssh", [...SSH_OPTIONS, host, ["tmux", "-u", ...tmux].map(shQuote).join(" ")]]
-    : ["tmux", tmux];
+  const long = !fitsTypedLine(command);
+  const typed = long
+    ? ["/bin/sh", "-c", typedFileScript(host ? ["-u"] : tmuxOptions), "pzza-command", target]
+    : ["tmux", ...(host ? ["-u"] : tmuxOptions), "send-keys", "-t", target, "-l", command, ";", "send-keys", "-t", target, "Enter"];
+  const [file, args] = host ? ["ssh", [...SSH_OPTIONS, host, typed.map(shQuote).join(" ")]] : [typed[0], typed.slice(1)];
   return new Promise(resolve => {
-    run(file, args, { timeout: 8000, maxBuffer: 16384, env: deviceEnv(host) }, error => resolve(!error));
+    const child = run(file, args, { timeout: 8000, maxBuffer: 16384, env: deviceEnv(host) }, error => resolve(!error));
+    if (!long) return;
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(command);
   });
 }
 

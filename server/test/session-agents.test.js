@@ -25,8 +25,8 @@ const COMMANDS = [
   ["codex","default","codex --sandbox workspace-write --ask-for-approval on-request","codex resume --last --sandbox workspace-write --ask-for-approval on-request","codex --sandbox workspace-write --ask-for-approval on-request 'fix it'"],
   ["codex","auto","codex --approve-for-me","codex resume --last --approve-for-me","codex --approve-for-me 'fix it'"],
   ["codex","bypass","codex --dangerously-bypass-approvals-and-sandbox","codex resume --last --dangerously-bypass-approvals-and-sandbox","codex --dangerously-bypass-approvals-and-sandbox 'fix it'"],
-  ["opencode","default","env 'OPENCODE_CONFIG_CONTENT={\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' opencode --agent build","env 'OPENCODE_CONFIG_CONTENT={\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' opencode -c --agent build","env 'OPENCODE_CONFIG_CONTENT={\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' opencode --agent build --prompt 'fix it'"],
-  ["opencode","plan","opencode --agent plan","opencode -c --agent plan","opencode --agent plan --prompt 'fix it'"],
+  ["opencode","default","env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode","env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode -c","env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode --prompt 'fix it'"],
+  ["opencode","plan","env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"plan\",\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent plan \"$@\"' opencode","env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"plan\",\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent plan \"$@\"' opencode -c","env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"plan\",\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent plan \"$@\"' opencode --prompt 'fix it'"],
   ["opencode","auto","opencode --auto","opencode -c --auto","opencode --auto --prompt 'fix it'"],
   ["gemini","default","gemini --approval-mode default","gemini --resume latest --approval-mode default","gemini --approval-mode default -i 'fix it'"],
   ["gemini","autoEdit","gemini --approval-mode auto_edit","gemini --resume latest --approval-mode auto_edit","gemini --approval-mode auto_edit -i 'fix it'"],
@@ -156,8 +156,9 @@ test("the safe default mode of every agent asks, or cannot change anything", () 
   // so the inline config sets the default agent's rules too.
   const inline = (id, key) => JSON.parse(sessionAgent(id).modes.find(mode => mode.id === sessionAgent(id).defaultMode).env[key]);
   const ask = { edit: "ask", bash: "ask", webfetch: "ask" };
-  assert.deepEqual(inline("opencode", "OPENCODE_CONFIG_CONTENT"), { permission: ask, agent: { build: { permission: ask } } });
-  assert.match(sessionAgentCommand({ id: "opencode", mode: "default" }), / opencode --agent build$/);
+  assert.deepEqual(inline("opencode", "OPENCODE_CONFIG_CONTENT"), { default_agent: "build", permission: ask, agent: { build: { permission: ask } } });
+  // Release 2 has no --agent; it opens in the config's default agent, on a server of its own that reads this config.
+  assert.match(sessionAgentCommand({ id: "opencode", mode: "default" }), /\*--standalone\*\) exec "\$0" --standalone "\$@" ;; esac; exec "\$0" --agent build "\$@"' opencode$/);
   assert.deepEqual(inline("kilo", "KILO_CONFIG_CONTENT"), { permission: ask, agent: { code: { permission: ask } } });
   // Agents whose own default edits without asking start in a mode that cannot.
   assert.equal(sessionAgentCommand({ id: "cursor", mode: sessionAgent("cursor").defaultMode }), "cursor-agent --mode ask");
@@ -302,7 +303,7 @@ test("the native restore allowlist matches the catalog and fits its length limit
   const allowlist = sessionAgentResumeAllowlist();
   assert.ok(allowlist.length > 0);
   for (const entry of allowlist) {
-    assert.ok(entry.command.length <= 256, entry.command);
+    assert.ok(entry.command.length <= 512, entry.command);
     assert.ok(entry.programs.length > 0 || entry.lookup, entry.command);
     assert.ok(agentCanAutoResume(sessionAgent(entry.agent)));
   }
@@ -367,7 +368,7 @@ test("a past conversation reopens by its id only in the agent's own id shape", a
   const expected = {
     claude: [uuid, "default", `claude --resume ${uuid} --permission-mode manual`],
     codex: [uuid, "readOnly", `codex resume ${uuid} --sandbox read-only --ask-for-approval on-request`],
-    opencode: ["ses_0123456789abCDEFGHIJKLMNop", "plan", "opencode --session ses_0123456789abCDEFGHIJKLMNop --agent plan"],
+    opencode: ["ses_0123456789abCDEFGHIJKLMNop", "plan", "env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"plan\",\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent plan \"$@\"' opencode --session ses_0123456789abCDEFGHIJKLMNop"],
     gemini: [uuid, null, `gemini --resume ${uuid}`],
     pi: [uuid, "readOnly", `pi --session ${uuid} --tools read,grep,find,ls`],
     cline: ["1794700000000_ab12c", "ask", "cline --id 1794700000000_ab12c --auto-approve false"],

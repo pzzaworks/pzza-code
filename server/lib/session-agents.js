@@ -48,7 +48,9 @@ const RESTRICTED = "restricted";
 const AUTO = "auto";
 const BYPASS = "bypass";
 
-const mode = (id, label, description, args = [], approval = ASK, env) => ({ id, label, description, args, approval, ...(env ? { env } : {}) });
+// `instead` is a flag that newer versions of the CLI take in place of `args`,
+// which they refuse; which of them runs is found out as it starts (flagScript).
+const mode = (id, label, description, args = [], approval = ASK, env, instead) => ({ id, label, description, args, approval, ...(env ? { env } : {}), ...(instead ? { instead } : {}) });
 
 /**
  * Stands for the conversation id in the resume command of a `by-id` agent;
@@ -69,7 +71,7 @@ const byId = (args, id, { anyFolder = false, restore } = {}) => ({
 // would override a global "ask". The inline config loads after the user and
 // project files and sets both. Kilo renamed OpenCode's `build` agent to `code`.
 const ASK_RULES = { edit: "ask", bash: "ask", webfetch: "ask" };
-const OPENCODE_ASK = JSON.stringify({ permission: ASK_RULES, agent: { build: { permission: ASK_RULES } } });
+const openCodeConfig = agent => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ default_agent: agent, ...(agent === "build" ? { permission: ASK_RULES } : {}), agent: { build: { permission: ASK_RULES } } }) });
 const KILO_ASK = JSON.stringify({ permission: ASK_RULES, agent: { code: { permission: ASK_RULES } } });
 
 export const SESSION_AGENTS = [
@@ -163,8 +165,10 @@ export const SESSION_AGENTS = [
     modes: [
       // The build agent allows everything unless the permission config says ask.
       // Named explicitly so a configured default_agent cannot swap it out.
-      mode("default", "Ask", "Build agent; asks before edits, commands and web fetches", ["--agent", "build"], ASK, { OPENCODE_CONFIG_CONTENT: OPENCODE_ASK }),
-      mode("plan", "Plan", "Planning agent, no edits", ["--agent", "plan"], RESTRICTED),
+      // Version 2 has no --agent: the inline config names the agent, and only a
+      // server of its own reads it, not the shared one in the background.
+      mode("default", "Ask", "Build agent; asks before edits, commands and web fetches", ["--agent", "build"], ASK, openCodeConfig("build"), "--standalone"),
+      mode("plan", "Plan", "Planning agent, no edits", ["--agent", "plan"], RESTRICTED, openCodeConfig("plan"), "--standalone"),
       mode("auto", "Auto", "Approves permissions that are not denied", ["--auto"], BYPASS),
     ],
     // `--session <id>` (anomalyco/opencode packages/cli/src/commands/commands.ts;
@@ -1000,7 +1004,8 @@ export function validSessionPrompt(value) {
 
 /**
  * The launch for a catalog choice as environment entries and argv, before shell
- * quoting. Throws for anything outside the catalog. `restore` (never part of
+ * quoting; with a `script`, sh runs that text and argv follows it. Throws for
+ * anything outside the catalog. `restore` (never part of
  * a request) lets a resume-by-id agent continue too: only the restore reads
  * the id that takes RESUME_SESSION's place. `session` reopens one past
  * conversation by its id, for an agent with `resume.byId`.
@@ -1019,7 +1024,7 @@ export function sessionAgentLaunch(value, restore = false) {
     if (value.resume || value.prompt !== undefined) throw new Error("Reopen a conversation by its id without continuing the last one or a starting prompt.");
     if (!validAgentSessionId(agent, value.session)) throw new Error(`Choose a valid ${agent.label} conversation id.`);
     const { env } = sessionAgentLaunch({ id: agent.id, mode: selected.id, ...(value.account !== undefined ? { account: value.account } : {}) });
-    return { env, argv: byIdArgv(agent, selected, value.session) };
+    return { env, ...forVersion(selected, byIdArgv(agent, selected, value.session)) };
   }
   if (value.resume && !agentCanContinue(agent) && !(restore && agent.resume.lookup)) throw new Error(`${agent.label} cannot continue its last conversation from the command line.`);
   if (value.prompt !== undefined) {
@@ -1035,16 +1040,23 @@ export function sessionAgentLaunch(value, restore = false) {
       : [...(agent.prompt.separator ? [agent.prompt.separator] : []), value.prompt.trim()];
   return {
     env: [...(value.account !== undefined ? [[agent.account.env, value.account]] : []), ...Object.entries(selected.env ?? {})],
-    argv: [agent.command, ...base, ...(value.resume ? agent.resume.args : agent.freshArgs),
-      ...(value.resume && agent.resume.kind === "by-id" ? [RESUME_SESSION] : []), ...selected.args, ...prompt],
+    ...forVersion(selected, [agent.command, ...base, ...(value.resume ? agent.resume.args : agent.freshArgs),
+      ...(value.resume && agent.resume.kind === "by-id" ? [RESUME_SESSION] : []), ...modeArgs(selected), ...prompt]),
   };
 }
+
+const modeArgs = selected => (selected.instead ? [] : selected.args);
+
+// A mode whose flags depend on the CLI's version is started through sh, with
+// `script` as its text and argv as what follows it: the CLI is its $0.
+const forVersion = (selected, argv) => (selected.instead ? { argv, script: flagScript(selected) } : { argv });
+const flagScript = ({ args, instead }) => `case $("$0" --help 2>&1) in *${instead}*) exec "$0" ${instead} "$@" ;; esac; exec "$0" ${args.map(shellWord).join(" ")} "$@"`;
 
 // The argv that reopens one conversation by its id in a mode, `session` in
 // place of RESUME_SESSION (or RESUME_SESSION itself, for a restore template).
 function byIdArgv(agent, selected, session) {
   const args = agent.resume.byId.args.map(item => (item === RESUME_SESSION ? session : item));
-  return [agent.command, ...agent.baseArgs, ...args, ...selected.args];
+  return [agent.command, ...agent.baseArgs, ...args, ...modeArgs(selected)];
 }
 
 export const AGENT_SESSION_ID_MAX_LENGTH = 128;
@@ -1147,12 +1159,12 @@ export function agentModeRules() {
 // Returns the shell line typed into the new session, or throws for anything
 // outside the catalog. Every token except the quoted prompt is a fixed literal.
 export function sessionAgentCommand(value, restore = false) {
-  const { env, argv } = sessionAgentLaunch(value, restore);
-  return commandLine(env, argv);
+  const { env, argv, script } = sessionAgentLaunch(value, restore);
+  return commandLine(env, argv, script);
 }
 
-function commandLine(env, argv) {
-  const words = argv.map(shellWord);
+function commandLine(env, argv, script) {
+  const words = [...(script ? ["sh", "-c", script] : []), ...argv].map(shellWord);
   return env.length ? ["env", ...env.map(([key, item]) => shellWord(`${key}=${item}`)), ...words].join(" ") : words.join(" ");
 }
 
@@ -1199,7 +1211,7 @@ export function sessionAgentResumeAllowlist() {
       // The mode's own flags, so a resume typed through the user's launcher
       // (a shell alias or function that already passes them) leaves them out.
       modeArgs: [...item.args],
-      byId: rule ? { command: commandLine(Object.entries(item.env ?? {}), byIdArgv(agent, item, RESUME_SESSION)), rule } : null,
+      byId: rule ? { command: commandLine(Object.entries(item.env ?? {}), byIdArgv(agent, item, RESUME_SESSION), forVersion(item).script), rule } : null,
     };
   }));
 }

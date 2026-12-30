@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { agentLastWords, agentReply } from "../lib/agent-last-words.js";
+import { BOT_MASCOTS, SOFT_COLORS, freeLook } from "../lib/bot-mascots.js";
 import { nextBotRun, readBotSchedule, wallMoment, wallTime } from "../lib/bot-schedule.js";
 import { pasteScript, pasteText, screenAsks } from "../lib/bot-terminal.js";
 import { newsLine, workThrough } from "../lib/bots-service.js";
@@ -129,7 +130,8 @@ test("asking a bot starts its session, and the next message goes to the same one
   await step();
   await step();
   assert.equal(runs()[0].state, "done");
-  assert.deepEqual(runs()[0].tail, ["⏺ All 14 tests pass."]);
+  assert.deepEqual([runs()[0].said, runs()[0].output, runs()[0].tail], ["All 14 tests pass.", true, undefined], "the list has its last words, not its screen");
+  assert.deepEqual(bots.handle("/bots/output", { id: runs()[0].id }), { lines: ["⏺ All 14 tests pass."] });
   bots.handle("/bots/ask", { id, prompt: "Now lint" });
   await bots.tick();
   assert.deepEqual(world.calls.at(-1), ["paste", "Nightwatch", "Now lint"]);
@@ -237,8 +239,10 @@ test("a closed session ends the run, an unreachable device does not", async () =
   await bots.tick();
   world.down = true;
   for (let turn = 0; turn < 6; turn++) await step();
-  assert.equal(runs()[0].state, "working");
+  assert.equal(runs()[0].state, "starting", "nothing has seen its agent yet");
   world.down = false;
+  await step();
+  assert.equal(runs()[0].state, "working");
   world.sessions.clear();
   for (let turn = 0; turn < 4; turn++) await step();
   assert.deepEqual([runs()[0].state, runs()[0].note], ["failed", "Its session was closed."]);
@@ -285,27 +289,34 @@ test("the saved file is private, survives a restart and is never lost when unrea
   assert.equal(fs.readdirSync(dir).filter(name => name.includes("unreadable")).length, 1);
 });
 
-test("every bot has a mascot: the one picked, else one nobody has yet", (t) => {
+test("every bot looks like nobody else: the mascot and color picked, else ones by chance that are free", (t) => {
   const { bots, add } = setup();
   const first = add(), second = add({ name: "Paperboy" }), picked = add({ name: "Gardener", mascot: "basil" });
   const looks = () => bots.snapshot().bots.map(bot => bot.mascot);
-  assert.deepEqual(looks(), ["slice", "tomato", "basil"]);
+  const [, paperboy] = looks();
+  assert.equal(new Set(looks().slice(0, 2)).size, 2);
+  assert.equal(looks()[2], "basil");
   add({ id: first, mascot: "agent" });
   add({ id: second, name: "Paperboy" });
-  assert.deepEqual(looks(), ["agent", "tomato", "basil"]);
+  assert.deepEqual(looks(), ["agent", paperboy, "basil"], "a change of something else keeps it");
+  const everyone = [];
+  for (let index = 0; index < BOT_MASCOTS.length; index++) everyone.push(freeLook(everyone));
+  assert.equal(new Set(everyone.map(look => look.mascot)).size, BOT_MASCOTS.length);
+  assert.equal(new Set(everyone.map(look => look.color)).size, BOT_MASCOTS.length);
+  assert.ok(new Set(Array.from({ length: 60 }, () => freeLook([]).mascot)).size > 1, "by chance");
   assert.throws(() => add({ id: picked, name: "Gardener", mascot: "raisin" }), /mascots/);
   assert.throws(() => add({ id: picked, name: "Gardener", color: "url(x)" }), /colors/);
   const colors = () => bots.snapshot().bots.map(bot => bot.color);
-  assert.deepEqual(colors(), [null, null, null], "white unless one is picked");
-  add({ id: picked, name: "Gardener", color: "#9ece6a" });
-  assert.deepEqual(colors(), [null, null, "#9ece6a"]);
+  assert.ok(colors().every(color => SOFT_COLORS.includes(color)) && new Set(colors()).size === 3);
+  add({ id: picked, name: "Gardener", color: null });
+  assert.equal(colors()[2], null, "white when it is picked");
   // Bots saved without a mascot, or with one that is gone, get one each when they are read.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pzza-bots-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "bots.json");
   const saved = bots.snapshot().bots.map(({ mascot, ...bot }, index) => (index === 1 ? { ...bot, mascot } : index === 2 ? { ...bot, mascot: "raisin" } : bot));
   fs.writeFileSync(file, JSON.stringify({ version: 1, bots: saved, jobs: [], runs: [] }));
-  assert.deepEqual(createBotStore(file).load().bots.map(bot => bot.mascot), ["slice", "tomato", "mushroom"]);
+  assert.deepEqual(createBotStore(file).load().bots.map(bot => bot.mascot).map((mascot, index) => (index === 1 ? mascot === paperboy : BOT_MASCOTS.includes(mascot))), [true, true, true]);
 });
 
 test("a reply is read whole from the screen, without the terminal around it", () => {
@@ -410,4 +421,33 @@ test("the background worker stays while something is close and says when to come
   const quiet = idle.add();
   idle.bots.handle("/bots/ask", { id: quiet, prompt: "Later", when: { kind: "every", minutes: 60 } });
   assert.equal(await workThrough(idle.bots, { now: () => idle.clock.now, pause: async () => assert.fail("nothing to wait for") }), idle.clock.now + 3600000);
+});
+
+test("an order given while the agent asks something waits for the answer instead of being it", async () => {
+  const { bots, world, step, runs, add } = setup();
+  const id = add();
+  bots.handle("/bots/ask", { id, prompt: "First" });
+  await bots.tick();
+  await step();
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 5, screen: ["⏺ Done."] });
+  await step(); await step(16000);
+  assert.equal(runs()[0].state, "done");
+  world.sessions.get("Nightwatch").screen = ["Do you want to proceed?", " ❯ 1. Yes", "   2. No"];
+  bots.handle("/bots/ask", { id, prompt: "Second" });
+  await step();
+  assert.equal(runs()[1].state, "waiting");
+  assert.ok(!world.calls.some(([kind]) => kind === "paste"));
+});
+
+test("a long reply is kept from its first line on", async () => {
+  const { bots, world, step, runs, add } = setup();
+  const id = add();
+  bots.handle("/bots/ask", { id, prompt: "Explain" });
+  await bots.tick();
+  await step();
+  const reply = ["⏺ The first line.", ...Array.from({ length: 120 }, (_, index) => `  Line ${index} of the explanation.`)];
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, screen: ["❯ Explain", "", ...reply] });
+  await step(); await step();
+  const { lines } = bots.handle("/bots/output", { id: runs()[0].id });
+  assert.ok(lines.includes("⏺ The first line.") && lines.includes("  Line 119 of the explanation."));
 });

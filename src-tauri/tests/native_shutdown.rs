@@ -13,8 +13,14 @@ mod agent;
 #[path = "../src/bots_service.rs"]
 mod bots_service;
 #[cfg(target_os = "macos")]
+#[path = "../src/frame_rate.rs"]
+mod frame_rate;
+#[cfg(target_os = "macos")]
 #[path = "../src/local_tmux.rs"]
 mod local_tmux;
+#[cfg(target_os = "macos")]
+#[path = "../src/tile_window.rs"]
+mod tile_window;
 
 #[path = "../src/open_files.rs"]
 mod open_files;

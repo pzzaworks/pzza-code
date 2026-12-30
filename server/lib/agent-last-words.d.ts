@@ -1,5 +1,6 @@
 export function agentLastWords(lines: readonly string[], agent?: string, max?: number): string | null;
 export function agentReply(lines: readonly string[], agent?: string): { fixed: boolean; text: string }[];
+export function lastMessageStart(lines: readonly string[]): number;
 export function asksUser(words: string): boolean;
 export function asksYesNo(words: string): boolean;
 export function endsWithHousekeeping(lines: readonly string[]): boolean;

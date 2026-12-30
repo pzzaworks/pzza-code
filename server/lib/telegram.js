@@ -12,17 +12,18 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { STATE_DIR } from "./config.js";
-import { agentLastWords } from "./agent-last-words.js";
+import { agentReply } from "./agent-last-words.js";
 import { pictureOf } from "./bot-mascots.js";
 import { sessionAgent } from "./session-agents.js";
 import { BOT_TOKEN, createTokenStore, telegramCall, TelegramError } from "./telegram-api.js";
+import { cut, foldHtml, html, questionHtml, replyHtml } from "./telegram-text.js";
 
 export const RELAY = "https://code-tg.pzza.works";
 const POLL_S = 50;
 const PAIR_MS = 15 * 60000;
 /** An order to stop or pause that waited longer than this no longer means what runs now. */
 const STALE_MS = 10 * 60000;
-const SUMMARY_MAX = 700, QUESTION_MAX = 1200, OUTPUT_MAX = 3500, LABEL_MAX = 60;
+const REPLY_MAX = 3200, QUESTION_MAX = 1800, BEFORE_MAX = 1200, OUTPUT_MAX = 3500, LABEL_MAX = 60;
 const REMEMBERED = 60, OUTBOX = 50;
 const UPDATES = ["message", "callback_query"];
 /** A JPEG of the size the window draws, with room to spare. */
@@ -36,8 +37,6 @@ const COMMANDS = [
 class LinkError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-const html = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 const cutStart = (text, max) => (text.length > max ? `…${text.slice(1 - max)}` : text);
 const fold = (text) => text.toLocaleLowerCase("en").replace(/i\u0307/g, "i");
 const button = (text, data) => ({ text: cut(text, LABEL_MAX), callback_data: data });
@@ -129,10 +128,10 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
   async function tell({ bot, botId, runId, agent, state, note, prompt, tail }) {
     const name = `<b>${html(bot)}</b>`;
     if (state === "waiting") return askOwner(name, botId, note);
-    const words = agentLastWords(tail ?? [], agent, SUMMARY_MAX);
+    const reply = replyHtml(agentReply(tail ?? [], agent), REPLY_MAX);
     const order = `<i>${html(cut(prompt.replace(/\s+/g, " "), 160))}</i>`;
-    const body = state === "done" ? words ?? "It finished without a closing word." : note ?? words ?? "It stopped before the job was done.";
-    await send(`${name} ${state === "done" ? "is done" : "could not finish"}\n${order}\n\n${html(body)}`, {
+    const body = state === "done" ? reply || "It finished without a closing word." : note ? html(note) : reply || "It stopped before the job was done.";
+    await send(`${name} ${state === "done" ? "is done" : "could not finish"}\n${order}\n\n${body}`, {
       about: botId, buttons: tail?.length ? [[button("Full output", `o:${runId}`)]] : undefined,
     });
   }
@@ -144,8 +143,9 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
     if (!asked) {
       return send(`${name} needs you\n${html(note ?? "It stopped to ask something.")}\n\nThis one cannot be answered with a tap. Open its session in PzzaCode.`, { about: botId, buttons: [[button("Show its screen", `c:${botId}`)]] });
     }
-    const text = asked.text.split("\n").map(line => line.replace(/^[\s│┃|]+|[\s│┃|]+$/g, "")).filter(line => line && !/^[─━═╭╮╰╯┌┐└┘-]+$/.test(line)).join("\n");
-    await send(`${name} needs you\n<pre>${html(cutStart(text, QUESTION_MAX))}</pre>`, {
+    // What the bot said before it asks is there to unfold, apart from the question.
+    const before = asked.said.filter(block => !block.fixed).map(block => block.text).join("\n\n");
+    await send(`${name} needs you\n\n${questionHtml(asked.text, QUESTION_MAX) || html(note ?? "It stopped to ask something.")}${before ? `\n\n${foldHtml(html(cut(before, BEFORE_MAX)))}` : ""}`, {
       about: botId, buttons: asked.options.map((option, index) => [button(option, `q:${botId}:${asked.mark}:${index}`)]),
     });
   }
@@ -257,6 +257,16 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
     return send("Who should do this?", { replyTo: message.message_id, buttons: all.slice(0, 40).map(item => [button(item.name, `k:${item.id}`)]) });
   }
 
+  /** The question itself says how it was answered, in place of its buttons. */
+  async function noteAnswer(message, bot, answer) {
+    const note = `You answered: ${answer}`;
+    const edited = typeof message?.text === "string" && await call(token, "editMessageText", {
+      chat_id: link.owner.id, message_id: message.message_id, text: `${message.text}\n\n${note}`, link_preview_options: { is_disabled: true },
+      entities: [...(Array.isArray(message.entities) ? message.entities : []), { type: "bold", offset: message.text.length + 2, length: note.length }],
+    }).then(() => true, () => false);
+    if (!edited) await send(`<b>${html(bot.name)}</b> has your answer: ${html(answer)}`, { about: bot.id });
+  }
+
   async function onButton(query) {
     let said;
     const [kind, id, mark, index] = String(query.data ?? "").split(":");
@@ -265,12 +275,14 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
       const bot = named(id);
       const run = runs().find(item => item.id === id);
       if (kind === "s" && run) { if (run.endedAt === null) await stopRun(run); else said = "It has already ended."; await clear(); }
-      else if (kind === "o" && run) await send(`<pre>${html(cutStart(run.tail.join("\n").trim(), OUTPUT_MAX))}</pre>`, { about: run.botId });
+      else if (kind === "o" && run) await send(`<pre>${html(cutStart(bots.outputOf(run.id).join("\n").trim(), OUTPUT_MAX))}</pre>`, { about: run.botId });
       else if (!bot) said = "That is no longer there.";
       else if (kind === "q") {
-        try { said = cut(`Answered: ${await bots.answer(id, mark, Number(index))}`, 190); }
-        finally { await clear(); }
-        await send(`<b>${html(bot.name)}</b>: ${html(said)}`, { about: id });
+        let answer;
+        try { answer = cut(await bots.answer(id, mark, Number(index)), 180); }
+        catch (error) { await clear(); throw error; }
+        said = `Answered: ${answer}`;
+        await noteAnswer(query.message, bot, answer);
       } else if (kind === "t") await order(bot, "", undefined, now());
       else if (kind === "c") await screen(bot);
       else if (kind === "p" || kind === "r") { await pause(bot, kind === "p"); await clear(); }

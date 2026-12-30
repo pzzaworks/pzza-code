@@ -57,7 +57,7 @@ test("Quick Chat starts every agent in its safe default mode, never the CLI's ow
   assert.match(launch("claude"), /quick-chat "\$executable" '--permission-mode' 'manual' /);
   // Quick Chat starts in the home folder: Codex must not edit there without asking.
   assert.match(launch("codex"), /quick-chat "\$executable" '--sandbox' 'read-only' '--ask-for-approval' 'on-request' /);
-  assert.match(launch("opencode"), / -e 'OPENCODE_CONFIG_CONTENT=\{"permission":\{"edit":"ask","bash":"ask","webfetch":"ask"\},"agent":\{"build":\{"permission":\{"edit":"ask","bash":"ask","webfetch":"ask"\}\}\}\}' .*quick-chat "\$executable" '--agent' 'build' /);
+  assert.match(launch("opencode"), / -e 'OPENCODE_CONFIG_CONTENT=\{"default_agent":"build","permission":\{"edit":"ask","bash":"ask","webfetch":"ask"\}.* sh -c .*--standalone.*--agent build "\$@"' "\$executable" /);
   assert.match(launch("cursor"), /quick-chat "\$executable" '--mode' 'ask' /);
   assert.match(launch("aider"), /quick-chat "\$executable" '--chat-mode' 'ask' /);
   assert.match(launch("goose"), / -e 'GOOSE_MODE=approve' .*quick-chat "\$executable" 'session' /);

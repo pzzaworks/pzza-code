@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Ellipsis, Folder, MessageSquarePlus, MessagesSquare, Pause, Pencil, Play, Square, SquareTerminal, Trash2 } from "lucide-react";
-import { sessionAgent, sessionAgentMode } from "../../server/lib/session-agents.js";
+import { sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { deviceNameFor } from "../devices";
 import { compactPath } from "../grid/compactPath";
 import { AgentIcon } from "../icons/AgentIcon";
 import { confirmAction } from "../state/confirmations";
 import { useStore } from "../state/store";
 import { StatusDot, TaskMenu, useNow } from "../tasks/TaskParts";
-import { agentLastWords, agentReply } from "../../server/lib/agent-last-words.js";
+import { agentReply } from "../../server/lib/agent-last-words.js";
 import { SplitStage } from "../ui/SplitStage";
 import { SubmitKey } from "../ui/SubmitKey";
 import { Switch } from "../ui/Switch";
-import { askBot, enableJob, fetchBotScreen, pauseBot, removeBot, removeJob, runJob, stopRun, updateJob, type Bot, type BotJob, type BotRun } from "./botApi";
+import { askBot, enableJob, fetchBotOutput, fetchBotScreen, pauseBot, removeBot, removeJob, runJob, stopRun, updateJob, type Bot, type BotJob, type BotRun } from "./botApi";
 import { moodOf, openBotSession } from "./botActions";
 import { BotComposer } from "./BotComposer";
 import { BotFace } from "./BotFace";
+import { useBotHistory } from "./botHistory";
+import { MoreLines } from "./MoreLines";
 import { activeRun, nextJob, useBots, useBotsUi, type BotDraft } from "./botStore";
 import { planFrom, planSchedule } from "./BotWhen";
 import { RUN_TONE, RUN_WORDS, dayAndTime, lengthWords, scheduleWords, untilWords } from "./botWords";
@@ -23,6 +25,9 @@ import { RUN_TONE, RUN_WORDS, dayAndTime, lengthWords, scheduleWords, untilWords
 // or later, its live screen while it works, its jobs and what it did before.
 
 const SCREEN_MS = 1500, SCREEN_LINES = 22;
+const PAST_FIRST = 5, PAST_STEP = 20, JOBS_FIRST = 5;
+/** How many ended runs of a bot the list has in full (server/lib/bots.js); older ones are in the history. */
+const RUNS_KEPT = 30;
 
 export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
   const runs = useBots((state) => state.runs).filter((run) => run.botId === bot.id);
@@ -38,6 +43,11 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
   const definition = sessionAgent(bot.agent.id);
   const queued = runs.filter((run) => run.state === "queued").sort((a, b) => a.at - b.at);
   const past = runs.filter((run) => run.endedAt !== null).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
+  const [allJobs, setAllJobs] = useState(false);
+  const [shown, setShown] = useState(PAST_FIRST);
+  const older = useBotHistory({ bot: bot.id, count: shown > past.length ? shown + 1 : 0 });
+  const listed: PastLine[] = [...past, ...older.runs.filter((run) => !past.some((item) => item.id === run.id)).map((run) => ({ ...run, note: null, output: false }))];
+  const morePast = listed.length > shown || older.more || (!older.loaded && past.length >= RUNS_KEPT);
   const next = nextJob(jobs, bot.id);
   const { when, problem } = planSchedule(plan, now);
   const editedJob = jobs.find((job) => job.id === editing);
@@ -129,7 +139,7 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
           <section aria-labelledby="bot-jobs">
             <h3 id="bot-jobs" className="bot-heading">Jobs</h3>
             <ul className="bot-lines">
-              {jobs.map((job) => (
+              {(allJobs || editing ? jobs : jobs.slice(0, JOBS_FIRST)).map((job) => (
                 <li key={job.id} className={job.enabled ? "" : "is-off"}>
                   <Switch small on={job.enabled} title={job.enabled ? "Turn this job off" : "Turn this job on"} onToggle={() => void act(() => enableJob(job.id, !job.enabled))} />
                   <div className="bot-line"><strong>{sentence(scheduleWords(job.when, now))}</strong><span>{job.prompt}</span></div>
@@ -142,13 +152,16 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
                 </li>
               ))}
             </ul>
+            {jobs.length > JOBS_FIRST && !editing ? <MoreLines onClick={() => setAllJobs(!allJobs)}>{allJobs ? "Show fewer" : `Show all ${jobs.length} jobs`}</MoreLines> : null}
           </section>
         ) : null}
 
         {past.length ? (
           <section aria-labelledby="bot-past">
             <h3 id="bot-past" className="bot-heading">What it did</h3>
-            <ul className="bot-lines">{past.map((run, index) => <PastRun key={run.id} run={run} bot={bot} now={now} latest={index === 0} />)}</ul>
+            <ul className="bot-lines">{listed.slice(0, shown).map((run, index) => <PastRun key={run.id} run={run} agent={bot.agent.id} ended={dayAndTime(run.endedAt ?? 0, now)} latest={index === 0} />)}</ul>
+            {morePast ? <MoreLines onClick={() => setShown(shown === PAST_FIRST ? PAST_STEP : shown + PAST_STEP)}>Show more</MoreLines>
+              : listed.length > PAST_FIRST ? <MoreLines onClick={() => setShown(PAST_FIRST)}>Show fewer</MoreLines> : null}
           </section>
         ) : null}
       </div>
@@ -196,22 +209,46 @@ function Screen({ bot, run, now, onStop, onOpen }: { bot: Bot; run: BotRun; now:
   );
 }
 
+type PastLine = Pick<BotRun, "id" | "prompt" | "state" | "note" | "said" | "output" | "startedAt" | "endedAt">;
+// A run that ended never changes, so its screen is read once.
+const outputs = new Map<string, Promise<string[]>>();
+const OUTPUTS_KEPT = 40;
+function outputOf(id: string): Promise<string[]> {
+  let read = outputs.get(id);
+  if (!read) {
+    read = fetchBotOutput(id);
+    outputs.set(id, read);
+    read.catch(() => outputs.delete(id));
+    const [oldest] = outputs.keys();
+    if (outputs.size > OUTPUTS_KEPT) outputs.delete(oldest);
+  }
+  return read;
+}
+
 /** One thing it did: what you asked, and its answer to read. The latest is open; the terminal behind it is one more click away. */
-function PastRun({ run, bot, now, latest }: { run: BotRun; bot: Bot; now: number; latest: boolean }) {
+const PastRun = memo(function PastRun({ run, agent, ended, latest }: { run: PastLine; agent: SessionAgentId; ended: string; latest: boolean }) {
   const [picked, setPicked] = useState<boolean | null>(null);
   const [screen, setScreen] = useState(false);
-  const ended = run.endedAt ?? run.at;
-  const reply = agentReply(run.tail, bot.agent.id);
-  const open = run.tail.length > 0 && (picked ?? (latest && reply.length > 0));
-  const said = run.note ?? agentLastWords(run.tail, bot.agent.id);
+  const [lines, setLines] = useState<string[] | null>(null);
+  const wanted = run.output && (picked ?? latest);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    void outputOf(run.id).then((read) => { if (current) setLines(read); }, () => { if (current) setLines([]); });
+    return () => { current = false; };
+  }, [wanted, run.id]);
+  const reply = useMemo(() => (lines ? agentReply(lines, agent) : []), [lines, agent]);
+  // The latest opens by itself only when there is a reply to read.
+  const open = wanted && lines !== null && lines.length > 0 && (picked === true || reply.length > 0);
+  const said = run.note ?? run.said;
   const raw = screen || !reply.length;
   return (
     <li className="bot-past">
-      <button type="button" className="bot-past-ask" aria-expanded={open} disabled={!run.tail.length} onClick={() => setPicked(!open)}>
+      <button type="button" className="bot-past-ask" aria-expanded={open} disabled={!run.output} onClick={() => setPicked(!open)}>
         <StatusDot tone={RUN_TONE[run.state]} label={RUN_WORDS[run.state]} />
         <span title={run.prompt}>{run.prompt}</span>
-        <time dateTime={new Date(ended).toISOString()}>{dayAndTime(ended, now)}{run.startedAt ? `, ${lengthWords(ended - run.startedAt)}` : ""}</time>
-        <ChevronRight size={14} className={`usage-agent-chevron ${open ? "is-open" : ""}`} style={run.tail.length ? undefined : { visibility: "hidden" }} aria-hidden="true" />
+        <time dateTime={new Date(run.endedAt ?? 0).toISOString()}>{ended}{run.startedAt && run.endedAt ? `, ${lengthWords(run.endedAt - run.startedAt)}` : ""}</time>
+        <ChevronRight size={14} className={`usage-agent-chevron ${open ? "is-open" : ""}`} style={run.output ? undefined : { visibility: "hidden" }} aria-hidden="true" />
       </button>
       {said && !(open && reply.length) ? <p className="bot-past-said">{said}</p> : null}
       {open ? (
@@ -219,9 +256,9 @@ function PastRun({ run, bot, now, latest }: { run: BotRun; bot: Bot; now: number
           {run.note && reply.length ? <p className="bot-past-said">{run.note}</p> : null}
           {reply.map((block, index) => (block.fixed ? <pre key={index}>{block.text}</pre> : <p key={index} className="bot-past-reply">{block.text}</p>))}
           {reply.length ? <button type="button" className="bot-past-raw" aria-expanded={screen} onClick={() => setScreen(!screen)}>{screen ? "Hide its terminal" : "Show its terminal"}</button> : null}
-          {raw ? <pre className="bot-past-screen" tabIndex={0} aria-label="Its terminal when it ended">{run.tail.join("\n")}</pre> : null}
+          {raw ? <pre className="bot-past-screen" tabIndex={0} aria-label="Its terminal when it ended">{lines.join("\n")}</pre> : null}
         </>
       ) : null}
     </li>
   );
-}
+});

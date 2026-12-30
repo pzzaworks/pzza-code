@@ -15,6 +15,8 @@ export interface SessionAgentMode {
   sameAs?: readonly (readonly string[])[];
   /** Fixed environment variables the mode is launched with. */
   env?: Readonly<Record<string, string>>;
+  /** Flags of an older or newer release that has the mode under another name. */
+  instead?: string;
   approval: SessionAgentApproval;
 }
 

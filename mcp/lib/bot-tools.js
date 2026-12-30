@@ -53,11 +53,14 @@ function findBot(list, wanted) {
 const botCalled = async (wanted) => findBot(await get("/bots"), wanted);
 
 const shownJob = (job) => ({ id: job.id, prompt: job.prompt, when: shownWhen(job.when), enabled: job.enabled, catchUp: job.catchUp, nextAt: iso(job.nextAt), lastAt: iso(job.lastAt) });
-const shownRun = (run, bot) => ({
-  id: run.id, ...(run.jobId ? { jobId: run.jobId } : {}), prompt: run.prompt, state: run.state, note: run.note,
-  askedAt: iso(run.at), startedAt: iso(run.startedAt), endedAt: iso(run.endedAt),
-  ...(run.tail.length ? { reply: agentReply(run.tail, bot.agent.id).map(part => part.text).join("\n\n") || run.tail.join("\n") } : {}),
-});
+const shownRun = async (run, bot) => {
+  const { lines } = run.output ? await post("/bots/output", { id: run.id }) : { lines: [] };
+  return {
+    id: run.id, ...(run.jobId ? { jobId: run.jobId } : {}), prompt: run.prompt, state: run.state, note: run.note,
+    askedAt: iso(run.at), startedAt: iso(run.startedAt), endedAt: iso(run.endedAt),
+    ...(lines.length ? { reply: agentReply(lines, bot.agent.id).map(part => part.text).join("\n\n") || lines.join("\n") } : {}),
+  };
+};
 
 function shownBot(bot, { jobs, runs }) {
   const own = runs.filter(run => run.botId === bot.id);
@@ -123,7 +126,7 @@ const FIELDS = {
   brief: { type: "string", maxLength: 2000, description: "Standing instructions, told at the start of every conversation" },
   memory: { type: "string", enum: ["keep", "fresh"], description: "keep: one conversation that goes on (the default). fresh: every job starts a new one" },
   mascot: { type: "string", enum: [...BOT_MASCOTS, "agent"], description: "How it looks; agent is its agent's own mark. A free one is picked when left out" },
-  color: { type: "string", pattern: "^(white|#[0-9a-f]{6})$", description: "The mascot's color: white (the default) or a soft one as #rrggbb" },
+  color: { type: "string", pattern: "^(white|#[0-9a-f]{6})$", description: "The mascot's color: white or a soft one as #rrggbb. One no other bot has is picked when left out" },
 };
 
 const account = (agent) => { const { account: folder, ...rest } = agent; return folder ? { ...rest, account: folder } : rest; };
@@ -151,8 +154,26 @@ export const BOT_TOOLS = [
     return {
       ...shownBot(bot, list), brief: bot.brief, memory: bot.memory, mascot: bot.mascot, color: bot.color ?? "white", createdAt: iso(bot.createdAt),
       question: own.some(run => run.state === "waiting") ? await asked(bot) : null,
-      jobs: list.jobs.filter(job => job.botId === bot.id).map(shownJob), runs: own.slice(0, runs).map(run => shownRun(run, bot)),
+      jobs: list.jobs.filter(job => job.botId === bot.id).map(shownJob), runs: await Promise.all(own.slice(0, runs).map(run => shownRun(run, bot))),
     };
+  }),
+  tool("bot_history", READ, "What the bots did, newest first, this year and last: each run with its order and its closing words in short, how it ended and when. get_bot has the newest ones in full.", {
+    bot: { ...BOT, description: "The bot's name or id; every bot when left out" },
+    from: { type: "string", maxLength: 40, description: "Runs that began at or after this moment, as 2026-12-01 or 2026-12-01T09:00:00+03:00" },
+    to: { type: "string", maxLength: 40, description: "Runs that began before this moment" },
+    skip: { type: "integer", minimum: 0, description: "How many of the newest to leave out, to read on" },
+    limit: { type: "integer", minimum: 1, maximum: 200, description: "How many; 50 when left out" },
+  }, [], async ({ bot: wanted, from, to, skip, limit }) => {
+    const list = await get("/bots");
+    const moment = (text) => {
+      if (text === undefined) return undefined;
+      const at = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00` : text);
+      if (!Number.isFinite(at) || at <= 0) throw new Error(`Not a moment: ${text}. Give it as 2026-12-01 or 2026-12-01T09:00:00+03:00.`);
+      return at;
+    };
+    const { runs, more } = await post("/bots/history", given({ bot: wanted === undefined ? undefined : findBot(list, wanted).id, from: moment(from), to: moment(to), skip, limit }));
+    const name = (id) => list.bots.find(bot => bot.id === id)?.name ?? id;
+    return { runs: runs.map(run => given({ id: run.id, bot: name(run.bot), state: run.state, startedAt: iso(run.at), endedAt: iso(run.end), prompt: run.ask, said: run.said })), more };
   }),
   tool("create_bot", CHANGE, "Make a bot. It does nothing until it is given work with ask_bot.", FIELDS, ["name", "agent", "cwd"],
     ({ name, agent, cwd, host, brief, memory = "keep", mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, brief, memory, mascot, color: colorOf(color) }))),

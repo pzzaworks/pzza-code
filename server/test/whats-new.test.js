@@ -44,7 +44,8 @@ test("every version is written once, newest first, and has something to say", ()
   const versions = WRITTEN.map((item) => item.version);
   assert.deepEqual(versions, [...new Set(versions)].sort((a, b) => compareVersions(b, a)));
   assert.equal(versions.at(-1), "0.1.0");
-  for (const { version, date } of WRITTEN.slice(2)) assert.match(date ?? "", /^\d{4}-\d\d-\d\d$/, version);
+  // The newest have theirs from their commits; the log reads no further back than 200.
+  for (const { version, date } of WRITTEN.slice(10)) assert.match(date ?? "", /^\d{4}-\d\d-\d\d$/, version);
 });
 
 test("every written picture can be shown", () => {

@@ -87,6 +87,10 @@ test("a waiting bot shows its question, takes the picked option, and can be stop
   await call("stop_bot", { bot: "Asker" });
   assert.equal(device.interrupted.length, 1);
   assert.equal((await call("get_bot", { bot: "Asker" })).runs[0].state, "stopped");
+  const { runs, more } = await call("bot_history", { bot: "asker" });
+  assert.deepEqual([runs.length, runs[0].bot, runs[0].prompt, runs[0].state, more], [1, "Asker", "Install it", "stopped", false]);
+  assert.deepEqual((await call("bot_history", { from: "2020-01-01", to: "2020-02-01" })).runs, []);
+  await assert.rejects(call("bot_history", { from: "yesterday" }), /Not a moment/);
 });
 
 test("a schedule is read in its time zone, and a wrong one is refused", () => {

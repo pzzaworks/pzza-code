@@ -69,7 +69,8 @@ const BOX_DRAWING = /[\u2500-\u257f]+/g;
 const oneLine = (text: string) => text.replace(BOX_DRAWING, " ").replace(/\s+/g, " ").trim();
 
 /**
- * One notice. Its text is three lines in the panel and six in Settings, with
+ * One notice. In the panel its title is one line and its text three; Settings
+ * shows the whole title and six lines of text, with
  * Show more when there is more (measured, so short notices never offer it).
  * Clicking the card opens the related terminal or page and closes the panel.
  * A notice with nothing to open shows its full text in Settings instead, when
@@ -114,7 +115,7 @@ export function NoticeRow({ item, readOnly, latest, openDetails, onOpened }: {
     <button type="button" className="notification-content" onClick={open}>
       <span className="notification-title">
         <NoticeIcon item={item} />
-        <strong>{item.title}</strong>
+        <strong title={readOnly ? undefined : item.title}>{item.title}</strong>
         {!item.read ? <span className="notification-new">New</span> : null}
       </span>
       {item.source || item.device ? <span className="notification-origin">

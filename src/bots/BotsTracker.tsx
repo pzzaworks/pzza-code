@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { noticeDeviceFor } from "../devices";
 import { notify, useNotifications } from "../state/notifications";
 import { useStore } from "../state/store";
-import { agentLastWords } from "../../server/lib/agent-last-words.js";
 import type { BotRun } from "./botApi";
 import { botTileId } from "./botActions";
 import { backgroundAlerts, HAS_BACKGROUND, syncBotBackground, useBotBackground } from "./botBackground";
@@ -28,7 +27,7 @@ function announce(run: BotRun, away = false): void {
   const about = { category: "app" as const, source: bot.name, agent: bot.agent.id, device: noticeDeviceFor(store.devices, bot.host || undefined), target: { botId: bot.id }, dedupeKey: `bot:${run.id}:${run.state}` };
   // An open tile already announces its agent's own question, with the answer buttons.
   if (run.state === "waiting" && !tileOpen) notify({ ...about, event: "bot-waiting", title: `${bot.name} needs you`, body: run.note ?? "It stopped to ask something." }, { listed: away });
-  else if (run.state === "done") notify({ ...about, event: "bot-finished", title: `${bot.name} is done`, body: agentLastWords(run.tail, bot.agent.id) ?? run.prompt.slice(0, 200) }, { listed: away });
+  else if (run.state === "done") notify({ ...about, event: "bot-finished", title: `${bot.name} is done`, body: run.said ?? run.prompt.slice(0, 200) }, { listed: away });
   else if (run.state === "failed") notify({ ...about, event: "bot-failed", title: `${bot.name} could not finish`, body: run.note ?? run.prompt.slice(0, 200) }, { listed: away });
 }
 

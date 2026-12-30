@@ -32,9 +32,15 @@ export type BotRunState = "queued" | "starting" | "working" | "waiting" | "done"
 export interface BotRun {
   id: string; botId: string; jobId: string | null; prompt: string; state: BotRunState;
   at: number; startedAt: number | null; endedAt: number | null; note: string | null;
-  /** The last lines of its screen when it ended. */
-  tail: string[];
+  /** The last thing its agent said, in one line. */
+  said: string | null;
+  /** Whether the end of its screen was kept (fetchBotOutput). */
+  output: boolean;
 }
+/** A run as it is remembered for the calendar: its order and what came of it in short. */
+export interface BotPast { id: string; botId: string; state: BotRunState; startedAt: number; endedAt: number; prompt: string; said: string | null }
+/** How many runs each bot had on a day and how many of them went wrong, by day ("2026-12-30") and bot. */
+export type BotDays = Map<string, Map<string, { runs: number; failed: number }>>;
 export interface BotList { rev: string; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
 
 const STATES: readonly BotRunState[] = ["queued", "starting", "working", "waiting", "done", "failed", "stopped", "missed"];
@@ -63,8 +69,14 @@ function readRun(row: Record<string, unknown>): BotRun | null {
   if (!state || !isString(row.id) || !isString(row.botId) || !isString(row.prompt)) return null;
   return {
     id: row.id, botId: row.botId, jobId: isString(row.jobId) ? row.jobId : null, prompt: row.prompt, state, at: time(row.at) ?? 0,
-    startedAt: time(row.startedAt), endedAt: time(row.endedAt), note: isString(row.note) ? row.note : null, tail: Array.isArray(row.tail) ? row.tail.filter(isString) : [],
+    startedAt: time(row.startedAt), endedAt: time(row.endedAt), note: isString(row.note) ? row.note : null, said: isString(row.said) ? row.said : null, output: row.output === true,
   };
+}
+function readPast(row: Record<string, unknown>): BotPast | null {
+  const state = STATES.find((item) => item === row.state);
+  const startedAt = time(row.at), endedAt = time(row.end);
+  return state && isString(row.id) && isString(row.bot) && isString(row.ask) && startedAt !== null && endedAt !== null
+    ? { id: row.id, botId: row.bot, state, startedAt, endedAt, prompt: row.ask, said: isString(row.said) ? row.said : null } : null;
 }
 
 /** Every bot, job and run, or null when nothing changed since `rev`. */
@@ -92,4 +104,25 @@ export const stopRun = (id: string) => botsRequest("/stop", { id });
 export async function fetchBotScreen(id: string, signal: AbortSignal): Promise<string[]> {
   const value = await botsRequest("/screen", { id }, signal);
   return isRecord(value) && Array.isArray(value.lines) ? value.lines.filter(isString) : [];
+}
+/** The end of a run's screen, with all of its agent's last reply. */
+export async function fetchBotOutput(runId: string): Promise<string[]> {
+  const value = await botsRequest("/output", { id: runId });
+  return isRecord(value) && Array.isArray(value.lines) ? value.lines.filter(isString) : [];
+}
+export async function fetchBotCalendar(year: number, zone: string): Promise<BotDays> {
+  const value = await botsRequest("/calendar", { year, zone });
+  const days: BotDays = new Map();
+  if (!isRecord(value) || !isRecord(value.days)) return days;
+  for (const [day, bots] of Object.entries(value.days)) {
+    if (!isRecord(bots)) continue;
+    days.set(day, new Map(Object.entries(bots).flatMap(([bot, count]): [string, { runs: number; failed: number }][] =>
+      (Array.isArray(count) ? [[bot, { runs: time(count[0]) ?? 0, failed: time(count[1]) ?? 0 }]] : []))));
+  }
+  return days;
+}
+export async function fetchBotHistory({ bot, from, to, skip, limit }: { bot?: string; from?: number; to?: number; skip: number; limit: number }): Promise<{ runs: BotPast[]; more: boolean }> {
+  const value = await botsRequest("/history", { ...(bot ? { bot } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), skip, limit });
+  if (!isRecord(value)) throw new Error("Bots are unavailable right now.");
+  return { runs: list(value.runs, readPast), more: value.more === true };
 }

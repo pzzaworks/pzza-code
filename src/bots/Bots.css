@@ -44,7 +44,7 @@
 .bots-today-head p { margin: 5px 0 0; color: var(--muted); font-size: var(--fs-md); }
 .bot-day { --lane-name: 116px; position: relative; padding-bottom: 4px; }
 /* Now, straight through every lane. */
-.bot-day::after { content: ""; position: absolute; top: 20px; bottom: 0; left: calc(var(--lane-name) + (100% - var(--lane-name)) * var(--now-part)); z-index: 0; width: 1px; background: color-mix(in srgb, var(--text) 45%, transparent); pointer-events: none; }
+.bot-day.is-today::after { content: ""; position: absolute; top: 20px; bottom: 0; left: calc(var(--lane-name) + (100% - var(--lane-name)) * var(--now-part)); z-index: 0; width: 1px; background: color-mix(in srgb, var(--text) 45%, transparent); pointer-events: none; }
 .bot-hours { height: 20px; padding-left: var(--lane-name); }
 .bot-hours > div { position: relative; }
 .bot-hours span { position: absolute; transform: translateX(-50%); color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
@@ -58,6 +58,56 @@
 .bot-bar.is-missed { min-width: 14px; border: 1px dashed var(--tone); background: transparent; }
 .bot-due { position: absolute; top: calc(50% - 4.5px); width: 9px; height: 9px; border: 1.5px solid var(--text); border-radius: 50%; background: var(--opaque-surface, var(--surface)); transform: translateX(-50%); }
 .bot-lane.is-paused { color: var(--muted); }
+/* The calendar: how much was done is how strong a day is drawn, what is planned an open mark as in a lane. */
+.bot-calendar { display: flex; flex-direction: column; gap: 24px; container: bot-calendar / inline-size; }
+.bot-calendar > header { display: flex; align-items: center; gap: 4px; margin-bottom: -10px; }
+.bot-calendar > header h3 { margin: 0 6px 0 0; font-size: var(--fs-lg); font-weight: 650; font-variant-numeric: tabular-nums; }
+.bot-calendar > header .segmented { margin-left: auto; }
+.bot-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--divider); }
+.bot-weekday { padding: 0 8px 6px; color: var(--muted); font-size: var(--fs-xs); }
+.bot-date { display: flex; flex-direction: column; gap: 1px; min-width: 0; min-height: 92px; padding: 5px 8px 8px; border: 0; border-top: 1px solid var(--divider); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); line-height: 1.45; text-align: left; cursor: pointer; }
+.bot-date:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.bot-date.is-outside { color: var(--muted); }
+.bot-date.is-outside > :not(.bot-date-day) { opacity: 0.6; }
+.bot-date-day { display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-width: 22px; height: 22px; margin: 0 0 3px -4px; border-radius: 11px; font-variant-numeric: tabular-nums; }
+.bot-date.is-today .bot-date-day { background: var(--text); color: var(--opaque-bg, var(--bg)); font-weight: 650; }
+.bot-date-bot { display: flex; align-items: center; gap: 5px; min-width: 0; font-variant-numeric: tabular-nums; }
+.bot-date-bot > span { flex: 1; overflow: hidden; min-width: 0; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.bot-date-bot b { font-weight: 650; }
+.bot-date-bot b.task-tone-danger { color: var(--tone); }
+.bot-date-bot i { min-width: 17px; padding: 0 4px; border: 1px solid var(--hairline-strong); border-radius: 9px; color: var(--muted); font-size: var(--fs-xs); font-style: normal; line-height: 15px; text-align: center; }
+.bot-date-more { color: var(--muted); }
+.bot-date-sum { display: none; }
+.bot-year { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 26px 28px; }
+.bot-year-month { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: 7px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer; }
+.bot-year-month strong { font-weight: 600; }
+.bot-year-month:hover strong { text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.bot-year-month span { overflow: hidden; min-width: 0; color: var(--muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.bot-year-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.bot-year-days > * { aspect-ratio: 1; }
+:is(.bot-year-days button, .bot-year-key i) { --strength: 7%; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--ink, var(--text)) var(--strength), transparent); }
+.bot-year-days button { cursor: pointer; }
+.bot-year-days button:hover { box-shadow: 0 0 0 1.5px var(--muted); }
+:is(.bot-year-days button, .bot-year-key i).level-1 { --strength: 28%; }
+:is(.bot-year-days button, .bot-year-key i).level-2 { --strength: 46%; }
+:is(.bot-year-days button, .bot-year-key i).level-3 { --strength: 66%; }
+:is(.bot-year-days button, .bot-year-key i).level-4 { --strength: 88%; }
+:is(.bot-year-days button, .bot-year-key i).is-wrong { --ink: var(--tone); }
+:is(.bot-year-days button, .bot-year-key i).is-planned { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 45%, transparent); background: transparent; }
+.bot-year-days button.is-today { outline: 2px solid var(--text); outline-offset: 1.5px; }
+.bot-year-key { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.bot-year-key span { display: inline-flex; align-items: center; gap: 3px; }
+.bot-year-key i { width: 11px; height: 11px; }
+.bot-year-key i:last-of-type { margin-right: 4px; }
+@container bot-calendar (max-width: 560px) {
+  .bot-calendar > header { flex-wrap: wrap; }
+  .bot-weekday { padding: 0 4px 6px; }
+  .bot-date { min-height: 58px; padding: 4px; }
+  /* No room for names: the day's runs together. */
+  .bot-date-bot, .bot-date-more { display: none; }
+  .bot-date-sum { display: flex; flex-wrap: wrap; gap: 2px 4px; }
+  .bot-year { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 22px 18px; }
+}
 /* The crew stands at the foot of the banner, close enough to be one. */
 .bots-today-stage { min-height: 196px; }
 .bots-cast { display: flex; flex: 0 0 auto; align-items: flex-end; gap: 6px; margin-bottom: -8px; }
@@ -77,6 +127,8 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-next { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .bot-asks { border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
 .bot-line .usage-dot { flex: 0 0 auto; }
+.bot-more { margin-top: 8px; padding: 4px 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.bot-more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 /* What it did: your words quiet on one line, its answer to read under them. */
 .bot-lines > .bot-past { display: block; padding: 12px 0; font-size: var(--fs-md); }
 .bot-past-ask { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1.4; text-align: left; }
@@ -137,7 +189,7 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .bot-picks .path-field.ns-pill .path-field-value { max-width: none; }
 .bot-brief { display: block; width: 100%; height: auto; padding: 9px 12px; font-family: inherit; line-height: 1.5; resize: none; }
-:is(.bot-lane, .bot-recipes button, button.bot-line, .bots-cast button, .bot-self, .bot-past-ask, .bot-past-raw, .mascot-pick, .bot-quick, .bot-days button, .bot-note button):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+:is(.bot-lane, .bot-more, .bot-date, .bot-year-month, .bot-recipes button, button.bot-line, .bots-cast button, .bot-self, .bot-past-ask, .bot-past-raw, .mascot-pick, .bot-quick, .bot-days button, .bot-note button):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 
 @container split-window (max-width: 620px) {
   .bots-page { padding: 18px 16px 56px; }
