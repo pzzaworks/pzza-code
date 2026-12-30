@@ -1,0 +1,100 @@
+import type { BotMascot } from "../../server/lib/bot-mascots.js";
+import type { SessionAgentId } from "../../server/lib/session-agents.js";
+import { HISTORY } from "./history.ts";
+
+// What is worth a picture in a release. Everything else about it comes from its
+// commit (scripts/release-log.mjs), so a version that is not listed here still
+// gets its page. A picture is described, not drawn: pictures.tsx knows the kinds.
+//
+// Node reads this file as it is (scripts/release-notes.mjs), so it holds only
+// data and types.
+
+export type Mood = "working" | "waiting" | "asleep" | "awake";
+export type IconName = "bell" | "bot" | "clock" | "device" | "editor" | "fix" | "gauge" | "git" | "keyboard" | "layout" | "palette" | "power" | "shield" | "sparkle" | "terminal" | "text" | "update";
+/** A mascot, or an agent's own character. */
+export interface Figure { mascot?: BotMascot; agent?: SessionAgentId; color?: string; mood?: Mood; name?: string; note?: string }
+
+export type Picture =
+  /** A scene of the app itself, by its name in Help; `focus` is the part to keep when it is taller than the picture. */
+  | { kind: "scene"; scene: string; focus?: "middle" | "bottom" }
+  /** Mascots in a row, with a name and a line under each, or a crowd of them without. */
+  | { kind: "crew"; figures: Figure[] }
+  /** A conversation; `keys` are the buttons under a line. */
+  | { kind: "chat"; with: Figure; lines: { from: "me" | "them"; text: string; keys?: string[] }[] }
+  /** A terminal: what the user asked, the calls it led to, and what was said. */
+  | { kind: "terminal"; lines: { type: "ask" | "call" | "say"; text: string; note?: string }[]; beside?: Figure }
+  /** A window with a list, and what each agent added and removed, as parts of the width. */
+  | { kind: "changes"; agents: { id: SessionAgentId; added: number; removed: number }[] }
+  /** Sessions in a list; `meter` and `mark` are percents. */
+  | { kind: "sessions"; rows: { agent: SessionAgentId; name: string; note: string; meter?: number; mark?: number }[] }
+  /** One big icon, or the keys of a shortcut. */
+  | { kind: "icon"; icon: IconName }
+  | { kind: "keys"; keys: string[] }
+  /** A real picture from src/whatsNew/images, by file name. */
+  | { kind: "image"; file: string; alt: string };
+
+export interface Story { picture: Picture; title: string; text: string; open?: "bots" | "tasks" }
+export interface Written {
+  version: string;
+  /** Known from its commit for the newest releases. */
+  date?: string;
+  stories: Story[];
+  /** The smaller things, instead of the lines of its commit. */
+  small?: [icon: IconName, text: string][];
+}
+
+export const WRITTEN: readonly Written[] = [
+  {
+    version: "0.3.29",
+    stories: [],
+    small: [
+      ["sparkle", "See what is new in pictures when PzzaCode opens after an update"],
+      ["clock", "Read about every version since the first one in Settings, under About, and search all of them"],
+    ],
+  },
+  {
+    version: "0.3.28",
+    stories: [
+      {
+        title: "Bots work while you are away", text: "Give an agent a job for now or for every night at two. It keeps going while PzzaCode is closed.", open: "bots",
+        picture: { kind: "crew", figures: [
+          { mascot: "mushroom", mood: "asleep", name: "Nightwatch", note: "Every day at 02:00" },
+          { mascot: "chef", color: "#ffc0ae", mood: "working", name: "Paperboy", note: "Working" },
+          { mascot: "anchovy", color: "#7aa2f7", mood: "asleep", name: "Second Eyes", note: "Every 2 hours" },
+          { mascot: "basil", color: "#45b98a", mood: "asleep", name: "Gardener", note: "Mondays at 10:00" },
+        ] },
+      },
+      {
+        title: "Every bot has a face", text: "Pick a mascot and a color. It moves while it works and snores when it is done.", open: "bots",
+        picture: { kind: "crew", figures: [
+          { mascot: "slice", color: "#f7768e" }, { mascot: "tomato", color: "#b7c9f2", mood: "working" }, { mascot: "mushroom", color: "#f7c4ec" }, { mascot: "basil", color: "#e0af68", mood: "asleep" },
+          { mascot: "pepper" }, { mascot: "cheese", color: "#f08fd0", mood: "working" }, { mascot: "onion", color: "#9ece6a" }, { mascot: "anchovy", color: "#ff9e64", mood: "asleep" },
+          { mascot: "pineapple", color: "#ffc0ae" }, { mascot: "chef", color: "#7aa2f7", mood: "working" }, { mascot: "flame", color: "#2ac3de" },
+        ] },
+      },
+      {
+        title: "Talk to your bots on Telegram", text: "They tell you when they are done, ask before they go on and take new work from your phone.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "mushroom", mood: "waiting" }, lines: [
+          { from: "me", text: "Run the tests and fix what fails" }, { from: "them", text: "May I run npm install?", keys: ["Yes", "No"] }, { from: "me", text: "Yes" }, { from: "them", text: "Done. All tests pass again." },
+        ] },
+      },
+      {
+        title: "Your agents can run bots too", text: "Tell any agent connected to PzzaCode what you want done and when. It sets up the bot.",
+        picture: { kind: "terminal", beside: { mascot: "chef", color: "#ffc0ae" }, lines: [
+          { type: "ask", text: "Every weekday at nine, have a bot sum up what changed" }, { type: "call", text: "create_bot", note: "Paperboy, read only" }, { type: "call", text: "ask_bot", note: "Mon to Fri, 09:00" }, { type: "say", text: "Paperboy starts tomorrow at nine." },
+        ] },
+      },
+      {
+        title: "Tasks have their own window", text: "Your tasks on the left, and what each agent changed on the right.", open: "tasks",
+        picture: { kind: "changes", agents: [{ id: "claude", added: 62, removed: 18 }, { id: "codex", added: 44, removed: 30 }, { id: "gemini", added: 27, removed: 9 }] },
+      },
+    ],
+    small: [
+      ["palette", "Softer workspace colors, and no two look alike"],
+      ["clock", "A calendar and time zones for work that comes later"],
+      ["text", "Prompts for tasks and bots take several lines"],
+      ["fix", "Claude Code's mark keeps its legs on while it walks"],
+    ],
+  },
+  ...HISTORY,
+];

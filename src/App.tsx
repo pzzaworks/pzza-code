@@ -56,13 +56,14 @@ import { initializeDictation } from "./state/dictation";
 import { initializePushToTalk } from "./state/pushToTalk";
 import { initializePower } from "./state/power";
 import { commandPaletteShortcut, NEW_SESSION_SHORTCUT, newItemShortcut } from "./shortcuts";
-import { CommandPalette, ONBOARDING, OnboardingTour, preloadWhenIdle, SetupScreen, BOT_SURFACES, BotsWindow, TASK_SURFACES, TasksWindow, TerminalSearch } from "./lazySurfaces";
+import { CommandPalette, ONBOARDING, OnboardingTour, preloadWhenIdle, SetupScreen, BOT_SURFACES, BotsWindow, TASK_SURFACES, TasksWindow, TerminalSearch, WHATS_NEW_SURFACES, WhatsNewWindow } from "./lazySurfaces";
 import { useOpenedOnce, whenLoaded } from "./lazySurface";
 import { OPEN_TERMINAL_SEARCH_EVENT } from "./terminal/terminalSearch";
 import { botsShortcut, searchTerminalsShortcut, tasksShortcut } from "./shortcuts";
 import { BotsButton } from "./bots/BotsButton";
 import { BotsTracker } from "./bots/BotsTracker";
 import { useBotsUi } from "./bots/botStore";
+import { startWhatsNew, useWhatsNew } from "./whatsNew/whatsNew";
 import { TasksButton } from "./tasks/TasksButton";
 import { TaskTracker } from "./tasks/TaskTracker";
 import { useTasksUi } from "./tasks/taskStore";
@@ -138,6 +139,8 @@ export default function App() {
   const terminalSearchMounted = useOpenedOnce(terminalSearchOpen);
   const setupMounted = useOpenedOnce(setupOpen);
   const tourMounted = useOpenedOnce(tourOpen);
+  // The first launch after an update shows what it brought; a first launch has setup and the tour instead.
+  useEffect(() => startWhatsNew(setupPending() || onboardingPending(), (run) => whenLoaded(WHATS_NEW_SURFACES, run)), []);
   // Missing requirements on this Mac install in the background on every launch.
   useEffect(() => { startSetupAutoInstall(); }, []);
   // Files opened with PzzaCode from macOS each open in a file tile (see openFiles).
@@ -432,6 +435,8 @@ export default function App() {
   }, [toolsOpen]);
   const tasksOpen = useTasksUi((state) => state.open);
   const botsOpen = useBotsUi((state) => state.open);
+  const news = useWhatsNew((state) => state.releases);
+  const browseNews = useWhatsNew((state) => state.browse);
 
   // On macOS the app uses an overlay title bar, so the traffic-light buttons sit
   // on top of the top bar's left edge. Tag the root so CSS can inset the brand
@@ -498,6 +503,7 @@ export default function App() {
       <ErrorBoundary label="Bot tracking" variant="quiet"><BotsTracker /></ErrorBoundary>
       {tasksOpen ? <TasksWindow /> : null}
       {botsOpen ? <BotsWindow /> : null}
+      {news ? <WhatsNewWindow releases={news} browse={browseNews} /> : null}
       {paletteMounted ? <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onError={setPaletteError} /> : null}
       {terminalSearchMounted ? <TerminalSearch open={terminalSearchOpen} onClose={() => setTerminalSearchOpen(false)} onError={setTerminalSearchError} /> : null}
       <Modal open={terminalSearchError !== null} onClose={() => setTerminalSearchError(null)} title="Search all terminals" size="sm">

@@ -3,6 +3,7 @@ import { Bell, Bot, Brain, Clock, Command, Copy, Download, EyeOff, FileCode, Fol
 import { TerminalIcon } from "../icons/TerminalIcon";
 import { DEFAULT_TRANSPARENCY_OPTIONS, SPACING_RANGE, useStore } from "../state/store";
 import { useUpdates } from "../state/updates";
+import { showWhatsNew } from "../whatsNew/whatsNew";
 import { HAS_TAURI } from "../tauriEnv";
 import { DICTATION_SUPPORTED, MAX_MY_LANGUAGES, SILENCE_STOP_CHOICES, speechLanguages, useDictation, type SilenceStopSeconds } from "../state/dictation";
 import { Slider } from "../ui/Slider";
@@ -148,6 +149,9 @@ export function UpdatesSection() {
         >
           <span className="switch-knob" />
         </button>
+      </Row>
+      <Row label="What's new" hint="What this version and the ones before it brought">
+        <button className="btn btn-sm" onClick={showWhatsNew}>Show</button>
       </Row>
       {status.kind === "latest" ? <p className="set-note">You are on the latest version.</p> : null}
       {status.kind === "error" ? <p className="set-note">{status.msg}</p> : null}

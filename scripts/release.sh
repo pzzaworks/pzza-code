@@ -5,6 +5,10 @@
 #   scripts/release.sh            # release the version in src-tauri/tauri.conf.json
 #   NOTES=path/to/notes.md scripts/release.sh
 #
+# Without NOTES, the notes are what the app's own What's new window says about
+# the version: the stories in src/whatsNew/releases.ts and the lines of its
+# commit. A version nothing is known about is not released.
+#
 # Secrets and signing identifiers are pulled from 1Password at run time, so
 # nothing identifying lives in the repo. Needs: `op` signed in (1Password CLI),
 # the Tauri updater private key at ~/.tauri/pzzacode.key (1Password item
@@ -19,6 +23,11 @@ cd "$(dirname "$0")/.."
 VERSION=$(python3 -c 'import json;print(json.load(open("src-tauri/tauri.conf.json"))["version"])')
 TAG="v$VERSION"
 REPO="pzzaworks/pzza-code"
+
+if [ -z "${NOTES:-}" ]; then
+  NOTES="$(mktemp)"
+  node --no-warnings scripts/release-notes.mjs "$VERSION" > "$NOTES"
+fi
 
 # 1Password references (Personal vault). The item holds the Apple signing
 # identity + notary key id / issuer; the document is the notary .p8 private key.

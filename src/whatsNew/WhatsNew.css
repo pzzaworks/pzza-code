@@ -1,0 +1,110 @@
+/* What an update brought: a picture the app draws itself, a line or two under
+   it, and the way on at the foot. The type is the app's own scale: the picture
+   does the talking. The frame keeps its height from page to page. */
+.modal.wn { --wn-h: min(300px, calc(100vh - 260px)); width: min(580px, calc(100vw - 32px)); }
+.modal.wn-history { --wn-h: min(380px, calc(100vh - 260px)); width: min(960px, calc(100vw - 32px)); }
+.wn > .modal-body { display: flex; padding: 0; overflow: hidden; }
+.wn-main { flex: 1; min-width: 0; }
+.sw-stage.wn-picture { container: wn-picture / inline-size; align-items: center; justify-content: center; height: var(--wn-h); min-height: 0; padding: 0; }
+.sw-stage.wn-picture.is-low { height: 104px; }
+.wn-scene { display: flex; align-items: center; justify-content: center; width: 100%; padding: 0 24px; }
+.wn-words { box-sizing: border-box; height: 104px; padding: 16px 20px 0; }
+.wn-words h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; }
+.wn-words p { margin: 3px 0 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; text-wrap: pretty; }
+.wn-changes { height: var(--wn-h); overflow-y: auto; }
+.wn-changes ul { display: grid; gap: 9px; margin: 11px 0 4px; padding: 0; list-style: none; }
+.wn-changes li { display: grid; grid-template-columns: 15px 1fr; gap: 10px; font-size: var(--fs-md); line-height: 1.45; }
+.wn-changes li svg { margin-top: 1.5px; color: var(--muted); }
+
+/* Every version, beside its pages. Its height is theirs. */
+.wn-list { display: flex; flex: 0 0 264px; flex-direction: column; min-height: 0; height: calc(var(--wn-h) + 154px); border-right: 1px solid var(--divider); }
+.wn-filter { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; height: 30px; margin: 10px 10px 8px; padding: 0 10px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); color: var(--muted); }
+.wn-filter:focus-within { border-color: var(--accent); }
+.wn-filter input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); outline: none; }
+.wn-list nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
+.wn-list button { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 48px; }
+.wn-list button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.wn-list button[aria-current] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.wn-list strong { font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.4; }
+.wn-list time { color: var(--muted); font-size: var(--fs-xs); line-height: 1.7; }
+.wn-list span { grid-column: 1 / -1; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.wn-list nav > p { margin: 12px 8px; color: var(--muted); font-size: var(--fs-md); overflow-wrap: anywhere; }
+
+.wn-foot { display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 50px; padding: 0 14px 4px 20px; }
+.wn-gap { flex: 1; }
+.wn-history .wn-foot .cselect { display: none; }
+.wn-foot .cselect { width: auto; margin: 0 8px 0 -6px; font-variant-numeric: tabular-nums; }
+.wn-dots { display: flex; margin-left: -6px; }
+.wn-dots button { display: grid; width: 17px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; place-items: center; }
+.wn-dots button::before { width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--text) 26%, transparent); content: ""; transition: background 0.15s; }
+.wn-dots button:hover::before { background: color-mix(in srgb, var(--text) 55%, transparent); }
+.wn-dots button[aria-current]::before { background: var(--text); }
+
+/* The pictures. A scene fills its frame and is cut where it is taller. */
+.wn-frame { position: relative; overflow: hidden; }
+.wn-shot { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; justify-content: flex-start; width: 100%; height: 100%; overflow: hidden; color: var(--text); font-size: var(--fs-md); line-height: normal; text-align: left; pointer-events: none; }
+.wn-shot.is-middle { justify-content: center; }
+.wn-shot.is-bottom { justify-content: flex-end; }
+.wn-shot > .doc-scene { flex: 0 0 auto; margin: auto 0; border-radius: 0; box-shadow: none; }
+.wn-sessions { display: grid; gap: 6px; width: 100%; max-width: 400px; margin: 0; padding: 10px; border: 1px solid rgb(255 255 255 / 14%); border-radius: var(--r-lg); background: #0f1218; color: #e4e7ed; list-style: none; }
+.wn-sessions li { display: grid; grid-template-columns: 24px 1fr auto; gap: 7px 10px; align-items: center; padding: 8px; }
+.wn-sessions strong { overflow: hidden; font-size: var(--fs-md); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.wn-sessions li > span:last-of-type { color: #8f97a6; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.wn-sessions li > i { position: relative; grid-column: 2 / -1; height: 5px; border-radius: 3px; background: rgb(255 255 255 / 12%); }
+.wn-sessions li b { display: block; height: 100%; border-radius: inherit; background: #9ece6a; }
+.wn-sessions li b.is-full { background: #e0af68; }
+.wn-sessions li u { position: absolute; top: -3px; width: 2px; height: 11px; border-radius: 1px; background: #e4e7ed; }
+.wn-crew { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; }
+.wn-crew > div { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.wn-crew strong { margin-top: 14px; font-size: var(--fs-md); font-weight: 600; }
+.wn-crew div > span:last-child { margin-top: 1px; font-size: var(--fs-sm); opacity: 0.72; }
+.wn-faces { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px 28px; max-width: 500px; }
+.wn-pair { display: flex; align-items: center; justify-content: center; gap: 44px; width: 100%; }
+.wn-talk { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; width: 250px; font-size: var(--fs-sm); }
+.wn-talk p { margin: 0; padding: 5px 10px 6px; border-radius: 12px; background: #232833; color: #eceef2; line-height: 1.35; }
+.wn-talk .is-mine { align-self: flex-end; background: #2f6ea5; }
+.wn-said { display: flex; align-items: flex-start; gap: 6px; }
+.wn-photo { flex: 0 0 auto; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; }
+.wn-photo svg { display: block; }
+.wn-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; min-width: 136px; }
+.wn-keys span { padding: 4px 0; border-radius: 7px; background: #323947; color: #eceef2; font-weight: 600; text-align: center; }
+.wn-term { flex: 0 1 340px; padding: 14px 16px; border: 1px solid rgb(255 255 255 / 14%); border-radius: var(--r-md); background: #0f1218; color: #e4e7ed; font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.wn-term p { margin: 0; }
+.wn-term p + p { margin-top: 6px; }
+.wn-term :is(b, i) { margin-right: 4px; font-style: normal; font-weight: 400; }
+.wn-term :is(b, span) { color: #8f97a6; }
+.wn-term i { color: #9ece6a; }
+.wn-window { display: grid; grid-template-columns: 128px 1fr; width: 100%; max-width: 420px; height: 172px; overflow: hidden; border: 1px solid rgb(255 255 255 / 14%); border-radius: var(--r-md); background: #0f1218; }
+.wn-window ul { display: grid; align-content: start; gap: 4px; margin: 0; padding: 10px 8px; border-right: 1px solid rgb(255 255 255 / 10%); list-style: none; }
+.wn-window li { display: grid; gap: 5px; padding: 8px; border-radius: var(--r-sm); }
+.wn-window li.on { background: rgb(255 255 255 / 9%); }
+.wn-window i { height: 4px; border-radius: 2px; background: rgb(255 255 255 / 34%); }
+.wn-window i + i { width: 58%; background: rgb(255 255 255 / 15%); }
+.wn-window > div { display: grid; align-content: center; gap: 18px; padding: 0 22px; }
+.wn-window p { display: flex; align-items: center; gap: 5px; margin: 0; }
+.wn-window p .bot-face { margin-right: 11px; }
+.wn-window :is(b, u) { height: 6px; border-radius: 3px; background: #9ece6a; }
+.wn-window u { background: #f7768e; }
+.wn-keycaps { display: flex; gap: 10px; }
+.wn-keycaps kbd { display: grid; min-width: 58px; height: 58px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 22%); border-bottom-width: 3px; border-radius: var(--r-lg); background: #171b23; font: 600 22px var(--font-ui, inherit); place-items: center; }
+.wn-image { max-width: 100%; max-height: 220px; border-radius: var(--r-md); }
+.wn-version { gap: 10px; font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.wn-version img { width: 30px; height: 30px; }
+
+@container wn-picture (max-width: 500px) {
+  .wn-scene { padding: 0 12px; }
+  .wn-crew .bot-face { zoom: 0.8; }
+  .wn-faces { gap: 24px 20px; }
+  .wn-faces .bot-face { zoom: 0.85; }
+  .wn-pair { gap: 20px; }
+  .wn-pair > .bot-face { zoom: 0.72; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wn-words, .wn-scene, .wn-shot { animation: wnIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+@keyframes wnIn { from { opacity: 0; transform: translateY(6px); } }
+@media (max-width: 760px) {
+  .modal.wn-history { width: min(580px, calc(100vw - 32px)); }
+  .wn-list { display: none; }
+  .wn-history .wn-foot .cselect { display: inline-flex; }
+}

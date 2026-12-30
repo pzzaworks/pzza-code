@@ -55,6 +55,9 @@ Thumbs.db
 !/scripts/agent-smoke.mjs
 !/scripts/build-local.sh
 !/scripts/fetch-onnxruntime.sh
+!/scripts/release-log.mjs
+!/scripts/release-log.d.mts
+!/scripts/release-notes.mjs
 !/scripts/release.sh
 !/scripts/sync-help.mjs
 !/scripts/terminal-renderer-patch.mjs

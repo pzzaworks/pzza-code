@@ -32,8 +32,9 @@ import { HAS_TAURI } from "../tauriEnv";
 import { altBadge, COMMAND_PALETTE_SHORTCUT, tileBadge, IS_MAC, NEW_SESSION_SHORTCUT, NEW_WORKSPACE_SHORTCUT } from "../shortcuts";
 import { Bot, BotMessageSquare, FileSearch, ListPlus, ListTodo, ListTree, MessageSquareText, TextSearch } from "lucide-react";
 import { CODE_PICKERS, openCodePicker, type CodePickerKind } from "../code/pickerBus";
-import { BOT_SURFACES, TASK_SURFACES } from "../lazySurfaces";
+import { BOT_SURFACES, TASK_SURFACES, WHATS_NEW_SURFACES } from "../lazySurfaces";
 import { useBotsUi } from "../bots/botStore";
+import { showWhatsNew } from "../whatsNew/whatsNew";
 import { whenLoaded } from "../lazySurface";
 import { useTasksUi } from "../tasks/taskStore";
 import { BOTS_SHORTCUT, TASKS_SHORTCUT } from "../shortcuts";
@@ -280,6 +281,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     for (const page of securitySections) if (page.id !== "editor" || useDefaultEditor.getState().status?.supported) action(`settings-security-${page.id}`, ShieldCheck, `Settings: Security · ${page.label}`,
       command("open_settings", { section: "security", page: page.id }), { keywords: "preferences security setup permissions" });
     action("tour", Wand2, "Start the tour", () => window.dispatchEvent(new Event("pzza:start-tour")), { keywords: "onboarding guide walkthrough" });
+    action("whats-new", Sparkles, "Show what's new", () => whenLoaded(WHATS_NEW_SURFACES, showWhatsNew), { keywords: "release notes changelog update version" });
     action("setup", Rocket, "Run setup", () => window.dispatchEvent(new Event("pzza:start-setup")), { keywords: "permissions requirements install tmux onboarding" });
     action("refresh", RefreshCw, "Refresh sessions", command("refresh_sessions"), { keywords: "reload tmux" });
     if (HAS_TAURI) action("updates", RefreshCw, "Check for updates", command("check_updates"), { keywords: "upgrade version" });

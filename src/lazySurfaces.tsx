@@ -3,6 +3,7 @@ import { useStore } from "./state/store";
 import { useTasksUi } from "./tasks/taskStore";
 import { useBotsUi } from "./bots/botStore";
 import { onboardingPending, setupPending } from "./tour/progress";
+import { useWhatsNew } from "./whatsNew/whatsNew";
 import { loadWorkspaceIconSet, needsFullIconSet } from "./workspaceIcons";
 
 // The parts of the window that are not needed to show it, each loaded from its
@@ -21,6 +22,9 @@ export const TASK_SURFACES: readonly LazySurface<never>[] = [TasksWindow];
 // The Bots window: named agents, what they are doing and what comes next.
 export const BotsWindow = lazySurface(() => import("./bots/BotsWindow").then((module) => module.BotsWindow), null, { label: "Bots", variant: "dialog", dismiss: () => useBotsUi.getState().close() });
 export const BOT_SURFACES: readonly LazySurface<never>[] = [BotsWindow];
+// What an update brought, once after it and on request.
+export const WhatsNewWindow = lazySurface(() => import("./whatsNew/WhatsNewWindow").then((module) => module.WhatsNewWindow), null, { label: "What's new", variant: "dialog", dismiss: () => useWhatsNew.getState().close() });
+export const WHATS_NEW_SURFACES: readonly LazySurface<never>[] = [WhatsNewWindow];
 
 export const CommandPalette = lazySurface(() => import("./panels/CommandPalette").then((module) => module.CommandPalette), null, { label: "The command palette", variant: "dialog", dismiss: (props) => props.onClose() });
 export const TerminalSearch = lazySurface(() => import("./panels/TerminalSearch").then((module) => module.TerminalSearch), null, { label: "Terminal search", variant: "dialog", dismiss: (props) => props.onClose() });
@@ -69,7 +73,7 @@ export function preloadForFirstWindow(): Promise<void> {
 
 // Loaded one at a time once the window has settled, so opening them later
 // never waits: Settings, the palette, terminal search and the editor.
-const IDLE_PRELOADS: readonly LazySurface<never>[] = [...SETTINGS_PAGES, CommandPalette, TerminalSearch, TileCodePanel, ...TASK_SURFACES, ...BOT_SURFACES];
+const IDLE_PRELOADS: readonly LazySurface<never>[] = [...SETTINGS_PAGES, CommandPalette, TerminalSearch, TileCodePanel, ...TASK_SURFACES, ...BOT_SURFACES, ...WHATS_NEW_SURFACES];
 const IDLE_DELAY_MS = 1500;
 
 /** Starts the idle preloads; returns a cancel. */
