@@ -1,0 +1,115 @@
+/* A window split in two (Tasks, Bots): a rail of items on the left and the
+   picked one on the right. On a narrow window one side shows at a time, and
+   the item's back button returns to the rail. */
+.modal.sw-modal {
+  width: min(1180px, calc(100vw - 32px));
+  height: min(88vh, 840px);
+  max-height: calc(100vh - 32px);
+}
+.sw-modal > .modal-body { flex: 1; display: flex; min-height: 0; padding: 0; overflow: hidden; }
+.sw { container: split-window / inline-size; flex: 1; display: flex; min-width: 0; min-height: 0; }
+.sw-rail {
+  flex: 0 0 276px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--divider);
+  background: color-mix(in srgb, var(--surface-alt) 30%, transparent);
+}
+.sw-rail-head { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 8px; }
+.sw-rail-head > .btn { width: 100%; }
+.sw-rail-list { flex: 1; min-height: 0; padding: 0 8px 12px; overflow-y: auto; }
+.sw-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.sw-main > .cp { min-height: 0; }
+.sw-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+.sw-section + .sw-section { margin-top: 14px; }
+.sw-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.sw-section-title button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.sw-section-title button:hover { color: var(--text); }
+.sw-section-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.sw-item {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.sw-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.sw-item.is-selected { border-color: var(--hairline); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.sw-item:focus-visible, .sw-section-title button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+
+.icon-btn.sw-back { display: none; width: 26px; height: 26px; flex: 0 0 auto; }
+.sw-notice { position: absolute; right: 16px; bottom: 14px; left: 16px; z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+.sw-notice > * {
+  pointer-events: auto;
+  max-width: 560px;
+  margin: 0;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--r-md);
+  background: var(--opaque-surface, var(--surface));
+  box-shadow: var(--surface-shadow);
+  color: var(--text);
+}
+
+/* The banner: the live field, with who works here standing at its foot (SplitStage). */
+.sw-stage { position: relative; display: flex; align-items: flex-end; gap: 18px; min-height: 168px; padding: 20px 28px 22px; overflow: hidden; border-bottom: 1px solid var(--divider); }
+.sw-stage > :not(.ascii-backdrop) { position: relative; z-index: 1; }
+.sw-stage > .sw-back { position: absolute; top: 12px; left: 12px; border: 1px solid var(--hairline-strong); background: var(--opaque-surface, var(--surface)); }
+.sw-stage-who { flex: 1; min-width: 0; }
+.sw-stage-who h2 { overflow: hidden; margin: 0; font-size: 24px; font-weight: 650; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.sw-stage-who p { margin: 4px 0 0; color: var(--text); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.sw-stage-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.sw-stage .bot-snore { color: var(--text); }
+.sw-stage .bot-hand { top: -10px; left: 100%; font-size: 26px; }
+
+/* The field is drawn for a dark ground, so in a light theme the banner stays a dark one. */
+:root[data-appearance="light"] .sw-stage {
+  --bg: #0d1016; --opaque-bg: #0d1016; --surface: #171b23; --opaque-surface: #171b23; --surface-alt: #1f242d; --input: #171b23;
+  --text: #e9ebf0; --muted: #a6acb8; --hairline-strong: rgb(255 255 255 / 22%); --control-border: rgb(255 255 255 / 22%); --border: rgb(255 255 255 / 16%);
+  background: var(--bg); color: var(--text);
+}
+
+/* Options that need a sentence each (ChoiceCards) share one frame, divided by hairlines; the picked one is lit. */
+.sw-choices { display: grid; grid-template-columns: repeat(var(--choices), minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); }
+.sw-choice { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 13px 14px 14px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: background 0.12s, color 0.12s; }
+.sw-choice + .sw-choice { box-shadow: inset 1px 0 0 var(--hairline-strong); }
+.sw-choice strong { color: var(--text); font-size: var(--fs-md); font-weight: 600; }
+.sw-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.sw-choice.on { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.sw-choice.on .work-glyph { color: var(--task-working); }
+.sw-choice:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -3px; border-radius: var(--r-lg); }
+.work-glyph { margin: 0 0 7px -1px; transition: color 0.12s; }
+.submit-key { display: inline-flex; align-items: center; gap: 1px; opacity: 0.75; font-size: var(--fs-sm); }
+
+/* The parts that change with the width sit inside the .sw container. */
+@container split-window (max-width: 760px) {
+  .sw-rail { flex: 1 1 auto; border-right: 0; }
+  .sw-rail:not(.is-shown), .sw-rail.is-shown + .sw-main { display: none; }
+  .icon-btn.sw-back { display: inline-flex; }
+}
+@container split-window (max-width: 620px) {
+  .sw-stage { flex-wrap: wrap; padding: 48px 16px 16px; }
+  .sw-stage-who { flex: 1 1 60%; }
+  .sw-stage-actions { flex: 1 0 100%; }
+  .sw-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sw-choice:nth-child(3) { box-shadow: inset 0 1px 0 var(--hairline-strong); }
+  .sw-choice:nth-child(4) { box-shadow: inset 1px 1px 0 var(--hairline-strong); }
+}

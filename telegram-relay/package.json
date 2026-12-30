@@ -1,0 +1,13 @@
+{
+  "name": "pzzacode-telegram-relay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "PzzaCode's Telegram manager bot: makes a bot for a user and hands its token to their PzzaCode, once",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

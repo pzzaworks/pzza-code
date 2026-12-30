@@ -22,14 +22,16 @@ export function agentMotion(id: SessionAgentId): string {
 /**
  * An agent's mark as a character .live-icon can animate. Claude Code's critter
  * is drawn in parts (the same shape as its mark), so its legs walk, its arms
- * wave and its eyes close; every other mark moves as a whole.
+ * wave and its eyes close; every other mark moves as a whole. The legs reach up
+ * behind the body, which bobs 1.5 units while they step: at the length of the
+ * mark's own legs they would come apart from it.
  */
 export function AgentCharacter({ id, size }: { id: SessionAgentId; size: number }) {
   if (id !== "claude") return <AgentIcon id={id} size={size} />;
   return (
     <IconLayers width={size}>
-      <Part className="critter-leg"><path d="M4.5 16H6v3.5H4.5zM15 16h1.5v3.5H15z" /></Part>
-      <Part className="critter-leg critter-leg-b"><path d="M7.5 16H9v3.5H7.5zM18 16h1.5v3.5H18z" /></Part>
+      <Part className="critter-leg"><path d="M4.5 13H6v6.5H4.5zM15 13h1.5v6.5H15z" /></Part>
+      <Part className="critter-leg critter-leg-b"><path d="M7.5 13H9v6.5H7.5zM18 13h1.5v6.5H18z" /></Part>
       <span className="critter-body">
         <Part className="critter-arm"><path d="M0 10.5h3.5v3H0z" /></Part>
         <Part className="critter-arm critter-arm-b"><path d="M20.5 10.5H24v3h-3.5z" /></Part>

@@ -6,6 +6,7 @@
 
 export const TOP_BAR_ITEMS = [
   { id: "top:tasks", label: "Tasks" },
+  { id: "top:bots", label: "Bots" },
   { id: "top:agent-sessions", label: "Agent sessions" },
   { id: "top:quick-chat", label: "Quick Chat" },
   // Devices also holds Sync, Port manager and Remote desktop.

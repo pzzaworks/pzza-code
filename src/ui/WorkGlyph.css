@@ -1,0 +1,45 @@
+/* The small drawings of WorkGlyph.tsx, each on a 3.4s loop. */
+.work-glyph { display: block; flex: 0 0 auto; overflow: visible; stroke-width: 1.5; }
+.glyph-track { opacity: 0.3; }
+.glyph-stop { fill: var(--opaque-bg, var(--bg)); stroke: color-mix(in srgb, currentColor 45%, var(--opaque-bg, var(--bg))); }
+.glyph-lit { fill: currentColor; stroke: none; }
+.glyph-trail { stroke-dasharray: 1 1; }
+/* It stops a dash short of the end (-0.99): one that starts right at the end is not drawn. */
+.glyph-head { stroke-width: 7; stroke-dasharray: 0.01 2; stroke-dashoffset: -0.99; }
+.is-race .glyph-line:not(:nth-of-type(2)) { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .work-glyph :is(.glyph-trail, .glyph-head, .glyph-lit) { animation: 3.4s cubic-bezier(0.45, 0, 0.25, 1) infinite both; }
+  .work-glyph .glyph-trail { animation-name: glyphTrail; }
+  .work-glyph .glyph-head { animation-name: glyphHead; }
+  .is-parallel.work-glyph :is(.glyph-trail, .glyph-head) { animation-delay: calc(var(--i) * 0.16s); }
+
+  .is-steps.work-glyph .glyph-trail { animation-name: glyphStepTrail; }
+  .is-steps.work-glyph .glyph-head { animation-name: glyphStepHead; }
+  .is-steps.work-glyph .glyph-lit-0 { animation-name: glyphLitFirst; }
+  .is-steps.work-glyph .glyph-lit-1 { animation-name: glyphLitSecond; }
+  .is-steps.work-glyph .glyph-lit-2 { animation-name: glyphLitThird; }
+
+  .is-race .glyph-line:nth-of-type(n) { opacity: 1; }
+  .is-race.work-glyph .glyph-line:nth-of-type(1) .glyph-trail { animation-name: glyphLoseTrail; }
+  .is-race.work-glyph .glyph-line:nth-of-type(1) .glyph-head { animation-name: glyphLoseHead; }
+  .is-race.work-glyph .glyph-line:nth-of-type(3) .glyph-trail { animation-name: glyphLoseFarTrail; }
+  .is-race.work-glyph .glyph-line:nth-of-type(3) .glyph-head { animation-name: glyphLoseFarHead; }
+
+  /* One after another, each gone before the next has settled: nothing is carried over. */
+  .is-fresh.work-glyph .glyph-trail { animation-name: glyphTurnTrail; animation-delay: calc(var(--i) * 1.13s); }
+  .is-fresh.work-glyph .glyph-head { animation-name: glyphTurnHead; animation-delay: calc(var(--i) * 1.13s); }
+}
+@keyframes glyphTrail { 0% { stroke-dashoffset: 1; opacity: 1; } 46%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes glyphHead { 0% { stroke-dashoffset: 0; opacity: 0; } 5% { opacity: 1; } 46%, 88% { stroke-dashoffset: -0.99; opacity: 1; } 100% { stroke-dashoffset: -0.99; opacity: 0; } }
+@keyframes glyphStepTrail { 0% { stroke-dashoffset: 1; opacity: 1; } 12%, 26% { stroke-dashoffset: 0.778; } 40%, 54% { stroke-dashoffset: 0.389; } 68%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes glyphStepHead { 0% { stroke-dashoffset: 0; opacity: 0; } 4% { opacity: 1; } 12%, 26% { stroke-dashoffset: -0.222; } 40%, 54% { stroke-dashoffset: -0.611; } 68%, 88% { stroke-dashoffset: -0.99; opacity: 1; } 100% { stroke-dashoffset: -0.99; opacity: 0; } }
+@keyframes glyphLitFirst { 0%, 11% { opacity: 0; } 12%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes glyphLitSecond { 0%, 39% { opacity: 0; } 40%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes glyphLitThird { 0%, 67% { opacity: 0; } 68%, 88% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes glyphLoseTrail { 0% { stroke-dashoffset: 1; opacity: 1; } 46% { stroke-dashoffset: 0.26; opacity: 1; } 60%, 100% { stroke-dashoffset: 0.24; opacity: 0; } }
+@keyframes glyphLoseHead { 0% { stroke-dashoffset: 0; opacity: 0; } 5% { opacity: 1; } 46% { stroke-dashoffset: -0.74; opacity: 1; } 60%, 100% { stroke-dashoffset: -0.76; opacity: 0; } }
+@keyframes glyphLoseFarTrail { 0% { stroke-dashoffset: 1; opacity: 1; } 46% { stroke-dashoffset: 0.5; opacity: 1; } 60%, 100% { stroke-dashoffset: 0.47; opacity: 0; } }
+@keyframes glyphLoseFarHead { 0% { stroke-dashoffset: 0; opacity: 0; } 5% { opacity: 1; } 46% { stroke-dashoffset: -0.5; opacity: 1; } 60%, 100% { stroke-dashoffset: -0.53; opacity: 0; } }
+@keyframes glyphTurnTrail { 0% { stroke-dashoffset: 1; opacity: 1; } 16%, 34% { stroke-dashoffset: 0; opacity: 1; } 44%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes glyphTurnHead { 0% { stroke-dashoffset: 0; opacity: 0; } 4% { opacity: 1; } 16%, 34% { stroke-dashoffset: -0.99; opacity: 1; } 44%, 100% { stroke-dashoffset: -0.99; opacity: 0; } }

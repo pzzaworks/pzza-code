@@ -7,7 +7,7 @@ import { useTasks, type TaskCandidate } from "./taskStore";
 
 // The live side of tasks, never persisted: each candidate's derived state,
 // its latest changes against the base and its pull request, plus when each
-// tile's agent last rang for attention. TaskTracker writes it; the dropdown and
+// tile's agent last rang for attention. TaskTracker writes it; the window and
 // the top bar button read it.
 
 export interface CandidateLive extends CandidateState {

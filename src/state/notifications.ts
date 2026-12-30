@@ -12,14 +12,16 @@ export const NOTIFICATION_EVENTS = {
   "terminal-bell": "Terminal attention signal", "terminal-exit": "Terminal process exit",
   "agent-finished": "Agent finished with changes", "agent-permission": "Agent asks for approval or an answer",
   "task-start-failed": "Task start failed",
+  "bot-finished": "Bot finished", "bot-waiting": "Bot needs an answer", "bot-failed": "Bot could not finish",
 } as const;
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS;
 export const NOTIFICATION_EVENT_CATEGORIES: Record<NotificationEvent, NotificationCategory> = {
   "agent-start-failed": "app", "task-start-failed": "app",
+  "bot-finished": "app", "bot-waiting": "app", "bot-failed": "app",
   "model-ready": "app", "model-error": "app", "setup-installed": "app", "setup-failed": "app",
   "sync-completed": "sync", "sync-error": "sync", "terminal-bell": "terminal", "terminal-exit": "terminal", "agent-finished": "terminal", "agent-permission": "terminal",
 };
-export interface NotificationTarget { tileId?: string; section?: "sync" | "mcp" | "devices" | "general" | "quick-chat" }
+export interface NotificationTarget { tileId?: string; section?: "sync" | "mcp" | "devices" | "general" | "quick-chat"; botId?: string }
 /** A follow-up a notice offers besides opening its target: the tile's uncommitted changes. */
 /**
  * How an approval prompt stopped waiting: answered from the app or in the
@@ -129,6 +131,7 @@ function initial(): { items: Notice[]; preferences: Preferences } {
       if (item.target && typeof item.target === "object") {
         if (typeof item.target.tileId === "string" && item.target.tileId.length <= 512) target.tileId = item.target.tileId;
         if (item.target.section === "sync" || item.target.section === "mcp" || item.target.section === "devices" || item.target.section === "general" || item.target.section === "quick-chat") target.section = item.target.section;
+        if (typeof item.target.botId === "string" && item.target.botId.length <= 64) target.botId = item.target.botId;
       }
       const event = item.event && Object.hasOwn(NOTIFICATION_EVENTS, item.event) ? item.event : undefined;
       const action = savedAction(item.action);
@@ -266,6 +269,7 @@ function mirroredNotice(value: unknown): Notice | null {
     const raw = row.target as Record<string, unknown>;
     if (typeof raw.tileId === "string" && raw.tileId.length <= 512) target.tileId = raw.tileId;
     if (raw.section === "sync" || raw.section === "mcp" || raw.section === "devices" || raw.section === "general" || raw.section === "quick-chat") target.section = raw.section;
+    if (typeof raw.botId === "string" && raw.botId.length <= 64) target.botId = raw.botId;
   }
   const action = liveAction(row.action);
   return {
@@ -279,7 +283,7 @@ function mirroredNotice(value: unknown): Notice | null {
     event: typeof row.event === "string" && Object.hasOwn(NOTIFICATION_EVENTS, row.event) ? row.event as NotificationEvent : undefined,
     source: typeof row.source === "string" && row.source ? row.source.slice(0, 160) : undefined,
     device: noticeDevice(row.device),
-    target: target.tileId || target.section ? target : undefined,
+    target: target.tileId || target.section || target.botId ? target : undefined,
     dedupeKey: typeof row.dedupeKey === "string" ? row.dedupeKey.slice(0, 512) : undefined,
     action,
   };
@@ -321,15 +325,15 @@ export function applyMirroredNotices(value: unknown): void {
   if (items !== useNotifications.getState().items) useNotifications.setState({ items: items.filter((item) => now - item.createdAt < 30 * 86400000).slice(0, 300) });
 }
 
-/** Records a notice; returns its id, or undefined when preferences or dedupe dropped it. */
-export function notify(input: NoticeInput): string | undefined {
+/** Records a notice; returns its id, or undefined when preferences or dedupe dropped it. `listed` keeps it to the history: no desktop alert. */
+export function notify(input: NoticeInput, { listed = false }: { listed?: boolean } = {}): string | undefined {
   const { items, preferences } = useNotifications.getState();
   if (!noticeAllowed(input.category, input.event)) return undefined;
   const now = Date.now();
   if (input.dedupeKey && items.some(item => item.dedupeKey === input.dedupeKey && now - item.createdAt < 30000)) return undefined;
   const notice: Notice = { ...input, title: input.title.slice(0, 160), body: input.body.slice(0, 4000), source: input.source?.slice(0, 160) || undefined, device: noticeDevice(input.device), id: crypto.randomUUID(), createdAt: now, read: false };
   useNotifications.setState({ items: [notice, ...items.filter(item => now - item.createdAt < 30 * 86400000)].slice(0, 300) });
-  if (preferences.mutedUntil > now) return notice.id;
+  if (listed || preferences.mutedUntil > now) return notice.id;
   const canDeliver = () => {
     const current = useNotifications.getState().preferences;
     return current.enabled && current.desktop && current.categories[input.category] && (!input.event || current.events[input.event] !== false) && current.mutedUntil <= Date.now() && !document.hasFocus();

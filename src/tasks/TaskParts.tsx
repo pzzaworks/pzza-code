@@ -10,7 +10,7 @@ import type { CandidateLive } from "./taskLive";
 import { PHASE_LABEL, phaseColumn, type CandidatePhase } from "./taskStatus";
 import { failedWithWorktree, useTasksUi, type CandidateCheck, type CandidateStatsSummary, type Task, type TaskCandidate } from "./taskStore";
 
-// Small pieces the Tasks dropdown and Help share, built from the app's own
+// Small pieces the Tasks window and Help share, built from the app's own
 // menu classes (usage-dot, menu-item, icon-btn).
 
 /** The current time, ticking while `enabled`, for elapsed times. */

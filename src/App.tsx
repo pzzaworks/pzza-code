@@ -56,17 +56,18 @@ import { initializeDictation } from "./state/dictation";
 import { initializePushToTalk } from "./state/pushToTalk";
 import { initializePower } from "./state/power";
 import { commandPaletteShortcut, NEW_SESSION_SHORTCUT, newItemShortcut } from "./shortcuts";
-import { CommandPalette, ONBOARDING, OnboardingTour, preloadWhenIdle, SetupScreen, TASK_SURFACES, TaskWindow, TerminalSearch } from "./lazySurfaces";
+import { CommandPalette, ONBOARDING, OnboardingTour, preloadWhenIdle, SetupScreen, BOT_SURFACES, BotsWindow, TASK_SURFACES, TasksWindow, TerminalSearch } from "./lazySurfaces";
 import { useOpenedOnce, whenLoaded } from "./lazySurface";
 import { OPEN_TERMINAL_SEARCH_EVENT } from "./terminal/terminalSearch";
-import { searchTerminalsShortcut, tasksShortcut } from "./shortcuts";
+import { botsShortcut, searchTerminalsShortcut, tasksShortcut } from "./shortcuts";
+import { BotsButton } from "./bots/BotsButton";
+import { BotsTracker } from "./bots/BotsTracker";
+import { useBotsUi } from "./bots/botStore";
 import { TasksButton } from "./tasks/TasksButton";
 import { TaskTracker } from "./tasks/TaskTracker";
 import { useTasksUi } from "./tasks/taskStore";
 import { announceMenu } from "./ui/menuBus";
 
-// The window width below which the top bar tools collapse behind a menu button (global.css).
-const TOOLS_COLLAPSED = "(max-width: 1080px)";
 
 export default function App() {
   useEffect(() => startUpdateChecks(), []);
@@ -204,6 +205,8 @@ export default function App() {
       registerAppControlHandler("navigate", args => {
         announceMenu("app-navigation");
         setSettingsOpen(false); setSessionDialogOpen(false); setToolsOpen(false); setWizardOpen(false);
+        if (args.target === "bots") useBotsUi.getState().show();
+        else useBotsUi.getState().close();
         if (args.target === "new_session") navigationRef.current.openNewSession();
         if (args.target === "new_workspace") navigationRef.current.openNewWorkspace();
         if (args.target === "setup") setWizardOpen(true);
@@ -244,15 +247,21 @@ export default function App() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  // The Tasks dropdown: its shortcut toggles it from anywhere (capture phase).
+  // The Tasks and Bots windows: their shortcuts toggle them from anywhere
+  // (capture phase); one takes over from the other.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!tasksShortcut(event)) return;
+      const tasks = tasksShortcut(event);
+      if (!tasks && !botsShortcut(event)) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;
-      if (useTasksUi.getState().open) useTasksUi.getState().close();
-      else whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show());
+      const open = tasks ? useTasksUi.getState().open : useBotsUi.getState().open;
+      useTasksUi.getState().close();
+      useBotsUi.getState().close();
+      if (open) return;
+      if (tasks) whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show());
+      else whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show());
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -421,19 +430,8 @@ export default function App() {
       window.removeEventListener("keydown", onKey);
     };
   }, [toolsOpen]);
-  // Tasks opens from the shortcut, the palette or a notice too: on a narrow
-  // window its button sits in the collapsed bar, which opens with it, and the
-  // dropdown closes with that bar.
   const tasksOpen = useTasksUi((state) => state.open);
-  const taskWindowOpen = useTasksUi((state) => state.details !== null);
-  const toolsWereOpen = useRef(false);
-  useEffect(() => {
-    if (tasksOpen && !toolsOpen && window.matchMedia(TOOLS_COLLAPSED).matches) setToolsOpen(true);
-  }, [tasksOpen]);
-  useEffect(() => {
-    if (toolsWereOpen.current && !toolsOpen && window.matchMedia(TOOLS_COLLAPSED).matches) useTasksUi.getState().close();
-    toolsWereOpen.current = toolsOpen;
-  }, [toolsOpen]);
+  const botsOpen = useBotsUi((state) => state.open);
 
   // On macOS the app uses an overlay title bar, so the traffic-light buttons sit
   // on top of the top bar's left edge. Tag the root so CSS can inset the brand
@@ -497,7 +495,9 @@ export default function App() {
       </Modal>
       <Tooltip />
       <ErrorBoundary label="Task tracking" variant="quiet"><TaskTracker /></ErrorBoundary>
-      {taskWindowOpen ? <TaskWindow /> : null}
+      <ErrorBoundary label="Bot tracking" variant="quiet"><BotsTracker /></ErrorBoundary>
+      {tasksOpen ? <TasksWindow /> : null}
+      {botsOpen ? <BotsWindow /> : null}
       {paletteMounted ? <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onError={setPaletteError} /> : null}
       {terminalSearchMounted ? <TerminalSearch open={terminalSearchOpen} onClose={() => setTerminalSearchOpen(false)} onError={setTerminalSearchError} /> : null}
       <Modal open={terminalSearchError !== null} onClose={() => setTerminalSearchError(null)} title="Search all terminals" size="sm">
@@ -548,7 +548,8 @@ export default function App() {
                 onClick={() => setToolsOpen((v) => !v)}
               />
               <div className={`topbar-tools ${toolsOpen ? "open" : ""}`}>
-                {barShown("top:tasks") ? <ErrorBoundary label="Tasks"><TasksButton /></ErrorBoundary> : null}
+                {barShown("top:tasks") ? <ErrorBoundary label="Tasks"><TasksButton onOpen={() => setToolsOpen(false)} /></ErrorBoundary> : null}
+                {barShown("top:bots") ? <ErrorBoundary label="Bots"><BotsButton onOpen={() => setToolsOpen(false)} /></ErrorBoundary> : null}
                 {barShown("top:agent-sessions") ? <AgentSessionsButton onOpen={() => setToolsOpen(false)} /> : null}
                 {barShown("top:quick-chat") ? <ErrorBoundary label="Quick Chat"><QuickChat onOpenSettings={() => openSettings("quick-chat")} /></ErrorBoundary> : null}
                 {barShown("top:devices") ? <ErrorBoundary label="Devices"><DevicesDropdown settingsOpen={settingsOpen} syncing={syncing}

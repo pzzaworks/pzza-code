@@ -10,6 +10,9 @@ mod agent_sessions;
 #[path = "../src/agent.rs"]
 mod agent;
 #[cfg(target_os = "macos")]
+#[path = "../src/bots_service.rs"]
+mod bots_service;
+#[cfg(target_os = "macos")]
 #[path = "../src/local_tmux.rs"]
 mod local_tmux;
 

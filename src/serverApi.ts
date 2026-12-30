@@ -2128,3 +2128,16 @@ export async function compactSessionAgent(session: string, window: number | unde
     alreadyCompacted: "alreadyCompacted" in answer && answer.alreadyCompacted === true,
   };
 }
+
+/** One call to the device agent's bot routes (server/lib/bots.js): a read without a body, an action with one. */
+export const botsRequest = (route: string, body?: Record<string, unknown>, signal?: AbortSignal) => crewRequest(`/bots${route}`, body, signal, "Bots are unavailable right now.");
+/** The same for the bots' Telegram link (server/lib/telegram.js). */
+export const telegramRequest = (route: string, body?: Record<string, unknown>) => crewRequest(`/telegram${route}`, body, undefined, "Telegram is unavailable right now.");
+async function crewRequest(route: string, body: Record<string, unknown> | undefined, signal: AbortSignal = AbortSignal.timeout(30000), unavailable: string): Promise<unknown> {
+  const response = await agentFetch(`${SERVER_HTTP}${route}`, body
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal } : { signal });
+  const value: unknown = await response.json().catch(() => null);
+  if (response.ok) return value;
+  const reason = value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : unavailable;
+  throw new Error(reason);
+}

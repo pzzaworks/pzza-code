@@ -9,7 +9,7 @@ import { paneLines } from "./paneMode";
 import { detectPermissionPrompt } from "./permissionPrompts";
 import { holdTile } from "./tileHold";
 import { hasPendingPermission } from "../state/permissionPrompts";
-import { agentLastWords, asksUser, endsWithHousekeeping } from "./agentLastWords";
+import { agentLastWords, asksUser, endsWithHousekeeping } from "../../server/lib/agent-last-words.js";
 import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 // Live dots for hidden tiles without streaming pty output. The visible-only

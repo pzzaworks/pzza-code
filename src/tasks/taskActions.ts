@@ -43,10 +43,13 @@ const NAME_ATTEMPTS = 5;
 /** The agents a new task starts sessions for: a chain's step agents, else the agents picked. */
 const inputAgents = (input: NewTaskInput): AgentPick[] => (input.mode === "chain" ? (input.steps ?? []).map((step) => step.agent) : input.agents);
 
+/** A prompt as the one line an agent's command line takes; the task itself keeps it as it was written. */
+export const promptLine = (prompt: string): string => prompt.replace(/\s*[\r\n]+\s*/g, " ").trim();
+
 /** The error to show for the new-task form, or null when it can start. */
 export function newTaskProblem(input: NewTaskInput): string | null {
   if (!input.prompt.trim()) return "Describe the task for the agents.";
-  if (!validSessionPrompt(input.prompt)) return "Prompts are one line of at most 4000 characters and cannot start with \"-\".";
+  if (!validSessionPrompt(promptLine(input.prompt))) return "Prompts have at most 4000 characters, no backslashes, and cannot start with \"-\".";
   if (!input.repo.startsWith("/")) return "Choose the repository folder.";
   if (!BRANCH.test(input.base)) return "Choose the base branch.";
   const agents = inputAgents(input);
@@ -65,7 +68,7 @@ export function newTaskProblem(input: NewTaskInput): string | null {
 
 /** The first line of the prompt, cut at a word, as a title. */
 export function titleFromPrompt(prompt: string): string {
-  const clean = prompt.replace(/\s+/g, " ").trim();
+  const clean = prompt.trim().split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").trim();
   if (clean.length <= 72) return clean;
   const cut = clean.slice(0, 72);
   return `${cut.slice(0, Math.max(40, cut.lastIndexOf(" ")))}…`;
@@ -118,7 +121,7 @@ async function launchCandidate(task: Task, candidateId: string): Promise<void> {
     const definition = sessionAgent(candidate.agent.id);
     // A chain's first step gets its own instruction (a planner is told to plan).
     const latest = useTasks.getState().tasks.find((item) => item.id === task.id) ?? task;
-    const prompt = agentTakesPrompt(definition) ? (latest.chain?.steps[0]?.instruction ?? task.prompt).trim() : undefined;
+    const prompt = agentTakesPrompt(definition) ? promptLine(latest.chain?.steps[0]?.instruction ?? task.prompt) : undefined;
     try {
       await creationIdle();
       let created: { cwd?: string; copied: string[] } = { copied: [] };
@@ -161,7 +164,7 @@ export async function createTask(input: NewTaskInput): Promise<string> {
   const launching = chained ? inputAgents(input).slice(0, 1) : input.agents;
   const slug = freeSlug(taskSlug(title), host, launching.map((agent) => agent.id), [...sessions, ...branches]);
   const names = candidateSessionNames(slug, launching.map((agent) => agent.id));
-  const prompt = input.prompt.replace(/[\r\n]+/g, " ").trim();
+  const prompt = input.prompt.replace(/\r\n?/g, "\n").trim();
   const mode: TaskMode = input.mode ?? (input.agents.length > 1 ? "race" : "one");
   const steps = input.steps ?? [];
   const chain: TaskChain | undefined = chained ? { preset: chainPreset(steps.map((step) => step.role)), state: "running", steps: chainSteps({ prompt, base: input.base }, steps) } : undefined;
@@ -194,7 +197,7 @@ export async function createParallelTasks(input: Omit<NewTaskInput, "prompt" | "
   return ids;
 }
 
-// A task that started cleanly shows under Working in the Tasks dropdown, so
+// A task that started cleanly shows under Working in the Tasks window, so
 // only a launch that failed for some of its agents gets a notice.
 function notifyStartFailures(taskId: string): void {
   const task = useTasks.getState().tasks.find((item) => item.id === taskId);
@@ -375,7 +378,7 @@ export async function sendTaskPrompt(task: Task, candidate: TaskCandidate): Prom
       : absent === "Agent exited" ? `${label} is no longer running in the attempt's tile, so the prompt was not typed. Start ${label} there again first.`
         : `Could not check that ${label} still runs in the attempt's tile, so the prompt was not typed.`);
   }
-  await sendPromptToTile(candidate.tileId, step?.instruction ?? task.prompt);
+  await sendPromptToTile(candidate.tileId, promptLine(step?.instruction ?? task.prompt));
   useTasks.getState().updateCandidate(task.id, candidate.id, { promptDelivery: "sent" });
 }
 

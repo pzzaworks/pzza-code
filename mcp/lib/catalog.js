@@ -15,6 +15,7 @@ const EVERYDAY = new Set([
   "app_create_workspace", "app_set_workspace",
   "app_terminal_paste", "app_terminal_submit", "app_terminal_key", "app_terminal_read_output", "app_search_terminals",
   "app_hand_off_session", "app_move_to_worktree",
+  "list_bots", "get_bot", "create_bot", "ask_bot",
 ]);
 
 const FOUND = 8;
@@ -37,7 +38,7 @@ export function findTools(query) {
 
 const FIND = {
   name: "find_tools",
-  description: "Find more PzzaCode tools: layout, editor, devices, port forwarding, files, project sync, snapshots, themes, notifications, usage and settings. Returns the best matches with their input schemas; call one with run_tool.",
+  description: "Find more PzzaCode tools: bots and their schedules, layout, editor, devices, port forwarding, files, project sync, snapshots, themes, notifications, usage and settings. Returns the best matches with their input schemas; call one with run_tool.",
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   inputSchema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200, description: "What you want to do, in a few English words" } }, required: ["query"], additionalProperties: false },
   run: ({ query }) => {

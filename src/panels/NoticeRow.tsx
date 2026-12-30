@@ -5,7 +5,7 @@ import { AgentIcon } from "../icons/AgentIcon";
 import { agentColor } from "../sessionMeta";
 import { useNotifications, type Notice } from "../state/notifications";
 import { sessionTileById, useStore } from "../state/store";
-import { asksYesNo } from "../terminal/agentLastWords";
+import { asksYesNo } from "../../server/lib/agent-last-words.js";
 import { answerAgent, type AgentAnswer } from "../terminal/agentReply";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { activityAgent, LiveSessionIcon, useSessionActivity } from "../ui/LiveSessionIcon";
@@ -100,7 +100,7 @@ export function NoticeRow({ item, readOnly, latest, openDetails, onOpened }: {
     return () => observer.disconnect();
   }, [readOnly, item.body, waiting]);
 
-  const related = !!(item.target?.section || tileId);
+  const related = !!(item.target?.section || item.target?.botId || tileId);
   const review = item.action?.kind === "review-changes" && !!tileId;
   const permission = item.action?.kind === "permission";
   // Read means it was dealt with in the terminal, or left as it is.

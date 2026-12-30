@@ -12,7 +12,7 @@ export interface Workspace {
   hidden?: boolean;
 }
 
-// Preset workspace colors.
+// Preset colors, for workspaces and the bots' mascots: sixteen soft ones, no two alike.
 export const WORKSPACE_COLORS = [
   "#7aa2f7",
   "#9ece6a",
@@ -22,14 +22,14 @@ export const WORKSPACE_COLORS = [
   "#2ac3de",
   "#ff9e64",
   "#73daca",
-  "#6c7cf0",
-  "#3fbf86",
-  "#f0d75e",
-  "#e5534b",
-  "#d46ee8",
-  "#f28fd0",
-  "#b98a6b",
-  "#a3adbf",
+  "#b7c9f2",
+  "#45b98a",
+  "#f0da72",
+  "#ffc0ae",
+  "#f08fd0",
+  "#f7c4ec",
+  "#b5b257",
+  "#a79ba6",
 ];
 
 // What a first launch starts with; nothing depends on this workspace later on.

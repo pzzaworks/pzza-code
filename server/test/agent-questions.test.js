@@ -20,7 +20,7 @@ const built = await build({
       export { answerPermission, createPermissionWatcher, usePermissionPrompts } from "./src/state/permissionPrompts";
       export { useNotifications } from "./src/state/notifications";
       export { answerRows } from "./src/terminal/agentReply";
-      export { asksYesNo } from "./src/terminal/agentLastWords";
+      export { asksYesNo } from "./server/lib/agent-last-words.js";
       export { attachTile, holdTile, registerHoldTarget, tileHeld } from "./src/terminal/tileHold";`,
     resolveDir: process.cwd(), loader: "ts",
   },

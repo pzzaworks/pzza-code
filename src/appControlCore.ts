@@ -293,7 +293,7 @@ export function initCoreAppControlHandlers(): () => void {
       const item = useNotifications.getState().items.find(value => value.id === args.id);
       if (!item) throw new Error("This notification is no longer available.");
       openNotice(item);
-      return { id: item.id, opened: Boolean(item.target?.section || item.target?.tileId) };
+      return { id: item.id, opened: Boolean(item.target?.section || item.target?.tileId || item.target?.botId) };
     },
   };
   const cleanups = [

@@ -321,34 +321,30 @@ export function findCandidate(taskId: string, candidateId: string): { task: Task
   return task && candidate ? { task, candidate } : null;
 }
 
-// ------------------------------------------------------------ dropdown state
+// ------------------------------------------------------------ window state
 
-// The Tasks dropdown in the top bar and the view it shows: the list, the
-// new-task form, one task at a glance, or its commit step. Opened from
-// anywhere: the top bar, the palette, the shortcut or a notice. A task's full
-// details (attempts or steps, changes, land checks, every action) open in
-// the task window instead, like a tile's Checkpoints.
+// The Tasks window and what it shows beside the list: nothing picked yet (it
+// then shows the most urgent task), the new-task form, or one task, on one of
+// its attempts or chain steps. Opened from anywhere: the top bar, the palette,
+// the shortcut or a notice.
 export type TaskView =
   | { kind: "list" }
   | { kind: "new"; retryOf?: { taskId: string } }
-  | { kind: "task"; taskId: string }
-  | { kind: "commit"; taskId: string; candidateId: string };
+  | ({ kind: "task" } & TaskDetails);
 export interface TaskDetails { taskId: string; candidateId?: string; step?: number }
 export interface BoardNotice { text: string; failed: boolean; url?: string }
 interface TasksUiState {
   open: boolean;
-  /** Bumped every time the dropdown opens, so attempts refresh their Git data. */
+  /** Bumped every time the window opens, so attempts refresh their Git data. */
   opened: number;
   view: TaskView;
-  /** The new-task prompt being written, kept while the dropdown is closed. */
+  /** The new-task prompt being written, kept while the window is closed. */
   draft: string;
   /** The outcome of the last action, shown until dismissed or replaced. */
   notice: BoardNotice | null;
-  /** The task window: which task, and which attempt or chain step it shows. */
-  details: TaskDetails | null;
+  /** Opens the window on one task, attempt or chain step. */
   openDetails(details: TaskDetails): void;
-  closeDetails(): void;
-  /** Opens the dropdown, on `view` when given (else where it was left). */
+  /** Opens the window, on `view` when given (else where it was left). */
   show(view?: TaskView): void;
   close(): void;
   toggle(): void;
@@ -363,10 +359,7 @@ export const useTasksUi = create<TasksUiState>((set, get) => ({
   view: { kind: "list" },
   draft: "",
   notice: null,
-  details: null,
-  // The window takes over from the dropdown, as Notifications hands over to Settings.
-  openDetails: (details) => set({ details, open: false, notice: null }),
-  closeDetails: () => set({ details: null }),
+  openDetails: (details) => get().show({ kind: "task", ...details }),
   show: (view) => set((state) => ({ open: true, opened: state.open ? state.opened : state.opened + 1, ...(view ? { view, notice: null } : {}) })),
   close: () => set({ open: false, notice: null }),
   toggle: () => (get().open ? get().close() : get().show()),

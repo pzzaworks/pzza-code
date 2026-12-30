@@ -5,6 +5,7 @@ import { get, post, qs } from "./agent.js";
 import { GIT_TOOLS } from "./git-tools.js";
 import { appClient } from "./app-client.js";
 import { APP_TOOLS } from "./app-tools.js";
+import { BOT_TOOLS } from "./bot-tools.js";
 import { SESSION_NAME_SCHEMA } from "../../server/lib/session-name.js";
 import { SESSION_AGENT_IDS } from "../../server/lib/session-agents.js";
 
@@ -36,6 +37,7 @@ export async function killSessionInApp({ name, window, host, clientId }) {
 const TOOLS = [
   ...GIT_TOOLS,
   ...APP_TOOLS,
+  ...BOT_TOOLS,
   {
     name: "device_info",
     description: "Inspect operating system, CPU, memory and network addresses on the app host or an SSH device.",

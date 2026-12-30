@@ -47,6 +47,8 @@ import { checkpointsRouter } from "./lib/checkpoints.js";
 import { worktreeSetupRouter } from "./lib/worktree-setup.js";
 import { worktreeLandRouter } from "./lib/worktree-land.js";
 import { tasksRouter } from "./lib/tasks.js";
+import { createBots } from "./lib/bots.js";
+import { createTelegram } from "./lib/telegram.js";
 import { SPEND_FRESH_MS, computeSpend } from "./lib/spend.js";
 import { sessionCostRouter } from "./lib/session-cost.js";
 import { sessionAgentCostsRouter } from "./lib/session-agent-costs.js";
@@ -87,6 +89,8 @@ const WARM_WHILE_READ_MS = 60 * 60 * 1000;
 let usageReadAt = Date.now();
 let spendReadAt = Date.now();
 const repairMcp = createMcpRepair();
+const bots = createBots({ onNews: (news) => telegram.news(news) });
+const telegram = createTelegram({ bots });
 const appControl = createAppControl();
 const appControlRouter = createAppControlRouter(appControl, json);
 // An app window here registering with another device's agent, so an MCP
@@ -135,6 +139,8 @@ async function handleRequest(req, res) {
   if (await worktreeSetupRouter(req, res, url, json)) return;
   if (await worktreeLandRouter(req, res, url, json)) return;
   if (await tasksRouter(req, res, url, json)) return;
+  if (await bots.router(req, res, url, json)) return;
+  if (await telegram.router(req, res, url, json)) return;
   if (await sessionCostRouter(req, res, url, json)) return;
   // Every agent of one tmux session: usage, context, and compacting one.
   if (await sessionAgentCostsRouter(req, res, url, json)) return;
@@ -387,6 +393,7 @@ async function handleRequest(req, res) {
     try { newName = normalizeSessionName(body.newName); } catch (error) { return json(res, 400, { error: error.message }); }
     try {
       await renameSession(body.name, newName, body.window, body.host, body.windowId);
+      if (body.window === undefined) bots.sessionRenamed(body.host, body.name, newName);
       return json(res, 200, { ok: true, name: newName });
     } catch (error) {
       return json(res, error.status === 409 ? 409 : 500, { error: error.status === 409 ? error.message : "Could not rename the session on this device" });
@@ -479,7 +486,14 @@ async function handleRequest(req, res) {
   json(res, 404, { error: "not found" });
 }
 
-const shutdown = createServerShutdown(server, () => process.exit(0));
+// Bots finish the step they are on before the process ends: a session they
+// were starting is then on record, and the background service follows it.
+let botsStopped = Promise.resolve();
+const shutdown = createServerShutdown(server, () => void botsStopped.finally(() => process.exit(0)));
+const stop = () => {
+  if (!shutdown.stopping) botsStopped = Promise.all([bots.stop(), telegram.stop()]);
+  shutdown.stop();
+};
 
 // If the port is already taken, a previous agent that has not yet noticed its
 // own parent died may still hold it, so retry the bind for a few seconds to let
@@ -522,6 +536,9 @@ server.listen(PORT, "127.0.0.1", () => {
   }, 2000).unref();
   startPtyBridge(server);
   startForwardLoop();
+  // Bots start what is due and follow what runs, for as long as this agent does.
+  bots.start();
+  void telegram.start();
   // Warm the spend estimate in the background and keep it fresh, so the usage
   // panel gets it instantly instead of waiting on a multi-second transcript scan.
   const warmSpend = () => computeSpend().catch(() => undefined);
@@ -535,7 +552,7 @@ server.listen(PORT, "127.0.0.1", () => {
 });
 
 
-for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, shutdown.stop);
+for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, stop);
 // The app's own stdin pipe also carries the files and folders the user opened
 // in it from outside home, the only paths past the editor's home bound.
-watchDesktopLifetime(shutdown.stop, desktopMessage);
+watchDesktopLifetime(stop, desktopMessage);

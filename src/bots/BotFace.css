@@ -1,0 +1,14 @@
+/* An agent's character with what it is up to: asleep, working, or holding up a question. */
+.bot-face { position: relative; display: inline-flex; flex: 0 0 auto; }
+.bot-snore { position: absolute; top: -0.5em; left: calc(100% - 1.5em); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-weight: 600; line-height: 1; color: var(--muted); pointer-events: none; }
+.bot-snore i { position: absolute; font-style: normal; opacity: 0; }
+.bot-snore i:first-child { opacity: 1; }
+.bot-hand { position: absolute; top: -7px; left: calc(100% - 5px); color: var(--warning); font-size: 14px; font-weight: 800; line-height: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-snore i { animation: botSnore 3.6s linear var(--beat) infinite backwards; }
+  .bot-snore i:nth-child(2) { animation-delay: calc(var(--beat) + 1.2s); }
+  .bot-snore i:nth-child(3) { animation-delay: calc(var(--beat) + 2.4s); }
+  .bot-hand { animation: characterFloat 1.4s ease-in-out infinite; }
+}
+/* A third of the way apart, so the three stand side by side and never on each other. */
+@keyframes botSnore { 0% { opacity: 0; transform: scale(0.75); } 18%, 72% { opacity: 1; } 100% { opacity: 0; transform: translate(2em, -1.3em) scale(1.3); } }

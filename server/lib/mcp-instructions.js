@@ -17,4 +17,10 @@ export const MCP_INSTRUCTIONS = `PzzaCode is the app that shows this user's term
 - Leave clientId out while one app window is open. A window with deviceHost in app_list_clients runs on another device and calls this device by that name.
 - app_ tools need "Allow app window control" in PzzaCode's Settings > Connections. When no window is available, tell the user to turn it on instead of working around it. list_sessions and create_session work without it, but open no tile.
 
+## Bots
+
+- Bots are named coding agents of the user that work when asked and on a schedule, even while the app is closed. For work that repeats or comes later, offer one instead of a cron job.
+- list_bots shows them, create_bot makes one, ask_bot gives it work now or with when on a schedule, get_bot reads its replies, its jobs and the question it waits with.
+- Make, change or delete bots only as the user asked. answer_bot passes on the user's decision; never approve a bot's request on your own.
+
 ${GIT_PROTECTION_INSTRUCTIONS}`;

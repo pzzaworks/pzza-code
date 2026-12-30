@@ -1,6 +1,7 @@
 import { lazySurface, type LazySurface } from "./lazySurface";
 import { useStore } from "./state/store";
 import { useTasksUi } from "./tasks/taskStore";
+import { useBotsUi } from "./bots/botStore";
 import { onboardingPending, setupPending } from "./tour/progress";
 import { loadWorkspaceIconSet, needsFullIconSet } from "./workspaceIcons";
 
@@ -14,11 +15,12 @@ import { loadWorkspaceIconSet, needsFullIconSet } from "./workspaceIcons";
 // The fallback is the panel's own empty frame.
 export const TileCodePanel = lazySurface(() => import("./grid/TileCodePanel").then((module) => module.TileCodePanel), <div className="tile-code" />, { label: "The editor", className: "tile-code grid-empty" });
 
-// What the Tasks dropdown shows: the list, the new-task form and one task (the large diff loads separately).
-export const TasksPanel = lazySurface(() => import("./tasks/TasksPanel").then((module) => module.TasksPanel));
-export const TASK_SURFACES: readonly LazySurface<never>[] = [TasksPanel];
-// A task's full details, in a window like a tile's Checkpoints (with the diff viewer).
-export const TaskWindow = lazySurface(() => import("./tasks/TaskWindow").then((module) => module.TaskWindow), null, { label: "The task window", variant: "dialog", dismiss: () => useTasksUi.getState().closeDetails() });
+// The Tasks window: the list beside the new-task form or one task (with the diff viewer).
+export const TasksWindow = lazySurface(() => import("./tasks/TasksWindow").then((module) => module.TasksWindow), null, { label: "Tasks", variant: "dialog", dismiss: () => useTasksUi.getState().close() });
+export const TASK_SURFACES: readonly LazySurface<never>[] = [TasksWindow];
+// The Bots window: named agents, what they are doing and what comes next.
+export const BotsWindow = lazySurface(() => import("./bots/BotsWindow").then((module) => module.BotsWindow), null, { label: "Bots", variant: "dialog", dismiss: () => useBotsUi.getState().close() });
+export const BOT_SURFACES: readonly LazySurface<never>[] = [BotsWindow];
 
 export const CommandPalette = lazySurface(() => import("./panels/CommandPalette").then((module) => module.CommandPalette), null, { label: "The command palette", variant: "dialog", dismiss: (props) => props.onClose() });
 export const TerminalSearch = lazySurface(() => import("./panels/TerminalSearch").then((module) => module.TerminalSearch), null, { label: "Terminal search", variant: "dialog", dismiss: (props) => props.onClose() });
@@ -67,7 +69,7 @@ export function preloadForFirstWindow(): Promise<void> {
 
 // Loaded one at a time once the window has settled, so opening them later
 // never waits: Settings, the palette, terminal search and the editor.
-const IDLE_PRELOADS: readonly LazySurface<never>[] = [...SETTINGS_PAGES, CommandPalette, TerminalSearch, TileCodePanel, ...TASK_SURFACES];
+const IDLE_PRELOADS: readonly LazySurface<never>[] = [...SETTINGS_PAGES, CommandPalette, TerminalSearch, TileCodePanel, ...TASK_SURFACES, ...BOT_SURFACES];
 const IDLE_DELAY_MS = 1500;
 
 /** Starts the idle preloads; returns a cancel. */

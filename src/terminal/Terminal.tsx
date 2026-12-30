@@ -35,7 +35,7 @@ import { noticeDeviceFor } from "../devices";
 import { BELL_TITLE, createTerminalSignals } from "./notificationSignals";
 import { agentSignalled } from "./agentFinished";
 import { registerHoldTarget, tileHeld } from "./tileHold";
-import { asksUser } from "./agentLastWords";
+import { asksUser } from "../../server/lib/agent-last-words.js";
 import { runningAgent } from "../ui/LiveSessionIcon";
 import { sessionAgent } from "../../server/lib/session-agents.js";
 import { createPermissionWatcher, hasPendingPermission, usePermissionPrompts } from "../state/permissionPrompts";

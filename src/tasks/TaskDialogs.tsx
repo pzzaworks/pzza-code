@@ -7,10 +7,9 @@ import { previewTaskDiscard, type DiscardPreview } from "./taskApi";
 import { findCandidate, useTasks, useTasksUi, type TaskCandidate } from "./taskStore";
 import { commitCandidate, discardCandidate } from "./taskActions";
 import { agentName } from "./TaskParts";
-import { PanelHead } from "./TasksPanel";
 
 // The steps of a task that need a closer look: committing an attempt's
-// worktree (in place in the dropdown, or as a dialog over the task window)
+// worktree (a dialog over the Tasks window)
 // and discarding attempts after showing exactly what would be lost (a
 // confirmation over the task window, like a checkpoint restore).
 
@@ -82,24 +81,6 @@ function useCommit(taskId: string, candidateId: string, onDone: () => void) {
     </button>
   );
   return { exists: !!task && !!candidate, body, button, busy };
-}
-
-/** Commit in place in the dropdown. */
-export function CommitView({ taskId, candidateId }: { taskId: string; candidateId: string }) {
-  const leave = () => useTasksUi.getState().go({ kind: "task", taskId });
-  const commit = useCommit(taskId, candidateId, leave);
-  if (!commit.exists) return null;
-  return (
-    <section className="task-step" aria-label="Commit the changes">
-      <PanelHead title="Commit the changes" view={{ kind: "commit", taskId, candidateId }} />
-      {commit.body}
-      <div className="usage-footer task-actions">
-        <span />
-        <button type="button" className="btn btn-sm" onClick={leave} disabled={commit.busy}>Cancel</button>
-        {commit.button}
-      </div>
-    </section>
-  );
 }
 
 /** Commit as a dialog over the task window. */

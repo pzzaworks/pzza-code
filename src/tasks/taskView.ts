@@ -3,7 +3,7 @@ import { settledState, useTaskLive, type CandidateLive } from "./taskLive";
 import { taskColumn, type TaskColumn } from "./taskStatus";
 import { useTasks, type Task, type TaskCandidate } from "./taskStore";
 
-// List-level reads shared by the top bar button and the dropdown: each task's
+// List-level reads shared by the top bar button and the Tasks window: each task's
 // column from its candidates' live states.
 
 export function candidateLive(live: Record<string, CandidateLive>, candidate: TaskCandidate): CandidateLive {

@@ -1,28 +1,18 @@
 import { ListTodo } from "lucide-react";
-import { Dropdown } from "../ui/Dropdown";
 import { countLabel } from "../panels/Notifications";
 import { TASKS_SHORTCUT } from "../shortcuts";
-import { TASK_SURFACES, TasksPanel } from "../lazySurfaces";
+import { TASK_SURFACES } from "../lazySurfaces";
 import { whenLoaded } from "../lazySurface";
+import { WindowButton } from "../ui/WindowButton";
 import { useTasksUi } from "./taskStore";
 import { useNeedsYouCount } from "./taskView";
-import "./Tasks.css";
 
-/**
- * The top bar's Tasks dropdown, like the other tool menus (Usage,
- * Notifications): the button counts the tasks that need you, and the panel
- * holds the list, the new-task form and one task at a time.
- */
-export function TasksButton() {
+/** The top bar's way into the Tasks window; it counts the tasks that need you. */
+export function TasksButton({ onOpen }: { onOpen: () => void }) {
   const needsYou = useNeedsYouCount();
   const open = useTasksUi((state) => state.open);
   const label = needsYou ? `Tasks: ${needsYou} ${needsYou === 1 ? "needs" : "need"} you` : "Tasks";
-  return (
-    <Dropdown icon={ListTodo} title={`Tasks (${TASKS_SHORTCUT.label})`} width={380} panelClassName="notifications-panel tasks-menu-panel" tourId="tasks"
-      badgeLabel={label} cornerBadge={needsYou ? countLabel(needsYou) : null}
-      controlledOpen={open}
-      onOpenChange={(value) => { if (!value) useTasksUi.getState().close(); else whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()); }}>
-      {open ? <TasksPanel /> : null}
-    </Dropdown>
-  );
+  return <WindowButton icon={ListTodo} label={`${label} (${TASKS_SHORTCUT.label})`} badge={needsYou ? countLabel(needsYou) : null} open={open} tourId="tasks"
+    onWarm={() => void TASK_SURFACES[0].preload()}
+    onClick={() => { onOpen(); whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()); }} />;
 }

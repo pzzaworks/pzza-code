@@ -30,12 +30,13 @@ import { PZZACODE_THEMES, themeById } from "../theme/themes";
 import { SPACING_RANGE } from "../state/store";
 import { HAS_TAURI } from "../tauriEnv";
 import { altBadge, COMMAND_PALETTE_SHORTCUT, tileBadge, IS_MAC, NEW_SESSION_SHORTCUT, NEW_WORKSPACE_SHORTCUT } from "../shortcuts";
-import { FileSearch, ListPlus, ListTodo, ListTree, MessageSquareText, TextSearch } from "lucide-react";
+import { Bot, BotMessageSquare, FileSearch, ListPlus, ListTodo, ListTree, MessageSquareText, TextSearch } from "lucide-react";
 import { CODE_PICKERS, openCodePicker, type CodePickerKind } from "../code/pickerBus";
-import { TASK_SURFACES } from "../lazySurfaces";
+import { BOT_SURFACES, TASK_SURFACES } from "../lazySurfaces";
+import { useBotsUi } from "../bots/botStore";
 import { whenLoaded } from "../lazySurface";
 import { useTasksUi } from "../tasks/taskStore";
-import { TASKS_SHORTCUT } from "../shortcuts";
+import { BOTS_SHORTCUT, TASKS_SHORTCUT } from "../shortcuts";
 import { usePrompts } from "../state/prompts";
 import { sendPromptToTile } from "../terminal/broadcast";
 import { runningAgent } from "../ui/LiveSessionIcon";
@@ -195,6 +196,8 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     action("quick-chat", MessageSquare, "Open Quick Chat", command("open_quick_chat"), { keywords: "agent ask" });
     action("tasks", ListTodo, "Show tasks", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()), { shortcut: TASKS_SHORTCUT.label, keywords: "sidebar board worktree agents review merge" });
     action("new-task", ListPlus, "New task", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show({ kind: "new" })), { keywords: "agent worktree best of n compare prompt" });
+    action("bots", Bot, "Show bots", () => whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show()), { shortcut: BOTS_SHORTCUT.label, keywords: "schedule cron repeat later automate agents jobs" });
+    action("new-bot", BotMessageSquare, "New bot", () => whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show({ kind: "new" })), { keywords: "create agent schedule automate" });
 
     const activeTile = tiles.find(tile => tile.id === activeId);
     // A file or folder tile has only its tile actions and the way to a terminal.

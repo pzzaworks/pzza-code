@@ -3162,11 +3162,12 @@ dependencies = [
 
 [[package]]
 name = "pzzacode"
-version = "0.3.27"
+version = "0.3.28"
 dependencies = [
  "block2",
  "coreaudio-rs",
  "libc",
+ "notify-rust",
  "objc2",
  "objc2-audio-toolbox",
  "objc2-core-audio",

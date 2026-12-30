@@ -674,6 +674,9 @@ fn launch(app: &AppHandle, (token, instance): (String, String)) {
     let launch = Arc::new(Launch { node, script, path, token, instance, origin });
     let state = app.state::<AgentState>();
     *state.launch.lock().unwrap() = Some(launch.clone());
+    // The bots are this agent's to run from here on.
+    #[cfg(target_os = "macos")]
+    crate::bots_service::claim();
     {
         let mut child = state.child.lock().unwrap();
         // Shutdown may have begun while Node was looked up; stop() takes the
@@ -839,6 +842,9 @@ pub fn stop(app: &AppHandle) -> Result<(), String> {
                 return Err(format!("Could not reap the device agent: {error}"));
             }
         }
+        // No agent runs the bots any more: the background service may.
+        #[cfg(target_os = "macos")]
+        crate::bots_service::release();
     }
     Ok(())
 }
@@ -853,6 +859,8 @@ pub fn resume(app: &AppHandle) {
     state.shutting_down.store(false, Ordering::SeqCst);
     let launched = state.launch.lock().map(|launch| launch.is_some()).unwrap_or(false);
     if launched {
+        #[cfg(target_os = "macos")]
+        crate::bots_service::claim();
         start_watchdog(app);
     }
 }

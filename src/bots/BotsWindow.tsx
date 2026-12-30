@@ -1,0 +1,142 @@
+import { useEffect, useRef, type KeyboardEvent } from "react";
+import { ArrowRight, Bot as BotIcon, CalendarClock, Plus, X } from "lucide-react";
+import { Modal } from "../ui/Modal";
+import { SplitStage } from "../ui/SplitStage";
+import { useNow } from "../tasks/TaskParts";
+import type { Bot } from "./botApi";
+import { moodOf } from "./botActions";
+import { BOT_RECIPES } from "./botRecipes";
+import { BotFace } from "./BotFace";
+import { BotForm } from "./BotForm";
+import { BotPage } from "./BotPage";
+import { BotsToday } from "./BotsToday";
+import { activeRun, nextJob, useBots, useBotsUi } from "./botStore";
+import { untilWords } from "./botWords";
+import { refreshTelegram, useTelegram } from "./telegram";
+import { TelegramMark, TelegramPage } from "./TelegramPage";
+import "../ui/SplitWindow.css";
+import "../tasks/Tasks.css";
+import "./Bots.css";
+
+// The Bots window: the crew on the left; beside it the day on a time line, one
+// bot with its orders, screen, schedule and past work, or the form that makes
+// one. Without a bot yet it opens on a few to start from.
+
+export function BotsWindow() {
+  const view = useBotsUi((state) => state.view);
+  const problem = useBotsUi((state) => state.problem);
+  const { bots, loaded, error } = useBots();
+  const picked = view.kind === "bot" || view.kind === "edit" ? bots.find((bot) => bot.id === view.id) : undefined;
+  const main = view.kind === "new" ? <BotForm key="new" draft={view.draft} />
+    : view.kind === "edit" && picked ? <BotForm key={picked.id} bot={picked} />
+    : view.kind === "bot" && picked ? <BotPage key={picked.id} bot={picked} draft={view.draft} />
+    : bots.length && view.kind === "telegram" ? <TelegramPage />
+    : bots.length ? <BotsToday />
+    : loaded ? <Welcome /> : <p className="usage-empty bots-waking">{error ?? "Waking the bots…"}</p>;
+  return (
+    <Modal open onClose={() => useBotsUi.getState().close()} title="Bots" icon={BotIcon} size="xl" className="sw-modal bots-window">
+      <div className="sw">
+        {bots.length ? <Crew bots={bots} selected={picked?.id} /> : null}
+        <section className="sw-main" aria-label={picked?.name ?? "Bots"}>
+          {main}
+          {problem ?? (loaded ? error : null) ? (
+            <div className="sw-notice">
+              <div className="set-note task-notice is-error" role="alert">
+                <span>{problem ?? error}</span>
+                {problem ? <button type="button" className="dismiss-btn" aria-label="Dismiss" onClick={() => useBotsUi.setState({ problem: null })}><X size={14} aria-hidden="true" /></button> : null}
+              </div>
+            </div>
+          ) : null}
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
+function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | undefined }) {
+  const view = useBotsUi((state) => state.view.kind);
+  const today = view === "today" || view === "crew";
+  const { runs, jobs } = useBots();
+  const phone = useTelegram((state) => state.status);
+  // The Telegram bot looks like one of them, so it hears of a new name or mascot.
+  const looks = JSON.stringify(bots.map(({ id, name, mascot, color, agent }) => [id, name, mascot, color, agent.id]));
+  useEffect(() => { void refreshTelegram(); }, [looks]);
+  const now = useNow(true, 15000);
+  const rail = useRef<HTMLElement>(null);
+  const { go } = useBotsUi.getState();
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || !(event.target instanceof HTMLElement)) return;
+    const rows = [...(rail.current?.querySelectorAll<HTMLElement>(".sw-item") ?? [])];
+    const target = rows[rows.indexOf(event.target) + (event.key === "ArrowDown" ? 1 : -1)];
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  };
+  const doing = (bot: Bot) => {
+    const run = activeRun(runs, bot.id);
+    if (run) return run.state === "waiting" ? "Needs you" : run.state === "starting" ? "Waking up" : "Working";
+    if (bot.paused) return "Paused";
+    const next = nextJob(jobs, bot.id);
+    return next?.nextAt ? `Wakes ${untilWords(next.nextAt, now)}` : "Asleep";
+  };
+  return (
+    <nav className={`sw-rail ${view === "crew" ? "is-shown" : ""}`} aria-label="Bots" ref={rail} onKeyDown={onKeyDown}>
+      <div className="sw-rail-head">
+        <button type="button" className={`btn ${view === "new" ? "btn-on" : ""}`} onClick={() => go({ kind: "new" })}><Plus size={14} aria-hidden="true" />New bot</button>
+      </div>
+      <div className="sw-rail-list">
+        <button type="button" className={`sw-item bot-row bot-row-place ${today ? "is-selected" : ""}`} aria-current={today || undefined} onClick={() => go({ kind: "today" })}>
+          <span className="bot-row-face"><CalendarClock size={19} strokeWidth={1.7} aria-hidden="true" /></span>
+          <span className="bot-row-name">Today</span>
+        </button>
+        {bots.map((bot) => {
+          const run = activeRun(runs, bot.id);
+          return (
+            <button key={bot.id} type="button" className={`sw-item bot-row ${bot.id === selected ? "is-selected" : ""} ${run?.state === "waiting" ? "is-waiting" : ""}`} aria-current={bot.id === selected || undefined} onClick={() => go({ kind: "bot", id: bot.id })}>
+              <span className="bot-row-face"><BotFace agent={bot.agent.id} mascot={bot.mascot} color={bot.color} mood={moodOf(run)} size={bot.mascot === "agent" ? 26 : 34} /></span>
+              <span className="bot-row-name">{bot.name}</span>
+              <span className="bot-row-doing">{doing(bot)}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="sw-rail-foot">
+        <button type="button" className={`sw-item bot-row ${view === "telegram" ? "is-selected" : ""} ${phone?.state === "on" && phone.problem ? "is-waiting" : ""}`} aria-current={view === "telegram" || undefined} onClick={() => go({ kind: "telegram" })}>
+          <span className="bot-row-face"><TelegramMark /></span>
+          <span className="bot-row-name">Telegram</span>
+          <span className="bot-row-doing">{phone?.state === "on" ? (phone.problem ? "Needs a look" : `@${phone.username}`) : phone?.state === "pairing" ? "Connecting" : "Not connected"}</span>
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+function Welcome() {
+  const { go } = useBotsUi.getState();
+  return (
+    <div className="sw-scroll">
+      <div className="bots-welcome">
+        <SplitStage seed={29}>
+          <div className="bots-welcome-cast">
+            {BOT_RECIPES.map((recipe, index) => <BotFace key={recipe.name} agent={recipe.agent} mascot={recipe.mascot} mood={index === 1 ? "working" : "asleep"} size={84} />)}
+          </div>
+          <h2>Give an agent a name and a job</h2>
+          <p>A bot is an agent with its own session, folder and standing instructions. Ask it now, set it for tonight, or have it come back every Monday.</p>
+          <button type="button" className="btn btn-accent" onClick={() => go({ kind: "new" })}><Plus size={14} aria-hidden="true" />New bot</button>
+        </SplitStage>
+        <h3 className="bot-heading">Or start from one of these</h3>
+        <ul className="bot-recipes">
+          {BOT_RECIPES.map((recipe) => (
+            <li key={recipe.name}>
+              <button type="button" onClick={() => go({ kind: "new", draft: recipe })}>
+                <BotFace agent={recipe.agent} mascot={recipe.mascot} mood="asleep" size={38} />
+                <span><strong>{recipe.name}</strong><span>{recipe.blurb}</span></span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}

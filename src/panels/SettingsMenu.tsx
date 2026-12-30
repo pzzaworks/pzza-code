@@ -1,5 +1,5 @@
 import { AsyncButton } from "../ui/AsyncButton";
-import { Bell, Brain, Clock, Command, Copy, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, UserRound, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Brain, Clock, Command, Copy, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, UserRound, type LucideIcon } from "lucide-react";
 import { TerminalIcon } from "../icons/TerminalIcon";
 import { DEFAULT_TRANSPARENCY_OPTIONS, SPACING_RANGE, useStore } from "../state/store";
 import { useUpdates } from "../state/updates";
@@ -438,7 +438,7 @@ function TerminalSection() {
 
 // The icon each menu bar tool or session bar item shows (see barItems).
 const BAR_ITEM_ICONS: Record<Exclude<BarItemId, typeof STATUS_BAR_ID>, LucideIcon> = {
-  "top:tasks": ListTodo, "top:quick-chat": MessageSquare, "top:agent-sessions": MessagesSquare, "top:devices": HardDrive,
+  "top:tasks": ListTodo, "top:bots": Bot, "top:quick-chat": MessageSquare, "top:agent-sessions": MessagesSquare, "top:devices": HardDrive,
   "top:usage": Gauge, "top:notifications": Bell,
   "header:device": HardDrive, "header:shortcut": Command, "header:mic": Mic, "header:code": FileCode, "header:worktrees": FolderGit2, "header:checkpoints": History,
   "header:move": FolderInput, "header:duplicate": Copy, "header:detach": PictureInPicture2, "header:fullscreen": Maximize2, "header:hide": EyeOff,

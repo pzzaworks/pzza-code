@@ -1,0 +1,34 @@
+/* The date and time pickers (WhenPicker.tsx). A chosen day, hour or minute is
+   filled like a chosen weekday of a repeating job. */
+.when-field { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.when-field > svg { color: var(--muted); }
+.when-field:is(:hover, .is-open) { border-color: var(--accent); }
+
+.cselect-menu.when-panel { display: flex; flex-wrap: wrap; width: max-content; max-width: calc(100vw - 16px); max-height: none; padding: 0; font-variant-numeric: tabular-nums; }
+.when-calendar { padding: 12px 14px 14px; }
+.when-time { flex: 1; padding: 12px 14px 14px; }
+.when-calendar + .when-time { border-left: 1px solid var(--divider); }
+.when-month { display: flex; align-items: center; height: 28px; margin-bottom: 8px; }
+.when-month strong { flex: 1; padding-left: 8px; font-size: var(--fs-md); font-weight: 650; }
+.when-month .icon-btn:disabled { opacity: 0.35; }
+.when-weekdays, .when-days { display: grid; grid-template-columns: repeat(7, 32px); }
+.when-weekdays span { height: 24px; color: var(--muted); font-size: var(--fs-sm); line-height: 24px; text-align: center; }
+.when-numbers { display: grid; grid-template-columns: repeat(6, minmax(34px, 1fr)); }
+:is(.when-days, .when-numbers) button { height: 30px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.when-numbers button { height: 26px; }
+.when-days button.is-outside { color: var(--muted); }
+:is(.when-days, .when-numbers) button:hover { background: var(--surface-alt); }
+.when-days button[aria-current="date"] { font-weight: 700; box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+:is(.when-days, .when-numbers) button:disabled { background: transparent; color: var(--muted); opacity: 0.4; cursor: default; }
+:is(.when-days, .when-numbers) button[aria-pressed="true"] { background: var(--text); color: var(--opaque-surface, var(--surface)); font-weight: 650; opacity: 1; }
+.when-typed { display: flex; align-items: center; justify-content: space-between; height: 28px; padding-left: 8px; font-size: var(--fs-md); font-weight: 650; }
+.when-typed input { width: 76px; height: 28px; padding: 0 8px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; font-weight: 500; text-align: center; }
+.when-typed input[aria-invalid="true"] { border-color: var(--danger); }
+.when-time h4 { margin: 10px 0 3px; padding-left: 8px; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+:is(.when-field, .when-days button, .when-numbers button, .when-month button, .when-typed input):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+
+/* One under the other where they do not fit side by side. */
+@media (max-width: 500px) {
+  .cselect-menu.when-panel { flex-direction: column; flex-wrap: nowrap; }
+  .when-calendar + .when-time { border-top: 1px solid var(--divider); border-left: 0; }
+}

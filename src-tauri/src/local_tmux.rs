@@ -115,7 +115,7 @@ fn private_directory(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn xml(value: &str) -> String {
+pub(crate) fn xml(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -182,6 +182,11 @@ fn write_service(path: &Path, contents: &str) -> io::Result<()> {
     if fs::read_to_string(path).ok().as_deref() == Some(contents) {
         return Ok(());
     }
+    private_file(path, contents)
+}
+
+/// Writes a file only this user can read, whole or not at all.
+pub(crate) fn private_file(path: &Path, contents: &str) -> io::Result<()> {
     use std::io::Write;
     let suffix = crate::agent::random_hex(8)
         .ok_or_else(|| io::Error::other("Could not allocate a service configuration file"))?;

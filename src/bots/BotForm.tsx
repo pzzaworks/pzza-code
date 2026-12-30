@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from "react";
+import { freeMascot, type BotMascot } from "../../server/lib/bot-mascots.js";
+import { sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { accountsForAgent, hasAccountChoice, useDeviceAccounts } from "../agentAccounts";
+import { agentSelectOptions } from "../agentChoices";
+import { deviceHost } from "../devices";
+import { readRecentFolders } from "../folderShortcuts";
+import { compactPath } from "../grid/compactPath";
+import { AgentIcon } from "../icons/AgentIcon";
+import { modeIcon } from "../panels/SessionMenu";
+import { fileTileFolder, isFileTile, useStore } from "../state/store";
+import { useNow } from "../tasks/TaskParts";
+import { AccountSelect } from "../ui/AccountSelect";
+import { DeviceIcon } from "../ui/DeviceIcon";
+import { PathField } from "../ui/PathField";
+import { Segmented } from "../ui/Segmented";
+import { Select } from "../ui/Select";
+import { SplitStage } from "../ui/SplitStage";
+import { SubmitKey } from "../ui/SubmitKey";
+import { useAutoGrow } from "../ui/useAutoGrow";
+import { askBot, saveBot, type Bot, type BotAgent, type BotFields } from "./botApi";
+import { moodOf } from "./botActions";
+import { BotComposer } from "./BotComposer";
+import { BotFace } from "./BotFace";
+import { MascotColor, MascotPicker } from "./MascotPicker";
+import { activeRun, useBots, useBotsUi, type BotDraft } from "./botStore";
+import { planFrom, planSchedule } from "./BotWhen";
+import { scheduleWords } from "./botWords";
+
+// Makes a bot, or changes one: its name and mascot, the agent behind it,
+// where it works, what it is always told, and for a new one its first job.
+
+const NAME_MAX = 40, BRIEF_MAX = 2000;
+const AGENT_OPTIONS = agentSelectOptions().map((option) => ({ ...option, icon: <AgentIcon id={option.value} size={13} /> }));
+const MEMORY = [
+  { value: "keep", label: "Carries on" },
+  { value: "fresh", label: "Starts fresh" },
+] as const;
+const MEMORY_NOTE = { keep: "One conversation that goes on: it remembers what it told you last time.", fresh: "A new conversation for every job, with nothing left over from the last one." } as const;
+
+function agentOf(id: SessionAgentId): BotAgent {
+  const definition = sessionAgent(id);
+  return { id, mode: definition ? sessionAgentMode(definition, undefined).id : "default" };
+}
+
+/** Where the user is working on this device: the active tile's folder, else the last one picked. */
+function likelyFolder(): string {
+  const { tiles, activeId, activeDevices, allSessions } = useStore.getState();
+  const tile = tiles.find((item) => item.id === activeId);
+  const folder = !tile || tile.host ? undefined : isFileTile(tile) ? fileTileFolder(tile) : tile.path ?? allSessions.find((session) => session.name === (tile.session ?? tile.name))?.path ?? tile.cwd;
+  const here = activeDevices.find((device) => deviceHost(device) === "");
+  return (folder?.startsWith("/") ? folder : undefined) ?? (here ? readRecentFolders()[here.id]?.[0] : undefined) ?? "";
+}
+
+export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
+  const devices = useStore((state) => state.activeDevices);
+  const others = useBots((state) => state.bots.length > 0);
+  const run = useBots((state) => (bot ? activeRun(state.runs, bot.id) : undefined));
+  const now = useNow(true, 15000);
+  const { go, act } = useBotsUi.getState();
+  const [name, setName] = useState(bot?.name ?? draft?.name ?? "");
+  const [mascot, setMascot] = useState<BotMascot>(() => bot?.mascot ?? draft?.mascot ?? freeMascot(useBots.getState().bots));
+  const [color, setColor] = useState<string | null>(bot?.color ?? null);
+  const [agent, setAgent] = useState<BotAgent>(bot?.agent ?? agentOf(draft?.agent ?? "claude"));
+  const [host, setHost] = useState(bot?.host ?? "");
+  const [cwd, setCwd] = useState(() => bot?.cwd ?? likelyFolder());
+  const [memory, setMemory] = useState<BotFields["memory"]>(bot?.memory ?? draft?.memory ?? "keep");
+  const [brief, setBrief] = useState(bot?.brief ?? draft?.brief ?? "");
+  const [prompt, setPrompt] = useState(draft?.prompt ?? "");
+  const [plan, setPlan] = useState(() => planFrom(draft?.when));
+  const [saving, setSaving] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null), briefInput = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(briefInput, brief, { minLines: 1, maxLines: 10 });
+  useEffect(() => { nameInput.current?.focus(); }, []);
+
+  const accounts = useDeviceAccounts(host);
+  const definition = sessionAgent(agent.id);
+  const mode = definition ? sessionAgentMode(definition, agent.mode) : undefined;
+  const calmer = definition?.modes.find((item) => item.approval === "auto");
+  // An account of another device does not exist on this one.
+  const account = agent.account && (!accounts || accountsForAgent(accounts, agent.id).some((item) => item.dir === agent.account)) ? agent.account : undefined;
+  const { when, problem: planProblem } = planSchedule(plan, now);
+  const first = bot ? "" : prompt.trim();
+  const problem = !name.trim() ? "Give it a name." : !cwd ? "Choose the folder it works in." : first ? planProblem : undefined;
+  const label = bot ? "Save" : !first ? "Create bot" : when ? `Create, ${scheduleWords(when, now)}` : "Create and start";
+
+  const submit = async () => {
+    if (problem || saving) return;
+    setSaving(true);
+    let id = "";
+    const saved = await act(async () => { id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, cwd, memory, brief: brief.trim() }, bot?.id); });
+    if (!saved) { setSaving(false); return; }
+    // The bot exists from here on: when its first job is refused, its page keeps the text and says why.
+    let refused: string | null = null;
+    if (first && !(await act(() => askBot(id, first, when ? { when, catchUp: plan.catchUp } : undefined)))) refused = useBotsUi.getState().problem;
+    go({ kind: "bot", id, ...(refused ? { draft: { prompt: first, when } } : {}) });
+    if (refused) useBotsUi.setState({ problem: refused });
+  };
+
+  return (
+    <form className="bot-form" onSubmit={(event) => { event.preventDefault(); void submit(); }}
+      onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.defaultPrevented) { event.preventDefault(); void submit(); } }}>
+      <div className="sw-scroll">
+        <SplitStage seed={bot ? bot.createdAt % 97 : 41} back={{ label: others ? "All bots" : "Back", run: () => go({ kind: others ? "crew" : "today" }) }}>
+          <BotFace key={mascot === "agent" ? agent.id : mascot} agent={agent.id} mascot={mascot} color={color} mood={bot && run ? moodOf(run) : name.trim() ? "working" : "awake"} size={mascot === "agent" ? 68 : 104} />
+          <div className="sw-stage-who">
+            <h2 className="bot-name-title">
+              <input ref={nameInput} value={name} maxLength={NAME_MAX} spellCheck={false} autoComplete="off" aria-label="Name" placeholder="Name your bot" onChange={(event) => setName(event.target.value)} />
+            </h2>
+            <p>{definition?.label ?? agent.id}{mode ? `, ${mode.label}` : ""}</p>
+          </div>
+        </SplitStage>
+        <div className="bots-page">
+          <div className="mascot-choice">
+            <MascotPicker value={mascot} color={color} agent={agent.id} onChange={setMascot} />
+            {mascot === "agent" ? null : <MascotColor value={color} onChange={setColor} />}
+          </div>
+          <div className="bot-pair">
+            <div className="bot-field">
+              <h3 className="bot-heading">Agent</h3>
+              <div className="bot-picks">
+                <Select value={agent.id} ariaLabel="Agent" className="ns-pill" options={AGENT_OPTIONS} onChange={(id) => { const next = sessionAgent(id); if (next) setAgent(agentOf(next.id)); }} />
+                {definition && mode && definition.modes.length > 1 ? (
+                  <Select value={mode.id} ariaLabel="Mode" className={`ns-pill ns-mode ${mode.approval === "bypass" ? "ns-mode-danger" : ""}`} title={mode.description} onChange={(next) => setAgent({ ...agent, mode: next })}
+                    options={definition.modes.map((item) => { const Icon = modeIcon(item); return { value: item.id, label: item.label, sub: item.description, icon: <Icon size={13} /> }; })} />
+                ) : null}
+                {hasAccountChoice(agent.id, accounts) ? (
+                  <AccountSelect agent={agent.id} accounts={accounts} ariaLabel="Account" value={account ?? ""} onChange={(dir) => setAgent({ id: agent.id, mode: agent.mode, ...(dir ? { account: dir } : {}) })} />
+                ) : null}
+              </div>
+              {mode?.approval === "ask" || mode?.approval === "restricted" ? (
+                <p className="bot-note">In this mode it stops when it needs approval, and waits until you answer. {calmer ? <button type="button" onClick={() => setAgent({ ...agent, mode: calmer.id })}>Use {calmer.label} instead</button> : null}</p>
+              ) : mode?.approval === "bypass" ? <p className="bot-note is-warning">It never asks, and on a schedule nobody is watching. Give it a folder you can restore.</p> : null}
+            </div>
+            <div className="bot-field">
+              <h3 className="bot-heading">Works in</h3>
+              <div className="bot-picks">
+                {devices.length > 1 ? (
+                  <Select value={host} ariaLabel="Device" className="ns-pill" onChange={(next) => { setHost(next); setCwd(""); setAgent({ id: agent.id, mode: agent.mode }); }}
+                    options={devices.map((device) => ({ value: deviceHost(device), label: device.name, icon: <DeviceIcon device={device} /> }))} />
+                ) : null}
+                <PathField key={host} value={cwd} label={cwd ? compactPath(cwd) : undefined} mode="folder" host={host} fixedHost start={cwd || undefined} placeholder="Choose a folder" pickerTitle="Choose the folder it works in" className="ns-pill" onChange={(path) => setCwd(path)} />
+              </div>
+            </div>
+          </div>
+          <div className="bot-field">
+            <h3 className="bot-heading">Between jobs</h3>
+            <Segmented<BotFields["memory"]> value={memory} options={MEMORY} ariaLabel="Between jobs" onChange={setMemory} />
+            <p className="bot-note">{MEMORY_NOTE[memory]}</p>
+          </div>
+          <div className="bot-field">
+            <h3 className="bot-heading"><label htmlFor="bot-brief">Always told</label></h3>
+            <textarea id="bot-brief" ref={briefInput} rows={1} className="field-input bot-brief" value={brief} maxLength={BRIEF_MAX} placeholder="Never push. Keep summaries under five lines." onChange={(event) => setBrief(event.target.value)} />
+            <p className="bot-note">Said at the start of every conversation.</p>
+          </div>
+          {bot ? null : (
+            <div className="bot-field">
+              <h3 className="bot-heading">First job</h3>
+              <BotComposer prompt={prompt} plan={plan} now={now} onPrompt={setPrompt} onPlan={setPlan} onSubmit={() => void submit()} placeholder="Leave empty to only create it, and ask it later." />
+            </div>
+          )}
+        </div>
+      </div>
+      <footer className="tw-form-foot">
+        <span className="tw-form-hint">{problem ?? (bot && run ? "It takes this up with its next conversation." : "")}</span>
+        <button type="button" className="btn" disabled={saving} onClick={() => go(bot ? { kind: "bot", id: bot.id } : { kind: "today" })}>Cancel</button>
+        <button type="submit" className="btn btn-accent" disabled={!!problem || saving}>{label}<SubmitKey /></button>
+      </footer>
+    </form>
+  );
+}

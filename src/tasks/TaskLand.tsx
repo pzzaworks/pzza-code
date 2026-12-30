@@ -17,9 +17,8 @@ import { Switch } from "../ui/Switch";
 
 // Landing an attempt: what must hold before it lands (the gates), the one
 // action it is waiting on (send the prompt, commit, land, open the pull
-// request, discard, or resume a paused chain) and every other action. The
-// dropdown shows the gist (one line and the next action); the task window
-// shows all of it.
+// request, discard, or resume a paused chain) and every other action, with the
+// fix next to each check.
 
 const GATE_ICON: Record<Gate["state"], LucideIcon> = { ok: CircleCheck, blocked: CircleX, pending: LoaderCircle, skipped: CircleMinus };
 const GATE_STATE: Record<Gate["state"], string> = { ok: "Passed", blocked: "Blocked", pending: "Pending", skipped: "Not needed" };
@@ -184,30 +183,6 @@ function useLand(task: Task, candidate: TaskCandidate, live: CandidateLive, host
   // A race lands one attempt; the others go too unless this is turned off.
   const option = primaryId === "land" && multiple && others.length > 0;
   return { gates, blocked, pending, summary, SummaryIcon, quick, gateAction, primary, primaryId, actions, option, discardOthers, setDiscardOthers, check, busy };
-}
-
-/** The dropdown's gist: one line of what stands before landing, then Open details and the next action. */
-export function LandSummary({ task, candidate, live, host, onDetails }: { task: Task; candidate: TaskCandidate; live: CandidateLive; host: LandHost; onDetails(): void }) {
-  const land = useLand(task, candidate, live, host);
-  // A race is compared, picked and landed in the task window, and discarding always happens there.
-  const race = task.candidates.length > 1;
-  const primary = race || land.primaryId === "discard" ? null : land.primary;
-  return (
-    <div className="task-land" role="group" aria-label="Land">
-      {!race && land.gates.length && land.primaryId !== "pr" && land.primaryId !== "discard" ? (
-        <div className={`task-gates-line ${land.blocked.length ? "is-blocked" : land.pending ? "is-pending" : "is-ok"}`}>
-          <land.SummaryIcon size={14} className={`task-gates-icon ${!land.blocked.length && land.pending ? "sw-spin" : ""}`} aria-hidden="true" />
-          <span className="task-gates-text" title={land.summary}>{land.summary}</span>
-          {land.quick}
-        </div>
-      ) : null}
-      <div className="task-actions usage-footer">
-        <span />
-        <button type="button" className="btn btn-sm" onClick={onDetails}>Open details</button>
-        {primary}
-      </div>
-    </div>
-  );
 }
 
 /** The task window's land section: every check with its fix, the check command, the actions and the next one. */

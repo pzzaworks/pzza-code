@@ -69,10 +69,15 @@ export function searchTerminalsShortcut(event: KeyboardEvent): boolean {
 
 export const TASKS_SHORTCUT = { label: IS_MAC ? "⇧⌘T" : "Ctrl Shift T", keys: IS_MAC ? "Meta+Shift+T" : "Control+Shift+T" };
 
-// Cmd+Shift+T shows or hides Tasks from anywhere on macOS. Off macOS
-// Ctrl+Shift+T reaches terminal programs, so a focused terminal keeps it.
-export function tasksShortcut(event: KeyboardEvent): boolean {
+export const BOTS_SHORTCUT = { label: IS_MAC ? "⇧⌘B" : "Ctrl Shift B", keys: IS_MAC ? "Meta+Shift+B" : "Control+Shift+B" };
+
+// Cmd+Shift+T shows or hides Tasks and Cmd+Shift+B Bots, from anywhere on
+// macOS. Off macOS Ctrl+Shift reaches terminal programs, so a focused
+// terminal keeps the keys.
+function windowShortcut(event: KeyboardEvent, code: string): boolean {
   const modifier = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!modifier || !event.shiftKey || event.altKey || event.code !== "KeyT" || event.isComposing) return false;
+  if (!modifier || !event.shiftKey || event.altKey || event.code !== code || event.isComposing) return false;
   return IS_MAC || !(event.target instanceof Element && event.target.closest(".xterm"));
 }
+export const tasksShortcut = (event: KeyboardEvent): boolean => windowShortcut(event, "KeyT");
+export const botsShortcut = (event: KeyboardEvent): boolean => windowShortcut(event, "KeyB");

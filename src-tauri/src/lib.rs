@@ -33,6 +33,8 @@ mod voice_io;
 mod voice_vad;
 mod voice_log;
 #[cfg(target_os = "macos")]
+pub mod bots_service;
+#[cfg(target_os = "macos")]
 pub mod local_tmux;
 
 use agent::AgentState;
@@ -484,6 +486,8 @@ fn app_builder() -> tauri::Builder<tauri::Wry> {
             agent::agent_token,
             agent::agent_instance,
             agent::agent_restart_required,
+            #[cfg(target_os = "macos")]
+            bots_service::bots_background_sync,
             terminal_drop::read_dropped_file,
             terminal_drop::release_drop,
             sys::open_url,
