@@ -3,7 +3,6 @@
 // stopping them, and their chats on Telegram. They act on the
 // device agent directly, so they work without app control.
 import { get, post } from "./agent.js";
-import { agentReply } from "../../server/lib/agent-last-words.js";
 import { BOT_MASCOTS } from "../../server/lib/bot-mascots.js";
 import { BOT_EVERY_MAX, BOT_EVERY_MIN, isTimeZone, wallMoment, wallTime } from "../../server/lib/bot-schedule.js";
 import { SESSION_AGENTS, SESSION_AGENT_IDS } from "../../server/lib/session-agents.js";
@@ -54,11 +53,11 @@ const botCalled = async (wanted) => findBot(await get("/bots"), wanted);
 
 const shownJob = (job) => ({ id: job.id, prompt: job.prompt, when: shownWhen(job.when), enabled: job.enabled, catchUp: job.catchUp, nextAt: iso(job.nextAt), lastAt: iso(job.lastAt) });
 const shownRun = async (run, bot) => {
-  const { lines } = run.output ? await post("/bots/output", { id: run.id }) : { lines: [] };
+  const { lines, reply } = run.output ? await post("/bots/output", { id: run.id }) : { lines: [], reply: [] };
   return {
     id: run.id, ...(run.jobId ? { jobId: run.jobId } : {}), prompt: run.prompt, state: run.state, note: run.note,
     askedAt: iso(run.at), startedAt: iso(run.startedAt), endedAt: iso(run.endedAt),
-    ...(lines.length ? { reply: agentReply(lines, bot.agent.id).map(part => part.text).join("\n\n") || lines.join("\n") } : {}),
+    ...(run.output ? { reply: reply.map(part => part.text).join("\n\n") || lines.join("\n") } : {}),
   };
 };
 
@@ -124,6 +123,10 @@ const FIELDS = {
   cwd: text(4096, "The folder it works in: absolute, or under ~"),
   host: { type: "string", maxLength: 128, description: "SSH alias of the device it works on; empty for this device" },
   systemPrompt: { type: "string", maxLength: 8000, description: "Its system prompt: who it is and the rules it always keeps, in as many lines as needed." },
+  files: {
+    type: "array", items: { type: "string", minLength: 1, maxLength: 1024 }, maxItems: 20,
+    description: "Files and folders of this device it takes along when host is another one, each under the home folder, as ~/Projects/app/drafts. They are copied there before every job, and what it changed comes back after. Empty takes nothing",
+  },
   memory: { type: "string", enum: ["keep", "fresh"], description: "keep: one conversation that goes on (the default). fresh: every job starts a new one" },
   mascot: { type: "string", enum: [...BOT_MASCOTS, "agent"], description: "How it looks; agent is its agent's own mark. A free one is picked when left out" },
   color: { type: "string", pattern: "^(white|#[0-9a-f]{6})$", description: "The mascot's color: white or a soft one as #rrggbb. One no other bot has is picked when left out" },
@@ -152,7 +155,7 @@ export const BOT_TOOLS = [
     const bot = findBot(list, wanted);
     const own = list.runs.filter(run => run.botId === bot.id).sort((a, b) => b.at - a.at);
     return {
-      ...shownBot(bot, list), systemPrompt: bot.brief, memory: bot.memory, mascot: bot.mascot, color: bot.color ?? "white", createdAt: iso(bot.createdAt),
+      ...shownBot(bot, list), systemPrompt: bot.brief, memory: bot.memory, files: bot.files, setup: bot.setup, mascot: bot.mascot, color: bot.color ?? "white", createdAt: iso(bot.createdAt),
       question: own.some(run => run.state === "waiting") ? await asked(bot) : null,
       jobs: list.jobs.filter(job => job.botId === bot.id).map(shownJob), runs: await Promise.all(own.slice(0, runs).map(run => shownRun(run, bot))),
     };
@@ -176,8 +179,8 @@ export const BOT_TOOLS = [
     return { runs: runs.map(run => given({ id: run.id, bot: name(run.bot), state: run.state, startedAt: iso(run.at), endedAt: iso(run.end), prompt: run.ask, said: run.said })), more };
   }),
   tool("create_bot", CHANGE, "Make a bot. It does nothing until it is given work with ask_bot.", FIELDS, ["name", "agent", "cwd"],
-    ({ name, agent, cwd, host, systemPrompt, memory = "keep", mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, brief: systemPrompt, memory, mascot, color: colorOf(color) }))),
-  tool("update_bot", CHANGE, "Change a bot; what is left out stays as it is. Its running agent keeps its settings until the next job. Another agent, account, folder, device or system prompt starts a new conversation.", { bot: BOT, ...FIELDS }, ["bot"],
+    ({ name, agent, cwd, host, systemPrompt, memory = "keep", files, mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, brief: systemPrompt, memory, files, mascot, color: colorOf(color) }))),
+  tool("update_bot", CHANGE, "Change a bot; what is left out stays as it is. Its running agent keeps its settings until the next job. Another agent, account, folder, device or system prompt starts a new conversation. On another device it gets ready by itself: its files are copied and its session is opened; setup in get_bot says how that goes, and asks means its agent has a question there for the user.", { bot: BOT, ...FIELDS }, ["bot"],
     async ({ bot: wanted, agent, color, systemPrompt, ...changes }) => {
       const { id, name, agent: current, host, cwd, brief, memory, mascot, color: worn } = await botCalled(wanted);
       return post("/bots/save", {

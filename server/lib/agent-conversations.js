@@ -38,6 +38,7 @@ export const CONVERSATION_LIMITS = {
   tools: 60,
   toolLine: 200,
   summaryChars: 12_000,
+  replyChars: 12_000,
   planItems: 50,
   aiderBytes: 256 * 1024,
 };
@@ -188,20 +189,48 @@ function addTurn(turns, role, text = "", tools = []) {
 }
 
 /**
+ * What the agent said last since the user's newest message: { id, text, done }.
+ * Words before a tool call are no reply yet. `done` is only true when its
+ * records say that the turn is over; many agents never write that down.
+ */
+function lastReply() {
+  let reply = null;
+  let count = 0;
+  const said = (id, text, done = false) => {
+    count += 1;
+    const key = str(id) || (typeof id === "number" ? String(id) : `at:${count}`);
+    // One message may be written in several records.
+    reply = { id: key, text: reply?.id === key ? `${reply.text}\n\n${text}` : text, done };
+  };
+  return {
+    said,
+    working: () => { reply = null; },
+    ended: () => { if (reply) reply.done = true; },
+    get value() { return reply; },
+  };
+}
+// The reasons agents give for a message that ends the turn, and for one that goes on with a tool.
+const ENDS = /^(?:stop|end_?turn|finish(?:ed)?|completed?)$/i;
+const GOES_ON = /^tool[-_]?(?:use|calls?)$/i;
+
+/**
  * A Claude Code transcript as turns, the latest todo list and the summary a
  * compaction left. User turns the agent injected (commands, reminders) and
  * subagent records are left out; a failed tool call shows as one line.
+ * `reply` here and below: see lastReply.
  */
 export function claudeConversation(records) {
   const turns = [];
   let plan = null;
   let summary = null;
+  const reply = lastReply();
   for (const record of records) {
     if (record.isSidechain === true) continue;
     const content = record.message?.content;
     if (record.type === "user") {
-      if (record.isCompactSummary === true) { summary = textOf(content) || summary; continue; }
+      if (record.isCompactSummary === true) { summary = textOf(content) || summary; reply.working(); continue; }
       if (record.isMeta === true) continue;
+      reply.working();
       if (Array.isArray(content)) {
         for (const part of content) {
           if (part?.type === "tool_result" && part.is_error === true) {
@@ -221,12 +250,15 @@ export function claudeConversation(records) {
           tools.push(...toolLines(part.name, part.input));
         }
       }
+      const stop = str(record.message.stop_reason);
+      if (GOES_ON.test(stop) || content.some((part) => part?.type === "tool_use")) reply.working();
+      else if (texts.length) reply.said(record.message.id || record.uuid, texts.join("\n\n"), ENDS.test(stop));
       addTurn(turns, "agent", texts.join("\n\n"), tools);
     } else if (record.type === "summary" && typeof record.summary === "string" && !summary) {
       summary = record.summary;
     }
   }
-  return { turns, plan, summary };
+  return { turns, plan, summary, reply: reply.value };
 }
 
 /**
@@ -240,6 +272,7 @@ export function codexConversation(records) {
   let plan = null;
   let summary = null;
   let items = 0;
+  const reply = lastReply();
   for (const record of records) {
     const payload = record.payload;
     if (!payload || typeof payload !== "object") continue;
@@ -247,14 +280,30 @@ export function codexConversation(records) {
     if (record.type === "event_msg") {
       if (payload.type === "user_message") events.push(["user", userPrompt(payload.message)]);
       else if (payload.type === "agent_message") events.push(["agent", str(payload.message).trim()]);
+      if (payload.type === "task_started" || payload.type === "turn_started") reply.working();
+      else if (payload.type === "task_complete" || payload.type === "turn_complete") {
+        if (!reply.value && str(payload.last_agent_message).trim()) reply.said(payload.turn_id, payload.last_agent_message.trim());
+        reply.ended();
+      }
       continue;
     }
     if (record.type !== "response_item") continue;
     items += 1;
     if (payload.type === "message") {
-      if (payload.role === "user") addTurn(turns, "user", userPrompt(textOf(payload.content)));
-      else if (payload.role === "assistant") addTurn(turns, "agent", textOf(payload.content));
-    } else if (payload.type === "function_call" || payload.type === "custom_tool_call") {
+      const text = textOf(payload.content);
+      if (payload.role === "user") {
+        reply.working();
+        addTurn(turns, "user", userPrompt(text));
+      } else if (payload.role === "assistant") {
+        // A note on what it does next, not its answer.
+        if (payload.phase === "commentary") reply.working();
+        else if (text) reply.said(payload.id || record.timestamp, text);
+        addTurn(turns, "agent", text);
+      }
+      continue;
+    }
+    if (/_call$/.test(str(payload.type))) reply.working();
+    if (payload.type === "function_call" || payload.type === "custom_tool_call") {
       const args = payload.arguments ?? payload.input;
       plan = planFrom(payload.name, args) ?? plan;
       addTurn(turns, "agent", "", toolLines(payload.name, args));
@@ -263,7 +312,7 @@ export function codexConversation(records) {
     }
   }
   if (!items) for (const [role, text] of events) if (text) addTurn(turns, role, text);
-  return { turns, plan, summary };
+  return { turns, plan, summary, reply: reply.value };
 }
 
 const USER_ROLES = new Set(["user", "human"]);
@@ -307,6 +356,7 @@ export function genericConversation(records) {
   const turns = [];
   let plan = null;
   let summary = null;
+  const reply = lastReply();
   for (const key of order) {
     const record = latest.get(key);
     if (record.isSidechain === true) continue;
@@ -319,6 +369,7 @@ export function genericConversation(records) {
     const content = message.content ?? message.parts ?? message.text;
     const parts = Array.isArray(content) ? content : [];
     if (USER_ROLES.has(role)) {
+      reply.working();
       const text = userPrompt(textOf(parts.length ? parts.filter((part) => !part?.functionResponse && part?.type !== "tool_result") : content));
       if (text) addTurn(turns, "user", text);
     } else if (AGENT_ROLES.has(role)) {
@@ -327,10 +378,15 @@ export function genericConversation(records) {
         plan = planFrom(name, input) ?? plan;
         tools.push(...toolLines(name, input));
       }
-      addTurn(turns, "agent", textOf(content), tools);
+      const text = textOf(content);
+      const finish = parts.find((part) => part?.type === "finish" && part.data && typeof part.data === "object");
+      const stop = str(message.stopReason) || str(message.stop_reason) || str(record.finishReason) || str(finish?.data.reason);
+      if (tools.length || GOES_ON.test(stop)) reply.working();
+      else if (text) reply.said(record.id || message.id || record.uuid || record.timestamp, text, ENDS.test(stop));
+      addTurn(turns, "agent", text, tools);
     }
   }
-  return { turns, plan, summary };
+  return { turns, plan, summary, reply: reply.value };
 }
 
 // ------------------------------------------------------------------ files
@@ -361,6 +417,7 @@ async function readTranscript(file, read) {
       summary: tail.summary ?? head.summary,
       request: firstRequest(head.turns),
       gap: true,
+      reply: tail.reply ?? null,
     };
   } catch {
     return null;
@@ -461,10 +518,13 @@ export function opencodeConversation({ messages, parts }) {
   }
   const turns = [];
   let plan = null;
+  const reply = lastReply();
   for (const message of messages) {
     const own = byMessage.get(message.id) ?? [];
     const texts = own.filter((part) => part.type === "text" && part.data.synthetic !== true).map((part) => str(part.data.text).trim()).filter(Boolean);
+    if (message.role === "idle") reply.ended();
     if (message.role === "user") {
+      reply.working();
       const text = userPrompt(str(message.data?.text) || texts.join("\n"));
       if (text) addTurn(turns, "user", text);
     } else if (message.role === "assistant") {
@@ -475,10 +535,13 @@ export function opencodeConversation({ messages, parts }) {
         plan = planFrom(name, input) ?? plan;
         tools.push(...toolLines(name, input));
       }
+      const finish = str(message.data?.finish);
+      if (tools.length || GOES_ON.test(finish)) reply.working();
+      else if (texts.length) reply.said(message.id, texts.join("\n\n"), ENDS.test(finish));
       addTurn(turns, "agent", texts.join("\n\n"), tools);
     }
   }
-  return { turns, plan, summary: null };
+  return { turns, plan, summary: null, reply: reply.value };
 }
 
 // goose: `messages` rows (session_id, role, content_json); Crush: `messages`
@@ -487,9 +550,9 @@ function messageTable(db, columns, id, contentColumn) {
   const cols = columns("messages");
   if (!cols.has("session_id") || !cols.has("role") || !cols.has(contentColumn)) return null;
   const order = cols.has("created_at") ? '"created_at"' : cols.has("created_timestamp") ? '"created_timestamp"' : '"id"';
-  return db.prepare(`SELECT "role", "${contentColumn}" AS content FROM "messages" WHERE "session_id" = ? ORDER BY ${order} DESC LIMIT ?`)
+  return db.prepare(`SELECT ${cols.has("id") ? '"id"' : "NULL"} AS id, "role", "${contentColumn}" AS content FROM "messages" WHERE "session_id" = ? ORDER BY ${order} DESC LIMIT ?`)
     .all(id, CONVERSATION_LIMITS.rows).reverse()
-    .map((row) => ({ role: str(row.role), content: parseJson(row.content) }));
+    .map((row) => ({ id: row.id === null ? "" : String(row.id), role: str(row.role), content: parseJson(row.content) }));
 }
 
 async function databaseConversation(agent, id) {
@@ -525,8 +588,13 @@ export function aiderConversation(text) {
   const turns = [];
   let role = null;
   let lines = [];
+  const reply = lastReply();
   const flush = () => {
-    if (role) addTurn(turns, role, lines.join("\n").trim());
+    const said = lines.join("\n").trim();
+    if (role === "user") reply.working();
+    // Every turn starts anew here, so its place tells it from an equal one.
+    else if (role && said) reply.said(`turn:${turns.length}`, said);
+    if (role) addTurn(turns, role, said);
     lines = [];
   };
   for (const line of text.split("\n")) {
@@ -542,7 +610,7 @@ export function aiderConversation(text) {
     }
   }
   flush();
-  return { turns, plan: null, summary: null };
+  return { turns, plan: null, summary: null, reply: reply.value };
 }
 
 async function aiderHistory(cwd) {
@@ -583,8 +651,8 @@ function capTools(tools) {
 }
 
 /**
- * The answer's shape and size: { turns, plan, summary, request, gap }, the
- * newest turns in full up to fullChars, older ones cut to a line or two.
+ * The answer's shape and size: { turns, plan, summary, request, gap, reply },
+ * the newest turns in full up to fullChars, older ones cut to a line or two.
  */
 export function capConversation(conversation) {
   const all = conversation.turns.slice(-CONVERSATION_LIMITS.turns);
@@ -603,6 +671,7 @@ export function capConversation(conversation) {
     summary: conversation.summary ? clipText(str(conversation.summary), CONVERSATION_LIMITS.summaryChars) : null,
     request: clipText(str(conversation.request) || firstRequest(turns), CONVERSATION_LIMITS.turnChars),
     gap: conversation.gap === true || all.length < conversation.turns.length,
+    reply: str(conversation.reply?.text) ? { id: oneLine(conversation.reply.id, 128), text: clipText(conversation.reply.text, CONVERSATION_LIMITS.replyChars), done: conversation.reply.done === true } : null,
   };
 }
 
@@ -680,5 +749,6 @@ export function checkedConversation(value) {
     summary: str(value.summary) || null,
     request: str(value.request),
     gap: value.gap === true,
+    reply: value.reply && typeof value.reply === "object" ? value.reply : null,
   });
 }

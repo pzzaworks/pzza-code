@@ -329,7 +329,7 @@ export function sessionActivity(host) {
 export const outputActivityScript = (host) =>
   `${tmuxCommand(host)} set-window-option -g monitor-activity on \\; ` +
   `list-windows -a -F '#{?monitor-activity,,W#{window_id}}' \\; ` +
-  `list-panes -a -F '#{session_name}\t#{window_index}\t#{window_activity}\t#{pane_current_command}' 2>/dev/null`;
+  `list-panes -a -F '#{session_name}\t#{window_index}\t#{window_activity}\t#{pane_current_command}'`;
 
 // Turns monitoring on for the given windows in one chained tmux invocation.
 export const monitorWindowsScript = (host, windowIds) =>
@@ -370,8 +370,11 @@ export function paneOutputActivity(host) {
         "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", targetHost, command]
     : ["-c", command], { timeout: 15000, env: deviceEnv(targetHost) }, callback);
   const request = new Promise((resolve, reject) => {
+    // The managed server here always runs, so one that does not answer is on its way
+    // back; anywhere else the first session starts it.
+    const managed = !targetHost && process.env.PZZA_TMUX_SOCKET !== undefined;
     run(outputActivityScript(targetHost), (error, output, stderr) => {
-      if (error && !/no server running|no sessions|error connecting.*No such file/.test(stderr || "")) return reject(new Error("Could not read output activity on this device"));
+      if (error && (managed || !/no server running|no sessions|error connecting.*No such file/.test(stderr || ""))) return reject(new Error("Could not read output activity on this device"));
       if (error) return resolve([]);
       const rows = parsePaneOutputActivity(output);
       const windows = unmonitoredWindows(output);

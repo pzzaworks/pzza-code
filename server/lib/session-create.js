@@ -22,6 +22,8 @@ cwd = os.path.expanduser(request.get('cwd') or '~')
 if not os.path.isabs(cwd) or not os.path.isdir(cwd):
     fail('Choose an existing absolute working directory on the selected device.')
 args += ['-c', cwd]
+if request.get('size'):
+    args += ['-x', str(int(request['size'][0])), '-y', str(int(request['size'][1]))]
 account = request.get('account')
 if account:
     home = os.path.realpath(os.path.expanduser('~'))
@@ -182,7 +184,8 @@ async function prepareWorktree(host, dir, setup, run, approvals) {
   return { copied: copied.copied, skipped: copied.skipped, run: approved ? commands : [], unapproved: !approved, error };
 }
 
-export async function createDeviceSession(body, run = execFile, approvals = {}) {
+/** `size` is the columns and rows of its pane until a terminal shows it. */
+export async function createDeviceSession(body, run = execFile, approvals = {}, size = null) {
   const invalid = message => Promise.reject(Object.assign(new Error(message), { status: 400 }));
   if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["name", "cwd", "account", "host", "agent", "worktree", "base", "deviceSetup", "deviceSetupConnection"].includes(key))) return invalid("Invalid session request.");
   if (body.worktree !== undefined && typeof body.worktree !== "boolean") return invalid("Invalid worktree choice.");
@@ -237,6 +240,6 @@ export async function createDeviceSession(body, run = execFile, approvals = {}) 
       }));
     });
     child.stdin?.on("error", () => {});
-    child.stdin?.end(JSON.stringify({ name, cwd, account: body.account, tmuxOptions }));
+    child.stdin?.end(JSON.stringify({ name, cwd, account: body.account, tmuxOptions, ...(size ? { size } : {}) }));
   });
 }

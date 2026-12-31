@@ -44,7 +44,9 @@ export async function pasteToSession(host, session, text, run = execFile) {
 /** The session's screen with some history above it, trailing blank rows dropped. */
 export async function readSessionScreen(host, session, run = execFile) {
   const text = await runScript(host, `${tmuxCommand(host)} capture-pane -p -J -S -${SCREEN_LINES} -t ${targetOf(session)}`, "", run);
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").replace(/\s+$/, "").split("\n").map(line => line.trimEnd());
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").replace(/\s+$/, "").split("\n").map(line => line.trimEnd())
+    // A tall pane that is not full has a long gap above its input.
+    .filter((line, at, all) => line || all[at - 1] || all[at - 2] || !at);
 }
 
 // Agents that stop a turn on Ctrl+C; the others stop on Escape, and Ctrl+C
@@ -62,7 +64,7 @@ export async function interruptSession(host, session, agent, run = execFile) {
 const CHOICE = /^[\s│┃|]*[❯›▶➤●>]\s*(?:\d+[.)]\s*)?(?:yes|no|allow|always|approve|accept|trust|proceed|deny|reject|cancel)\b/i;
 const OPTION = /^[\s│┃|]*(?:\d+[.)]\s*)?(?:yes|no|allow|always|deny|reject|cancel|don.t|never|skip|exit|quit)\b/i;
 const YES_NO = /[([](?:y(?:es)?\s*\/\s*n(?:o)?)(?:\s*\/[^)\]]*)?[)\]]/i;
-const MENU_HINT = /\benter to (?:select|confirm)\b/i;
+const MENU_HINT = /\benter (?:to )?(?:select|confirm|continue)\b/i;
 
 const MARKED = /^[\s│┃|]*[❯›▶➤●>]\s*(\S.*?)[\s│┃|]*$/;
 const NUMBERED = /^(\d{1,2})[.)]\s+(\S.*)$/;

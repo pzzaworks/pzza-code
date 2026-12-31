@@ -19,6 +19,56 @@ test("parseJsonl skips broken lines and, for a cut tail, the first one", () => {
   assert.deepEqual(parseJsonl('"a":1}\n{"b":2}\n', { partial: true }), [{ b: 2 }]);
 });
 
+test("the reply is what was said last, once the agent is done", async () => {
+  const user = (content, more) => ({ type: "user", message: { content }, ...more });
+  const said = (id, content, stop = "end_turn") => ({ type: "assistant", uuid: `u-${id}`, message: { id, content, stop_reason: stop } });
+  const text = (value) => [{ type: "text", text: value }];
+  const work = [user("Fix it"), said("a", text("Looking."), "tool_use")];
+  const reply = (...more) => claudeConversation([...work, ...more]).reply;
+  const tool = said("a", [{ type: "tool_use", name: "Bash", input: { command: "ls" } }], "tool_use");
+  const result = user([{ type: "tool_result", content: "ok" }]);
+  assert.equal(reply(), null, "words before a tool call are not the end");
+  assert.equal(reply(tool, result), null);
+  assert.deepEqual(reply(tool, result, said("b", text("Fixed.")), said("b", text("Tests pass."))), { id: "b", text: "Fixed.\n\nTests pass.", done: true });
+  assert.equal(reply(said("b", text("Fixed.")), user("And now?")), null, "a new order waits for its own");
+  assert.deepEqual(reply(said("b", text("Fixed.")), user("a reminder", { isMeta: true }), { ...said("c", text("From a helper.")), isSidechain: true }), { id: "b", text: "Fixed.", done: true });
+  const capped = capConversation(claudeConversation([user("Go"), said("b", text("x".repeat(20_000)))]));
+  assert.ok(capped.reply.text.length < CONVERSATION_LIMITS.replyChars + 20);
+  assert.deepEqual(checkedConversation(JSON.parse(JSON.stringify(capped))).reply, capped.reply, "it comes from another device the same");
+  assert.equal(checkedConversation({ turns: [], reply: { id: 3, text: 4 } }).reply, null);
+});
+
+test("every agent's own records tell its reply from the steps before it, and some when it is done", () => {
+  const item = (payload, type = "response_item") => ({ type, payload });
+  const message = (id, role, text, more) => item({ type: "message", id, role, content: [{ type: role === "user" ? "input_text" : "output_text", text }], ...more });
+  const codex = [message("u", "user", "Fix it"), message("a", "assistant", "First I look.", { phase: "commentary" }), item({ type: "function_call", name: "exec_command", arguments: "{}" })];
+  assert.equal(codexConversation(codex).reply, null);
+  codex.push(message("b", "assistant", "Fixed.", { phase: "final_answer" }));
+  assert.deepEqual(codexConversation(codex).reply, { id: "b", text: "Fixed.", done: false });
+  codex.push(item({ type: "task_complete", turn_id: "t", last_agent_message: "Fixed." }, "event_msg"));
+  assert.deepEqual(codexConversation(codex).reply, { id: "b", text: "Fixed.", done: true });
+  assert.equal(codexConversation([...codex, message("u2", "user", "Again")]).reply, null);
+  assert.deepEqual(codexConversation([item({ type: "user_message", message: "Hi" }, "event_msg"), item({ type: "task_complete", turn_id: "t", last_agent_message: "Hello." }, "event_msg")]).reply, { id: "t", text: "Hello.", done: true });
+
+  const generic = (...records) => genericConversation([{ role: "user", content: "Go" }, ...records]).reply;
+  assert.equal(generic({ id: "m", type: "gemini", content: "On it" }, { id: "m", type: "gemini", content: "On it", toolCalls: [{ name: "replace", args: {} }] }), null);
+  assert.deepEqual(generic({ id: "m", type: "gemini", content: "Done." }), { id: "m", text: "Done.", done: false });
+  assert.deepEqual(generic({ id: "p", type: "message", message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Done." }] } }), { id: "p", text: "Done.", done: true });
+  assert.deepEqual(generic({ id: "c", role: "assistant", content: [{ type: "text", data: { text: "Done." } }, { type: "finish", data: { reason: "end_turn" } }] }), { id: "c", text: "Done.", done: true });
+  assert.equal(generic({ id: "c", role: "assistant", content: [{ type: "text", data: { text: "Reading." } }, { type: "finish", data: { reason: "tool_use" } }] }), null);
+
+  const parts = [{ message: "m1", type: "text", data: JSON.stringify({ type: "text", text: "Cached." }) }];
+  const asked = { id: "u", role: "user", data: { text: "Add caching" } };
+  const open = (data, ...more) => opencodeConversation({ messages: [asked, { id: "m1", role: "assistant", data }, ...more], parts }).reply;
+  assert.deepEqual(open({}), { id: "m1", text: "Cached.", done: false });
+  assert.deepEqual(open({ finish: "stop" }), { id: "m1", text: "Cached.", done: true });
+  assert.equal(open({ finish: "tool-calls" }), null);
+  assert.deepEqual(open({}, { id: "i", role: "idle", data: {} }), { id: "m1", text: "Cached.", done: true });
+
+  assert.deepEqual(aiderConversation("#### go\n\nDone.\n").reply, { id: "turn:1", text: "Done.", done: false });
+  assert.equal(aiderConversation("#### go\n\nDone.\n\n#### again\n").reply, null);
+});
+
 test("toolLines names edits, commands, reads and searches in any agent's naming", () => {
   assert.deepEqual(toolLines("Edit", { file_path: "/w/a.ts" }), ["Edited /w/a.ts"]);
   assert.deepEqual(toolLines("edit", { filePath: "/w/b.ts" }), ["Edited /w/b.ts"]);

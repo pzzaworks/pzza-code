@@ -3,7 +3,7 @@ import { freeLook, type BotMascot } from "../../server/lib/bot-mascots.js";
 import { agentTakesSystem, sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { accountsForAgent, hasAccountChoice, useDeviceAccounts } from "../agentAccounts";
 import { agentSelectOptions } from "../agentChoices";
-import { deviceHost } from "../devices";
+import { deviceHost, deviceNameFor } from "../devices";
 import { readRecentFolders } from "../folderShortcuts";
 import { compactPath } from "../grid/compactPath";
 import { AgentIcon } from "../icons/AgentIcon";
@@ -22,6 +22,7 @@ import { askBot, saveBot, type Bot, type BotAgent, type BotFields } from "./botA
 import { moodOf } from "./botActions";
 import { BotComposer } from "./BotComposer";
 import { BotFace } from "./BotFace";
+import { BotFiles } from "./BotFiles";
 import { MascotColor, MascotPicker } from "./MascotPicker";
 import { activeRun, useBots, useBotsUi, type BotDraft } from "./botStore";
 import { planFrom, planSchedule } from "./BotWhen";
@@ -52,6 +53,9 @@ function likelyFolder(): string {
   return (folder?.startsWith("/") ? folder : undefined) ?? (here ? readRecentFolders()[here.id]?.[0] : undefined) ?? "";
 }
 
+/** The same folder as another device has it, under its own home folder. */
+const sameFolder = (path: string) => path.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/, "~");
+
 export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const devices = useStore((state) => state.activeDevices);
   const others = useBots((state) => state.bots.length > 0);
@@ -66,6 +70,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const [agent, setAgent] = useState<BotAgent>(bot?.agent ?? agentOf(draft?.agent ?? "claude"));
   const [host, setHost] = useState(bot?.host ?? "");
   const [cwd, setCwd] = useState(() => bot?.cwd ?? likelyFolder());
+  const [files, setFiles] = useState<string[]>(bot?.files ?? []);
   const [memory, setMemory] = useState<BotFields["memory"]>(bot?.memory ?? draft?.memory ?? "keep");
   const [brief, setBrief] = useState(bot?.brief ?? draft?.brief ?? "");
   const [prompt, setPrompt] = useState(draft?.prompt ?? "");
@@ -91,7 +96,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
     setSaving(true);
     let id = "";
     const saved = await act(async () => {
-      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, cwd, memory, brief: brief.trim() }, bot?.id);
+      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, cwd, memory, files, brief: brief.trim() }, bot?.id);
     });
     if (!saved) { setSaving(false); return; }
     // The bot exists from here on: when its first job is refused, its page keeps the text and says why.
@@ -140,13 +145,14 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
               <h3 className="bot-heading">Works in</h3>
               <div className="bot-picks">
                 {devices.length > 1 ? (
-                  <Select value={host} ariaLabel="Device" className="ns-pill" onChange={(next) => { setHost(next); setCwd(""); setAgent({ id: agent.id, mode: agent.mode }); }}
+                  <Select value={host} ariaLabel="Device" className="ns-pill" onChange={(next) => { setHost(next); setCwd(bot && next === bot.host ? bot.cwd : sameFolder(cwd)); setAgent({ id: agent.id, mode: agent.mode }); }}
                     options={devices.map((device) => ({ value: deviceHost(device), label: device.name, icon: <DeviceIcon device={device} /> }))} />
                 ) : null}
                 <PathField key={host} value={cwd} label={cwd ? compactPath(cwd) : undefined} mode="folder" host={host} fixedHost start={cwd || undefined} placeholder="Choose a folder" pickerTitle="Choose the folder it works in" className="ns-pill" onChange={(path) => setCwd(path)} />
               </div>
             </div>
           </div>
+          {host ? <BotFiles id={bot?.id} files={files} text={brief} device={deviceNameFor(devices, host)} onChange={setFiles} /> : null}
           <div className="bot-field">
             <h3 className="bot-heading">Between jobs</h3>
             <Segmented<BotFields["memory"]> value={memory} options={MEMORY} ariaLabel="Between jobs" onChange={setMemory} />

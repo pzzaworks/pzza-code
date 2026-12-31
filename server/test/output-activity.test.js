@@ -26,6 +26,23 @@ test("output activity rejects an invalid host without spawning", () => {
   assert.rejects(paneOutputActivity("-bad host"), /invalid host/);
 });
 
+test("a device without a terminal server has no output, unless PzzaCode keeps one there", async (t) => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const root = await mkdtemp("/tmp/pzza-output-");
+  const names = ["PZZA_TMUX_SOCKET", "TMUX_TMPDIR", "TMUX"];
+  const previous = names.map(name => [name, process.env[name]]);
+  t.after(async () => {
+    for (const [name, value] of previous) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    await rm(root, { recursive: true, force: true });
+  });
+  delete process.env.TMUX;
+  process.env.TMUX_TMPDIR = root;
+  process.env.PZZA_TMUX_SOCKET = `${root}/none`;
+  await assert.rejects(paneOutputActivity(""), /Could not read/);
+  delete process.env.PZZA_TMUX_SOCKET;
+  assert.deepEqual(await paneOutputActivity(""), []);
+});
+
 test("output activity uses one tmux invocation and configures only unmonitored windows", { timeout: 15_000 }, async (t) => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");

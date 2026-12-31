@@ -45,6 +45,29 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.33",
+    stories: [
+      {
+        title: "Bots answer in full, and right away", text: "What a bot sends you is now its agent's own answer, from the first line to the last, whichever agent it is. Short questions come back in seconds.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "slice", color: "#9ece6a", mood: "awake" }, lines: [
+          { from: "me", text: "Did the build pass?" }, { from: "them", text: "Yes, both of them. The API took 12 s, the site 4 s. Nothing else is open." },
+        ] },
+      },
+      {
+        title: "A bot moves to another device with its things", text: "Pick the folders it takes along. New files go there before each job, and what it changed comes back after. Claude Code bots keep using your browser on this Mac.", open: "bots",
+        picture: { kind: "crew", figures: [
+          { mascot: "tomato", color: "#ff9e64", mood: "working", name: "Paperboy", note: "copying its files" }, { mascot: "basil", color: "#bb9af7", mood: "awake", name: "Gardener", note: "ready on the server" },
+        ] },
+      },
+    ],
+    small: [
+      ["terminal", "Bots of agents that can reopen a conversation, such as Codex and OpenCode, go on with theirs after their session was closed"],
+      ["bell", "A bot that stops at a start screen says it needs you, instead of done"],
+      ["device", "A bot works on a device that has no terminal open yet"],
+      ["text", "Finish notices of other agents say what they said, not how long it took"],
+    ],
+  },
+  {
     version: "0.3.32",
     stories: [
       {

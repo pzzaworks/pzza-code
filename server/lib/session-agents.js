@@ -107,6 +107,8 @@ export const SESSION_AGENTS = [
     // still reopens, in the folder it last worked in. The app records each
     // pane's session id (session-activity.js), so a restore reopens that one.
     resume: { kind: "continue-last", scope: "directory", args: ["-c"], byId: byId(["--resume"], UUID_ID, { anyFolder: true, restore: "claude" }) },
+    // Works with the user's browser through its extension, on this device or another one of the account.
+    browser: { flag: "--chrome" },
     prompt: { style: "arg" },
     system: { flag: "--append-system-prompt" },
     install: [
@@ -1049,7 +1051,7 @@ export function validSessionPrompt(value) {
  * conversation by its id, for an agent with `resume.byId`.
  */
 export function sessionAgentLaunch(value, restore = false) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["id", "mode", "resume", "prompt", "system", "account", "session"].includes(key))) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !["id", "mode", "resume", "prompt", "system", "browser", "account", "session"].includes(key))) {
     throw new Error("Choose a supported agent.");
   }
   const agent = sessionAgent(value.id);
@@ -1062,12 +1064,14 @@ export function sessionAgentLaunch(value, restore = false) {
     const systemError = sessionSystemError(value.system);
     if (systemError) throw new Error(systemError);
   }
+  if (value.browser !== undefined && (value.browser !== true || !agent.browser)) throw new Error(`${agent.label} cannot be started with a browser.`);
+  const browser = value.browser ? [agent.browser.flag] : [];
   if (value.session !== undefined) {
     if (!agent.resume.byId) throw new Error(`${agent.label} cannot reopen a conversation by its id.`);
     if (value.resume || value.prompt !== undefined) throw new Error("Reopen a conversation by its id without continuing the last one or a starting prompt.");
     if (!validAgentSessionId(agent, value.session)) throw new Error(`Choose a valid ${agent.label} conversation id.`);
     const { env } = sessionAgentLaunch({ id: agent.id, mode: selected.id, ...(value.account !== undefined ? { account: value.account } : {}) });
-    return { env, ...forVersion(selected, [...byIdArgv(agent, selected, value.session), ...systemArgs(agent, value.system)]) };
+    return { env, ...forVersion(selected, [...byIdArgv(agent, selected, value.session), ...browser, ...systemArgs(agent, value.system)]) };
   }
   if (value.resume && !agentCanContinue(agent) && !(restore && agent.resume.lookup)) throw new Error(`${agent.label} cannot continue its last conversation from the command line.`);
   if (value.prompt !== undefined) {
@@ -1084,7 +1088,7 @@ export function sessionAgentLaunch(value, restore = false) {
   return {
     env: [...(value.account !== undefined ? [[agent.account.env, value.account]] : []), ...Object.entries(selected.env ?? {})],
     ...forVersion(selected, [agent.command, ...base, ...(value.resume ? agent.resume.args : agent.freshArgs),
-      ...(value.resume && agent.resume.kind === "by-id" ? [RESUME_SESSION] : []), ...modeArgs(selected), ...systemArgs(agent, value.system), ...prompt]),
+      ...(value.resume && agent.resume.kind === "by-id" ? [RESUME_SESSION] : []), ...modeArgs(selected), ...browser, ...systemArgs(agent, value.system), ...prompt]),
   };
 }
 

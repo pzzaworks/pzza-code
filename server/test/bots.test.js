@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentLastWords, agentReply } from "../lib/agent-last-words.js";
+import { agentLastWords, agentReply, endsWithHousekeeping, replyWords, writtenReply } from "../lib/agent-last-words.js";
 import { BOT_MASCOTS, SOFT_COLORS, freeLook } from "../lib/bot-mascots.js";
 import { nextBotRun, readBotSchedule, wallMoment, wallTime } from "../lib/bot-schedule.js";
+import { answersTo, findConversation } from "../lib/bot-replies.js";
 import { pasteScript, pasteText, screenAsks } from "../lib/bot-terminal.js";
 import { newsLine, workThrough } from "../lib/bots-service.js";
 import { BOT_LIMITS, botMessage, botSessionName, createBots, createBotStore } from "../lib/bots.js";
@@ -88,20 +89,22 @@ test("a message cannot leave the bracketed paste or reach the script text", () =
 test("a question on screen is told apart from an answer and the user's own message", () => {
   assert.equal(screenAsks(["Do you want to proceed?", " ❯ 1. Yes", "   2. No, and tell the agent why"]), true);
   assert.equal(screenAsks(["Overwrite config? (y/n)"]), true);
+  assert.equal(screenAsks(["What is new in this version", "", "enter continue · esc back · ⌃c quit"]), true);
   assert.equal(screenAsks(["> yes, run the tests again", "", "All 14 tests pass."]), false);
   assert.equal(screenAsks(["1. Yes, the build is green", "2. No failures", "❯ "]), false);
 });
 
 // ------------------------------------------------------------------ the bots
 
-function setup({ time = at(2026, 12, 30, 8), store, onNews } = {}) {
+function setup({ time = at(2026, 12, 30, 8), store, onNews, files } = {}) {
   const clock = { now: time };
   const saved = { bots: [], jobs: [], runs: [] };
   const world = { sessions: new Map(), calls: [], down: false };
+  files ??= { takeAlong: async (...args) => { world.calls.push(["out", ...args.slice(0, 1), args[2]]); }, bringBack: async (...args) => { world.calls.push(["back", ...args.slice(0, 1), args[2]]); return 0; } };
   const device = {
     create: async (body) => {
       world.calls.push(["create", body]);
-      world.sessions.set(body.name, { command: body.agent.id, status: body.agent.prompt ? "busy" : "idle", epoch: 1, screen: ["ready"] });
+      world.sessions.set(body.name, { command: body.agent.id, status: body.agent.prompt ? "busy" : "idle", epoch: 1, screen: ["ready"], ...world.fresh });
       return { ok: true, agentStarted: true };
     },
     close: async (session) => { world.calls.push(["close", session]); world.sessions.delete(session); },
@@ -110,8 +113,9 @@ function setup({ time = at(2026, 12, 30, 8), store, onNews } = {}) {
     paste: async (_host, session, text) => { world.calls.push(["paste", session, text]); Object.assign(world.sessions.get(session), { status: "busy", epoch: world.sessions.get(session).epoch + 1 }); },
     screen: async (_host, session) => world.sessions.get(session).screen,
     interrupt: async (_host, session) => { world.calls.push(["interrupt", session]); },
+    conversation: async (host, query) => { world.read = [host, query]; if (!world.written) throw new Error("no store"); return world.written; },
   };
-  const bots = createBots({ store: store ?? { load: () => saved, save: () => {} }, device, now: () => clock.now, log: () => {}, onNews });
+  const bots = createBots({ store: store ?? { load: () => saved, save: () => {} }, device, now: () => clock.now, log: () => {}, onNews, files, browserHere: () => true, pause: async () => {} });
   const step = async (ms = 4000) => { clock.now += ms; await bots.tick(); };
   const runs = () => bots.snapshot().runs;
   const add = (extra = {}) => bots.handle("/bots/save", { name: "Nightwatch", agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep", ...extra }).id;
@@ -201,7 +205,7 @@ test("asking a bot starts its session, and the next message goes to the same one
   await step();
   assert.equal(runs()[0].state, "done");
   assert.deepEqual([runs()[0].said, runs()[0].output, runs()[0].tail], ["All 14 tests pass.", true, undefined], "the list has its last words, not its screen");
-  assert.deepEqual(bots.handle("/bots/output", { id: runs()[0].id }), { lines: ["⏺ All 14 tests pass."] });
+  assert.deepEqual(bots.handle("/bots/output", { id: runs()[0].id }), { lines: ["⏺ All 14 tests pass."], reply: [{ fixed: false, text: "All 14 tests pass." }] });
   bots.handle("/bots/ask", { id, prompt: "Now lint" });
   await bots.tick();
   assert.deepEqual(world.calls.at(-1), ["paste", "Nightwatch", "Now lint"]);
@@ -407,6 +411,126 @@ test("a reply is read whole from the screen, without the terminal around it", ()
   assert.deepEqual(agentReply(["❯ hey", "", "✻ Churned for 3s"], "claude"), []);
 });
 
+const SURVEY = ["✻ Churned for 3s", "", "⏺ How is Claude doing this session? (optional)", "  1: Bad    2: Fine   3: Good   0: Dismiss", "", "─".repeat(72), "❯ ", "─".repeat(72)];
+
+test("a question about the session itself is not what the agent said", () => {
+  const screen = ["❯ any news?", "", "⏺ Two new comments, both answered.", "", ...SURVEY];
+  assert.deepEqual(agentReply(screen, "claude"), [{ fixed: false, text: "Two new comments, both answered." }]);
+  assert.equal(agentLastWords(screen, "claude"), "Two new comments, both answered.");
+  assert.deepEqual(agentReply(["  the end of a long reply.", "", ...SURVEY], "claude"), []);
+  assert.equal(endsWithHousekeeping(["⏺ Compacted the conversation", "", ...SURVEY]), true);
+});
+
+test("an agent that does not mark its messages answers below the order, whole", () => {
+  const box = ["╭" + "─".repeat(50) + "╮", "│ >" + " ".repeat(48) + "│", "╰" + "─".repeat(50) + "╯", "  ? for help"];
+  const screen = ["> fix the parser and", "  run the tests", "", "✔ Read src/parser.ts", "", "$ npm test", "14 passing", "", "● The parser is fixed.", "",
+    "  - it skips comments", "  - Updated the docs to match, so the next reader finds", "    it", "", "  Want me to commit?", "", "  Thought for 3s · 1.2k tokens", "", ...box];
+  const whole = "The parser is fixed.\n\n- it skips comments\n- Updated the docs to match, so the next reader finds it\n\nWant me to commit?";
+  assert.deepEqual(agentReply(screen, "droid", "Please fix the parser and run the tests"), [{ fixed: false, text: whole }]);
+  assert.equal(agentLastWords(screen, "droid"), "Want me to commit?");
+  const codex = ["› Reply with one word.", "", "", "• Sure.", "", "  Worked for <1s • 16:16", "", "─".repeat(80), "› Ask anything", "─".repeat(80), "  default · ~/site"];
+  assert.deepEqual([agentReply(codex, "codex", "Reply with one word."), agentLastWords(codex, "codex")], [[{ fixed: false, text: "Sure." }], "Sure."]);
+  const bordered = ["  ┃  Any news?", "", "     Nothing yet.", "", "     It is quiet.", "", "     Build · Big Pickle · 2.9s · 244.9 tok/s", "", "  ┃", "  ┃", "  ┃", "  ┃  Build · Big Pickle", "  ╹▀▀▀", "  ~/site  14.6K (7%) · $0.00  ctrl+p commands"];
+  assert.deepEqual(agentReply(bordered, "opencode", "Any news?"), [{ fixed: false, text: "Nothing yet.\n\nIt is quiet." }]);
+  assert.deepEqual(agentReply(["> go", "", "● Ran npm test", "  └ 14 passing", "", ...box], "droid", "go"), [], "a step is not an answer");
+});
+
+test("the conversation of an agent that does not name it is the one with the bot's newest order", async () => {
+  const talk = (asked, reply) => ({ turns: [{ role: "user", text: asked }, { role: "agent", text: reply }], reply: { id: "r", text: reply, done: true } });
+  const store = { a: talk("Something else", "No."), b: talk("Standing orders.\n\nRun  the\ntests", "Green."), old: talk("Run the tests", "Red.") };
+  const asked = [];
+  const io = { read: async (host, query) => { asked.push([host, query]); return store[query.id] ?? null; }, list: async (host, query) => { asked.push(["list", query]); return { sessions: [{ id: "a" }, { id: "b" }, { id: "old" }] }; } };
+  const about = { agent: "codex", cwd: "/work", order: "Run the tests", since: 5e9 };
+  assert.deepEqual(await findConversation("studio", about, io), { id: "b", reply: store.b.reply });
+  assert.deepEqual(asked[0], ["list", { agent: "codex", cwd: "/work", since: 5e9 - 600000, limit: 6, fresh: true }]);
+  asked.length = 0;
+  assert.equal((await findConversation("", { ...about, id: "old" }, io)).id, "old");
+  assert.equal(asked.length, 1, "the one it was in is looked at first, and is enough");
+  assert.equal((await findConversation("", { ...about, id: "a" }, io)).id, "b", "the user went on in another one");
+  assert.equal(await findConversation("", { ...about, order: "Never asked" }, io), null);
+  assert.equal(await findConversation("", { ...about, agent: "droid" }, io), null, "it keeps no records that can be read");
+  assert.equal(await findConversation("", { agent: "aider", cwd: "~/work", order: "x", since: 5e9 }, io), null);
+  assert.equal(answersTo({ turns: [] }, "x"), false);
+});
+
+test("a reply as its agent wrote it reads like the one on the screen", () => {
+  assert.deepEqual(writtenReply("## Done\n\n- **api**: see [the run](https://ci.example.com/1)\n- `npm test` passes, 2 * 3 * 4\n\n\n\n| file | ms |\n|---|---|\n| **a.ts** | 12 |\n\n```sh\nnpm run **x**\n```\nThat is all."), [
+    { fixed: false, text: "Done\n\n- api: see the run (https://ci.example.com/1)\n- npm test passes, 2 * 3 * 4" },
+    { fixed: true, text: "file  ms\na.ts  12" }, { fixed: true, text: "npm run **x**" }, { fixed: false, text: "That is all." },
+  ]);
+  assert.equal(replyWords(writtenReply("**Both** pass.\n\n```\nlog\n```")), "Both pass.");
+  assert.deepEqual(writtenReply(""), []);
+});
+
+test("an answer the agent wrote down ends the run at once, whole, whatever the screen shows", async () => {
+  const news = [];
+  const { bots, world, step, runs, add } = setup({ onNews: (item) => news.push(item) });
+  const id = add();
+  const pane = () => world.sessions.get("Nightwatch");
+  bots.handle("/bots/ask", { id, prompt: "Run the tests" });
+  await bots.tick();
+  assert.equal(bots.pace(), 1000, "it is looked at closely while it works");
+  Object.assign(pane(), { conversation: "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b" });
+  world.written = { reply: null };
+  await step(1000);
+  // The survey keeps drawing, and the pane has lost the start of the reply.
+  Object.assign(pane(), { status: "idle", epoch: 2, screen: ["  and the last line of it.", "", ...SURVEY] });
+  world.written = { reply: { id: "m1", text: "**First** line.\n\nAnd the last line of it." } };
+  await step(1000);
+  assert.equal(runs()[0].state, "working", "a reading this early may be from before the order");
+  pane().epoch++;
+  await step(1000);
+  assert.deepEqual([runs()[0].state, runs()[0].said], ["done", "First line. And the last line of it."]);
+  assert.deepEqual(world.read, ["", { agent: "claude", account: undefined, cwd: "/work", id: "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b" }]);
+  const reply = [{ fixed: false, text: "First line.\n\nAnd the last line of it." }];
+  assert.deepEqual([news.at(-1).state, news.at(-1).reply, bots.handle("/bots/output", { id: runs()[0].id }).reply], ["done", reply, reply]);
+  assert.ok(!("before" in runs()[0]) && !("reply" in runs()[0]), "the list stays small");
+  assert.equal(bots.pace(), 4000);
+
+  // The next order: the last answer is still there, and is not taken for the new one.
+  bots.handle("/bots/ask", { id, prompt: "Again" });
+  await bots.tick();
+  const second = () => runs().find(run => run.prompt === "Again");
+  Object.assign(pane(), { status: "idle" });
+  for (let look = 0; look < 5; look++) { pane().epoch++; await step(1000); }
+  assert.equal(second().state, "working");
+  world.written = { reply: { id: "m2", text: "Still green." } };
+  pane().epoch++;
+  await step(1000);
+  assert.deepEqual([second().state, second().said], ["done", "Still green."]);
+});
+
+test("an agent that never says it is done ends its run by its records, and is asked again at once", async () => {
+  const { bots, world, step, runs, add } = setup();
+  const id = add({ agent: { id: "codex", mode: "default" } });
+  const pane = () => world.sessions.get("Nightwatch");
+  const talk = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+  bots.handle("/bots/ask", { id, prompt: "Run the tests" });
+  await bots.tick();
+  Object.assign(pane(), { status: undefined, screen: ["› Run the tests", "", "• Working"] });
+  world.written = { id: talk, reply: null };
+  for (let look = 0; look < 30; look++) await step(1000);
+  assert.equal(runs()[0].state, "working", "its records have the order and no answer: a long step, not the end");
+  assert.deepEqual([world.read[1].order, world.read[1].id], ["Run the tests", talk]);
+  // It says something, and may go on.
+  world.written = { id: talk, reply: { id: "m1", text: "Looking at it.", done: false } };
+  for (let look = 0; look < 6; look++) { pane().epoch++; await step(1000); }
+  assert.equal(runs()[0].state, "working");
+  world.written = { id: talk, reply: { id: "m2", text: "All green.", done: true } };
+  pane().epoch++;
+  await step(2000);
+  assert.deepEqual([runs()[0].state, runs()[0].said], ["done", "All green."]);
+  assert.equal(bots.snapshot().bots[0].conversation, talk, "so it can go on in it later");
+  bots.handle("/bots/ask", { id, prompt: "Again" });
+  await bots.tick();
+  assert.equal(world.calls.at(-1)[0], "paste");
+  // An agent whose turns have no end in its records is done when it stays quiet.
+  world.written = { id: talk, reply: { id: "m3", text: "Still green.", done: false } };
+  Object.assign(pane(), { status: undefined, epoch: 90 });
+  await step(4000); await step(2000); await step(2000);
+  assert.equal(runs().find(run => run.prompt === "Again").said, "Still green.");
+});
+
 test("an unchanged list is answered with its revision only, and old runs are dropped", async () => {
   const { bots, runs, add } = setup();
   const id = add();
@@ -520,4 +644,104 @@ test("a long reply is kept from its first line on", async () => {
   await step(); await step();
   const { lines } = bots.handle("/bots/output", { id: runs()[0].id });
   assert.ok(lines.includes("⏺ The first line.") && lines.includes("  Line 119 of the explanation."));
+});
+
+// ------------------------------------------------------------------ another device
+
+const settle = async (step, turns = 6) => { for (let turn = 0; turn < turns; turn++) { await step(); await new Promise(resolve => setImmediate(resolve)); } };
+
+test("a bot that moves takes its files along and is opened there at once", async () => {
+  const { bots, world, step, runs, add } = setup();
+  const home = os.homedir();
+  const id = add({ brief: `Read ${home}/notes.md first.` });
+  add({ id, brief: `Read ${home}/notes.md first.`, host: "box", files: ["~/drafts"] });
+  assert.deepEqual(bots.snapshot().bots[0].setup, { state: "copying", note: null });
+  assert.equal("move" in bots.snapshot().bots[0], false);
+  assert.throws(() => bots.handle("/bots/open", { id }), /still being copied/);
+  await settle(step);
+  assert.deepEqual(world.calls[0], ["out", "box", ["~/drafts"]]);
+  const [, created] = world.calls.find(([what]) => what === "create");
+  assert.deepEqual([created.host, created.agent], ["box", { id: "claude", mode: "default", system: "Read ~/notes.md first.", browser: true }]);
+  assert.equal(bots.snapshot().bots[0].setup, null);
+
+  bots.handle("/bots/ask", { id, prompt: `Check ${home}/drafts/a.md` });
+  world.calls.length = 0;
+  await settle(step, 3);
+  assert.deepEqual(world.calls, [["out", "box", ["~/drafts"]], ["paste", "Nightwatch", "Check ~/drafts/a.md"]], "the newest files go first");
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, screen: ["⏺ Done."] });
+  await settle(step, 3);
+  assert.equal(runs()[0].state, "done");
+  assert.deepEqual(world.calls.at(-1), ["back", "box", ["~/drafts"]], "what it changed comes back");
+
+  world.calls.length = 0;
+  add({ id, host: "", files: ["~/drafts"] });
+  await settle(step);
+  assert.deepEqual(world.calls, [["back", "box", ["~/drafts"]]], "coming home brings back the rest and opens nothing");
+  assert.deepEqual([bots.snapshot().bots[0].setup, bots.nextWork()], [null, null]);
+});
+
+test("a question on the new device is shown before the first job, until it is answered", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add();
+  world.fresh = { status: undefined, screen: ["Do you trust this folder?", " ❯ 1. Yes", "   2. No, exit"] };
+  add({ id, host: "box" });
+  await settle(step);
+  assert.deepEqual(bots.snapshot().bots[0].setup, { state: "asks", note: null });
+  world.sessions.get("Nightwatch").screen = ["ready"];
+  await step();
+  assert.equal(bots.snapshot().bots[0].setup, null);
+});
+
+test("files that cannot be copied stop the job, not the bot", async () => {
+  let refuse = true;
+  const { bots, world, step, runs, add } = setup({ files: { takeAlong: async () => { if (refuse) throw new Error("The disk there is full."); }, bringBack: async () => 0 } });
+  const id = add({ host: "box", files: ["~/drafts"] });
+  await settle(step, 2);
+  assert.deepEqual(bots.snapshot().bots[0].setup, { state: "failed", note: "The disk there is full." });
+  assert.equal(world.sessions.size, 0);
+  bots.handle("/bots/ask", { id, prompt: "Go" });
+  await settle(step, 3);
+  assert.deepEqual([runs()[0].state, runs()[0].note], ["failed", "The disk there is full."]);
+  refuse = false;
+  bots.handle("/bots/setup", { id });
+  await settle(step, 3);
+  assert.deepEqual([bots.snapshot().bots[0].setup, world.sessions.size], [null, 1]);
+});
+
+test("a last device that is out of reach does not keep a bot from coming home", async () => {
+  const { bots, world, step, runs, add } = setup({ files: { takeAlong: async () => {}, bringBack: async () => { throw new Error("no answer"); } } });
+  const cwd = `${os.homedir()}/work`;
+  const id = add({ host: "box", files: ["~/drafts"], cwd });
+  assert.equal(bots.snapshot().bots[0].cwd, "~/work", "the same folder there");
+  await settle(step);
+  world.sessions.clear();
+  add({ id, cwd });
+  bots.handle("/bots/ask", { id, prompt: "Go" });
+  await settle(step, 3);
+  assert.equal(runs()[0].state, "working");
+  assert.match(bots.snapshot().bots[0].setup.note, /stayed there/);
+  bots.handle("/bots/setup", { id });
+  assert.equal(bots.snapshot().bots[0].setup, null);
+});
+
+test("a move the app did not finish goes on after a restart", async () => {
+  const never = { takeAlong: (_host, _id, _files, { signal }) => new Promise((_, reject) => { signal.addEventListener("abort", () => reject(new Error("stopped"))); }), bringBack: async () => 0 };
+  let kept = null;
+  const store = { load: () => (kept ? JSON.parse(kept) : { bots: [], jobs: [], runs: [] }), save: (state) => { kept = JSON.stringify(state); } };
+  const first = setup({ store, files: never });
+  first.add({ host: "box", files: ["~/drafts"] });
+  await settle(first.step, 2);
+  await first.bots.stop();
+  const second = setup({ store });
+  assert.equal(second.bots.nextWork(), second.clock.now);
+  await settle(second.step);
+  assert.deepEqual(second.world.calls.map(([what]) => what), ["out", "create"]);
+});
+
+test("files left out of a request stay, and only good ones are taken", () => {
+  const { bots, add } = setup();
+  const id = add({ files: ["~/drafts", "~/drafts/old"] });
+  add({ id, memory: "fresh" });
+  assert.deepEqual(bots.snapshot().bots[0].files, ["~/drafts"]);
+  assert.throws(() => add({ id, files: ["~/.ssh"] }), /stays here/);
 });

@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 import { createBots } from "./bots.js";
 import { createTelegram } from "./telegram.js";
 
-const STEP_MS = 4000;
 /** A job due sooner than this is waited for here rather than by starting again. */
 const LINGER_MS = 60000;
 const BODY_MAX = 200;
@@ -33,7 +32,7 @@ export async function workThrough(bots, { ended = () => false, listening = () =>
     await bots.tick();
     const next = bots.nextWork();
     if (ended() || (!listening() && (next === null || next - now() > LINGER_MS))) return next;
-    await pause(STEP_MS);
+    await pause(bots.pace());
   }
 }
 

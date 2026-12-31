@@ -157,6 +157,13 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .mascot-pick.on { border-color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 
 /* -------------------------------------------------------------- one bot */
+/* What it takes along, and how it gets ready on another device. */
+.bot-files { margin-bottom: 10px; }
+.bot-files > li { padding: 7px 0; }
+.bot-files .bot-line > :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-file-size { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.bot-setup { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); line-height: 1.45; }
+.bot-setup p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .bot-about { display: grid; gap: 6px; color: var(--muted); font-size: var(--fs-md); line-height: 1.45; }
 .bot-about p { margin: 0; }
 .bot-about > p:first-child { display: flex; flex-wrap: wrap; gap: 4px 20px; }

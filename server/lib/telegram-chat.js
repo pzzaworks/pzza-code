@@ -1,7 +1,6 @@
 // One bot's chat on the user's phone: its own Telegram bot, which takes orders
 // for it and brings back its news. telegram.js makes the connection and keeps
 // what is known of it (`link`); from then on everything between the two is here.
-import { agentReply } from "./agent-last-words.js";
 import { pictureOf } from "./bot-mascots.js";
 import { sessionAgent } from "./session-agents.js";
 import { LinkError, TelegramError } from "./telegram-api.js";
@@ -71,14 +70,14 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
     void flush();
   }
 
-  async function tell({ bot, runId, agent, state, note, prompt, tail }) {
+  async function tell({ bot, runId, state, note, prompt, reply: blocks, output }) {
     const name = `<b>${html(bot)}</b>`;
     if (state === "waiting") return askOwner(name, note);
-    const reply = replyHtml(agentReply(tail ?? [], agent), REPLY_MAX);
+    const reply = replyHtml(blocks, REPLY_MAX);
     const order = `<i>${html(cut(prompt.replace(/\s+/g, " "), 160))}</i>`;
     const body = state === "done" ? reply || "It finished without a closing word." : note ? html(note) : reply || "It stopped before the job was done.";
     await send(`${name} ${state === "done" ? "is done" : "could not finish"}\n${order}\n\n${body}`, {
-      buttons: tail?.length ? [[button("Full output", `o:${runId}`)]] : undefined,
+      buttons: output ? [[button("Full output", `o:${runId}`)]] : undefined,
     });
   }
 

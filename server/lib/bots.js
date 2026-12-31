@@ -19,9 +19,12 @@ import { SSH_TOKEN } from "./shell.js";
 import { createDeviceSession } from "./session-create.js";
 import { paneOutputActivity, sessionActivity, terminateSession } from "./tmux.js";
 import { redactTerminalOutput } from "./terminal-redaction.js";
-import { agentLastWords, agentReply, lastMessageStart } from "./agent-last-words.js";
+import { agentLastWords, agentReply, lastMessageStart, replyWords, writtenReply } from "./agent-last-words.js";
 import { createBotHistory, historyEntry } from "./bot-history.js";
+import { findConversation, keepsRecords } from "./bot-replies.js";
 import { agentForProgram, agentTakesPrompt, agentTakesSystem, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
+import { browserOnHere } from "./agent-browser.js";
+import { bringBack, filesNamedIn, portablePaths, readBotFiles, sizesOf, takeAlong } from "./bot-files.js";
 import { freeLook, isBotMascot, isMascotColor } from "./bot-mascots.js";
 import { isTimeZone, nextBotRun, readBotSchedule } from "./bot-schedule.js";
 import { interruptSession, pasteText, pasteToSession, pressKeys, readChoices, readSessionScreen, screenAsks } from "./bot-terminal.js";
@@ -31,18 +34,30 @@ export const BOT_LIMITS = {
   tailLines: 60, tailChars: 4000, replyLines: 240, replyChars: 12000, historyPage: 200, fileBytes: 64 * 1024 * 1024,
 };
 const TICK_MS = 4000;
+/** While a bot works it is looked at this often, so its answer is out as soon as it is there. */
+const WORKING_TICK_MS = 1000;
 /** No output for this long means an agent that does not report its turns has stopped. */
 export const BOT_QUIET_MS = 12000;
 /** A freshly started agent draws its input within this much silence. */
 const READY_QUIET_MS = 4000;
+/** No answer comes sooner; until then a reading may be from before the order. */
+const FIRST_ANSWER_MS = 3000;
 /** An agent never seen running by now did not start. */
 const START_LIMIT_MS = 90000;
-/** Readings in a row without the session before it counts as closed. */
-const GONE_READINGS = 4;
+/** How often the records of an agent that does not say which conversation it is in are gone through. */
+const SEARCH_MS = 2000;
+/** An agent whose records have the order but no answer to it is still at it, however quiet, for this long. */
+const SILENT_MS = 60000;
+/** Columns and rows of a bot's pane until someone opens it: agents that draw the whole pane show no more than fits. */
+const PANE = [100, 100];
+/** A session missing for this long counts as closed. */
+const GONE_MS = 12000;
 /** A device out of reach for this long ends the run. */
 const LOST_MS = 15 * 60000;
 /** How often a run waiting for the user's answer is worth another look while PzzaCode is closed. */
 const ANSWER_CHECK_MS = 5 * 60000;
+/** How long a session opened on a new device is watched for a question before its first order. */
+const FIRST_LOOKS = 20, LOOK_MS = 2000;
 /** Later than this, a scheduled run counts as missed rather than a little late. */
 const LATE_MS = 10 * 60000;
 
@@ -93,7 +108,7 @@ function readFields(value) {
   if (value.memory !== "keep" && value.memory !== "fresh") throw new BotError("Choose whether the bot keeps its conversation.");
   if (value.mascot !== undefined && !isBotMascot(value.mascot)) throw new BotError("Choose one of the mascots.");
   if (value.color !== undefined && !isMascotColor(value.color)) throw new BotError("Choose one of the colors.");
-  return { name, agent: readAgent(value.agent), host, cwd, brief: readSystem(brief), memory: value.memory, ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
+  return { name, agent: readAgent(value.agent), host, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
 }
 
 function readPrompt(value) {
@@ -118,7 +133,13 @@ const rowAgent = (row) => (row ? sessionAgent(row.command)?.id ?? agentForProgra
 const atShell = (row) => SHELLS.has(String(row?.command ?? "").toLowerCase().replace(/^-/, "").split("/").pop());
 
 /** The last thing the agent said in a run, in one line. */
-const saidIn = (run, bot) => (run.endedAt !== null && run.tail.length && bot ? agentLastWords(run.tail, bot.agent.id) : null);
+const saidIn = (run, bot) => {
+  if (run.endedAt === null || !bot) return null;
+  return run.reply ? replyWords(run.reply) : run.tail.length ? agentLastWords(run.tail, bot.agent.id) : null;
+};
+/** All of it, to be read. Runs from before it was kept have only their screen. */
+const replyOf = (run, bot) => run.reply ?? (bot ? agentReply(run.tail, bot.agent.id, run.prompt) : []);
+const isBlock = (value) => isObject(value) && typeof value.fixed === "boolean" && typeof value.text === "string";
 
 /** The end of the screen a run leaves behind: more of it when its last reply is longer than that. */
 function keptScreen(lines) {
@@ -135,14 +156,24 @@ function savedBot(value) {
   try {
     if (!isObject(value) || typeof value.id !== "string" || !isTime(value.createdAt)) return null;
     // Looks that no longer exist are no reason to lose the bot; load() gives it another mascot.
-    const fields = readFields({ ...value, mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
+    const fields = readFields({ ...value, files: savedFiles(value.files), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
     return {
       id: value.id, ...fields, paused: value.paused === true, createdAt: value.createdAt,
       session: typeof value.session === "string" && value.session ? value.session : null,
       conversation: validAgentSessionId(sessionAgent(fields.agent.id), value.conversation) ? value.conversation : null,
-      renew: value.renew === true, untold: value.untold === true,
+      renew: value.renew === true, untold: value.untold === true, move: savedMove(value.move),
     };
   } catch { return null; }
+}
+/** A list that is no longer valid is no reason to lose the bot. */
+function savedFiles(value) {
+  try { return readBotFiles(value); } catch { return []; }
+}
+/** A move to another device that was not finished yet, with the device it left and what it had there. */
+function savedMove(value) {
+  if (!isObject(value)) return null;
+  const { from } = value;
+  return { from: isObject(from) && typeof from.host === "string" && SSH_TOKEN.test(from.host) ? { host: from.host, files: savedFiles(from.files) } : null };
 }
 
 function savedJob(value) {
@@ -161,6 +192,7 @@ function savedRun(value) {
     id: value.id, botId: value.botId, jobId: typeof value.jobId === "string" ? value.jobId : null, prompt: value.prompt,
     state: value.state, at: value.at, startedAt: time("startedAt"), endedAt: time("endedAt"),
     note: typeof value.note === "string" ? value.note : null, said: typeof value.said === "string" ? value.said : null, tail: Array.isArray(value.tail) ? value.tail.filter(line => typeof line === "string") : [],
+    reply: Array.isArray(value.reply) && value.reply.length ? value.reply.filter(isBlock).map(({ fixed, text }) => ({ fixed, text })) : null, ...(value.before === null || typeof value.before === "string" ? { before: value.before } : {}),
     unsent: value.unsent === true, sentAt: time("sentAt"), sawAgent: value.sawAgent === true, sawBusy: value.sawBusy === true, reopened: value.reopened === true,
   };
   // Closed between creating the session and hearing back: whether the agent got
@@ -207,12 +239,14 @@ export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
 // ------------------------------------------------------------------ the bots
 
 const DEVICE = {
-  create: createDeviceSession, close: (session, host) => terminateSession(session, undefined, host),
+  create: (body) => createDeviceSession(body, undefined, undefined, PANE), close: (session, host) => terminateSession(session, undefined, host),
   activity: sessionActivity, output: paneOutputActivity, paste: pasteToSession, screen: readSessionScreen, interrupt: interruptSession, press: pressKeys,
+  conversation: findConversation,
 };
+const FILES = { takeAlong, bringBack };
 
 /** `onNews` hears of a run that ended or stopped to ask, for whoever has no window to show it; `onGone` of a deleted bot. */
-export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, onGone = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random } = {}) {
+export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, onGone = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random, files = FILES, browserHere = browserOnHere, pause = (ms) => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const state = store.load();
   // Answers carry this, so an unchanged list is not sent (or drawn) again.
   const boot = crypto.randomUUID();
@@ -223,6 +257,14 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   // Per active run, what only matters while watching: the last output epoch
   // (device clock), when it moved (this clock) and readings without the session.
   const watches = new Map();
+  // Per bot, the copying of its files under way; and how its move to another
+  // device goes, or what went wrong with its files, until that is settled.
+  const carries = new Map();
+  const setups = new Map();
+  /** Runs whose files are on their device. */
+  const brought = new Set();
+  /** Per bot, the conversation it is in, for agents that cannot go back to one by its name. */
+  const talks = new Map();
 
   const remember = (run) => {
     const entry = historyEntry(run);
@@ -252,22 +294,30 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (runsOf(bot.id).filter(run => run.state === "queued").length >= BOT_LIMITS.queued) throw new BotError(`${bot.name} already has ${BOT_LIMITS.queued} things waiting. Let it finish some first.`, 409);
     const run = {
       id: crypto.randomUUID(), botId: bot.id, jobId: job?.id ?? null, prompt, state: "queued", at: now(), startedAt: null, endedAt: null,
-      note: null, said: null, tail: [], unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
+      note: null, said: null, tail: [], reply: null, unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
     };
     state.runs.push(run);
     return run;
   }
 
-  function settle(run, outcome, note = null, lines = null) {
+  function settle(run, outcome, note = null, lines = null, reply = null) {
     watches.delete(run.id);
+    brought.delete(run.id);
+    const clean = (text) => redactTerminalOutput(text, { keepIdentifiers: true }).text;
+    const bot = botOf(run.botId);
     if (lines) {
-      run.tail = keptScreen(redactTerminalOutput(lines.slice(-BOT_LIMITS.replyLines).join("\n"), { keepIdentifiers: true }).text.split("\n"));
+      const shown = clean(lines.slice(-BOT_LIMITS.replyLines).join("\n")).split("\n");
+      run.tail = keptScreen(shown);
+      if (!reply && bot) run.reply = agentReply(shown, bot.agent.id, thereToo(bot, run.prompt));
     }
+    if (reply) run.reply = writtenReply(clean(reply));
+    if (!run.reply?.length) run.reply = null;
     Object.assign(run, { state: outcome, note, endedAt: now(), unsent: false });
-    run.said = saidIn(run, botOf(run.botId));
+    run.said = saidIn(run, bot);
     remember(run);
     changed();
     tell(run);
+    if (bot && run.sentAt && takesFiles(bot) && !carries.has(bot.id)) carry(bot, signal => fetchBack(bot, signal));
   }
 
   function mark(run, next, note = null) {
@@ -280,7 +330,90 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   function tell(run) {
     const bot = botOf(run.botId);
-    if (bot && ["done", "failed", "waiting"].includes(run.state)) onNews({ bot: bot.name, botId: bot.id, runId: run.id, agent: bot.agent.id, state: run.state, note: run.note, prompt: run.prompt, tail: run.tail });
+    if (bot && ["done", "failed", "waiting"].includes(run.state)) onNews({ bot: bot.name, botId: bot.id, runId: run.id, agent: bot.agent.id, state: run.state, note: run.note, prompt: run.prompt, reply: replyOf(run, bot), output: run.tail.length > 0 });
+  }
+
+  // ---------------------------------------------------------------- its files and its device
+
+  const takesFiles = (bot) => bot.host !== "" && bot.files.length > 0;
+
+  function setUp(bot, value) {
+    if (value) setups.set(bot.id, value); else if (!setups.delete(bot.id)) return;
+    changed();
+  }
+
+  /** Copies in the background, one thing at a time per bot, so no other bot waits for it. */
+  function carry(bot, work) {
+    const control = new AbortController();
+    const done = work(control.signal)
+      .catch(error => { if (!control.signal.aborted) log(`PzzaCode agent: files of ${bot.name} (${error.message})`); })
+      .finally(() => { carries.delete(bot.id); if (!stopped) void tick(); });
+    carries.set(bot.id, { done, stop: () => control.abort() });
+  }
+
+  async function fetchBack(bot, signal) {
+    try {
+      await files.bringBack(bot.host, bot.id, bot.files, { signal });
+      if (setups.get(bot.id)?.state === "failed") setUp(bot, null);
+    } catch (error) {
+      if (!signal.aborted) setUp(bot, { state: "failed", note: `${error.message} What it changed comes back before its next job.` });
+    }
+  }
+
+  async function bringAlong(bot, run, signal) {
+    try {
+      await files.takeAlong(bot.host, bot.id, bot.files, { signal });
+      if (run.endedAt === null) brought.add(run.id);
+      if (setups.get(bot.id)?.state === "failed") setUp(bot, null);
+    } catch (error) {
+      if (!signal.aborted && run.endedAt === null) settle(run, "failed", error.message);
+    }
+  }
+
+  /**
+   * Gets a bot ready on the device it moved to: what it changed on the last
+   * one comes back, its files go along, and its session is opened, so what
+   * its agent asks in a new place is asked now and not at its first job.
+   */
+  async function settleIn(bot, signal) {
+    const { from } = bot.move;
+    let left = null;
+    try {
+      setUp(bot, { state: "copying", note: null });
+      if (from) await files.bringBack(from.host, bot.id, from.files, { signal }).catch(error => { if (signal.aborted) throw error; left = "Its last device did not answer, so what it changed there since its last job stayed there."; });
+      if (takesFiles(bot)) await files.takeAlong(bot.host, bot.id, bot.files, { signal });
+      if (bot.host && bot.session === null) {
+        setUp(bot, { state: "opening", note: null });
+        await openSession(bot.id);
+      }
+      for (let look = 0; bot.host && bot.session && look < FIRST_LOOKS && !signal.aborted; look++) {
+        const [lines, rows] = await Promise.all([device.screen(bot.host, bot.session).catch(() => null), device.activity(bot.host).catch(() => [])]);
+        if (lines && screenAsks(lines)) { left = null; bot.move = null; return setUp(bot, { state: "asks", note: null }); }
+        const row = rows.find(item => item.session === bot.session);
+        if (rowAgent(row) === bot.agent.id && row.launch?.status === "idle") break;
+        await pause(LOOK_MS);
+      }
+      if (signal.aborted) return;
+      bot.move = null;
+      if (left) setUp(bot, { state: "failed", note: left }); else { setups.delete(bot.id); changed(); }
+    } catch (error) {
+      if (signal.aborted) return;
+      setUp(bot, { state: "failed", note: error.message });
+      // Nobody would do them, and trying again every few seconds helps nobody.
+      for (const run of runsOf(bot.id)) if (run.state === "queued") settle(run, "failed", error.message);
+    }
+  }
+
+  /** Whether a move still has something to do by itself; one that failed waits for the user or the next job. */
+  const settling = (bot) => bot.move !== null && setups.get(bot.id)?.state !== "failed";
+
+  async function lookAfterMoves() {
+    for (const bot of state.bots) if (settling(bot) && !carries.has(bot.id) && !activeRun(bot.id)) carry(bot, signal => settleIn(bot, signal));
+    // Answered meanwhile, there or in its session.
+    await Promise.all(state.bots.filter(bot => setups.get(bot.id)?.state === "asks").map(async bot => {
+      const lines = bot.session ? await device.screen(bot.host, bot.session).catch(() => null) : [];
+      if (lines && !screenAsks(lines)) setUp(bot, null);
+    }));
   }
 
   // ---------------------------------------------------------------- due jobs
@@ -301,7 +434,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (time - due > LATE_MS && !job.catchUp) {
         const missed = {
           id: crypto.randomUUID(), botId: bot.id, jobId: job.id, prompt: job.prompt, state: "missed", at: due, startedAt: null, endedAt: time,
-          note: "PzzaCode was closed or this machine was asleep.", said: null, tail: [], unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
+          note: "PzzaCode was closed or this machine was asleep.", said: null, tail: [], reply: null, unsent: false, sentAt: null, sawAgent: false, sawBusy: false, reopened: false,
         };
         state.runs.push(missed);
         remember(missed);
@@ -327,11 +460,31 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- starting
 
+  /** On another device the home folder has another name. */
+  const thereToo = (bot, text) => (bot.host ? portablePaths(text) : text);
+
+  const answerId = (found) => (found?.reply ? `${found.id}/${found.reply.id}` : null);
+  const talkOf = (bot) => bot.conversation ?? talks.get(bot.id) ?? null;
+  /**
+   * The bot's conversation in its agent's own records as { id, reply }, null
+   * when it is not there, undefined when that cannot be known. With a `run`
+   * it is the one where that is the newest order.
+   */
+  async function inRecords(bot, run = null) {
+    const { id: agent, account } = bot.agent;
+    if (!keepsRecords(agent)) return undefined;
+    const about = { agent, account, cwd: bot.cwd, id: talkOf(bot), ...(run ? { order: thereToo(bot, run.prompt), since: run.startedAt ?? run.at } : {}) };
+    try { return await device.conversation(bot.host, about); } catch { return undefined; }
+  }
+
   /** Types an order into the bot's session. After a slash command its system prompt still waits to be read. */
-  async function say(bot, prompt, opening) {
-    const message = botMessage(bot, prompt, opening);
-    await device.paste(bot.host, bot.session, message);
-    bot.untold = opening && message === prompt;
+  async function say(bot, run, opening) {
+    const message = botMessage(bot, run.prompt, opening);
+    // Whatever it says next is the answer to this.
+    const before = await inRecords(bot);
+    if (before !== undefined) run.before = answerId(before);
+    await device.paste(bot.host, bot.session, thereToo(bot, message));
+    bot.untold = opening && message === run.prompt;
     changed();
   }
 
@@ -349,12 +502,14 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const base = botSessionName(bot.name);
     let name = base;
     for (let suffix = 2; taken.has(name); suffix++) name = `${base} ${suffix}`;
-    const system = agentTakesSystem(sessionAgent(bot.agent.id)) ? bot.brief : "";
+    const system = agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, bot.brief) : "";
+    const browser = bot.host !== "" && !!sessionAgent(bot.agent.id).browser && browserHere();
     const created = await device.create({
       name, host: bot.host, cwd: bot.cwd,
-      agent: { ...bot.agent, ...(system ? { system } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
+      agent: { ...bot.agent, ...(system ? { system } : {}), ...(browser ? { browser } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
     });
     Object.assign(bot, { session: name, renew: false, untold: false, conversation: reopen });
+    talks.delete(bot.id);
     return created;
   }
 
@@ -383,15 +538,20 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   async function start(bot, run, view) {
     const { row, epoch, exists } = bot.session ? reading(view, bot.session) : { row: undefined, epoch: -1, exists: false };
     if (view.output === null) return mark(run, "queued", "Waiting for the device to answer.");
+    // A failed move is tried once more for a job.
+    if (bot.move && !carries.has(bot.id)) carry(bot, signal => settleIn(bot, signal));
+    if (takesFiles(bot) && !carries.has(bot.id) && !brought.has(run.id)) carry(bot, signal => bringAlong(bot, run, signal));
+    if (carries.has(bot.id)) return mark(run, "queued", bot.move ? "Getting ready on its device." : "Copying its files.");
     const running = rowAgent(row);
     if (exists && row && !running && !atShell(row)) return mark(run, "queued", "Another program is running in its session.");
     if (exists && !row) return; // the next reading names what runs there
-    if (running && row.launch?.status !== "idle") {
+    const idle = row?.launch?.status ? row.launch.status === "idle" : !!running && exists && (await inRecords(bot))?.reply?.done === true;
+    if (running && !idle) {
       // An agent that does not report its turns is free once two readings agree.
-      const last = watches.get(run.id)?.epoch;
-      watches.set(run.id, { epoch });
-      if (row.launch?.status === "busy" || (last !== undefined && last !== epoch)) return mark(run, "queued", "Waiting for its session to be free.");
-      if (last === undefined) return;
+      const last = watches.get(run.id);
+      if (row.launch?.status === "busy" || last?.epoch !== epoch) watches.set(run.id, { epoch, at: now() });
+      if (row.launch?.status === "busy" || (last && last.epoch !== epoch)) return mark(run, "queued", "Waiting for its session to be free.");
+      if (!last || now() - last.at < READY_QUIET_MS) return;
     }
     watches.delete(run.id);
     const definition = sessionAgent(bot.agent.id);
@@ -404,8 +564,9 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
         return mark(run, "waiting", "It has a question before it can start.");
       }
       Object.assign(run, { state: "working", note: null, startedAt: now(), sentAt: now(), sawAgent: true });
+      inConversation(bot, row.launch?.conversation);
       changed();
-      try { await say(bot, run.prompt, bot.untold); }
+      try { await say(bot, run, bot.untold); }
       catch (error) { settle(run, "failed", error.message); }
       return;
     }
@@ -413,7 +574,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     changed();
     try {
       const reopen = lastConversation(bot);
-      const message = botMessage(bot, run.prompt, !reopen);
+      const message = thereToo(bot, botMessage(bot, run.prompt, !reopen));
       const line = message.replace(/\s*\n\s*/g, " ");
       // On the command line when the agent takes it there; otherwise typed once its input is ready.
       // An order of several lines is always typed, since a command line would join them into one.
@@ -421,7 +582,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       const created = await begin(bot, view.output ?? [], reopen, inline ? line : null);
       if (created.agentStarted === false) return settle(run, "failed", `${definition.label} could not be started in its session.`);
       // Working only once the agent is seen: until then its command may have failed.
-      Object.assign(run, inline ? { sentAt: now() } : { unsent: true, reopened: !!reopen });
+      Object.assign(run, inline ? { sentAt: now(), before: null } : { unsent: true, reopened: !!reopen });
       changed();
     } catch (error) {
       settle(run, "failed", error instanceof Error ? error.message : "Could not start its session.");
@@ -432,7 +593,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   async function follow(bot, run, view) {
     const time = now();
-    const watch = watches.get(run.id) ?? { epoch: null, movedAt: time, missing: 0, seenAt: time };
+    const watch = watches.get(run.id) ?? { epoch: null, movedAt: time, missingAt: null, seenAt: time };
     watches.set(run.id, watch);
     if (view.output === null) {
       if (time - watch.seenAt > LOST_MS) settle(run, "failed", "Lost contact with its device.");
@@ -441,10 +602,11 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const { row, epoch, exists } = reading(view, bot.session);
     watch.seenAt = time;
     if (!exists) {
-      if (++watch.missing >= GONE_READINGS) settle(run, "failed", "Its session was closed.");
+      watch.missingAt ??= time;
+      if (time - watch.missingAt >= GONE_MS) settle(run, "failed", "Its session was closed.");
       return;
     }
-    watch.missing = 0;
+    watch.missingAt = null;
     if (epoch !== watch.epoch) { watch.epoch = epoch; watch.movedAt = time; }
     const quiet = time - watch.movedAt;
     const running = rowAgent(row) === bot.agent.id;
@@ -452,7 +614,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (running && !run.sawAgent) { run.sawAgent = true; changed(); }
     const going = run.sawAgent ? "working" : "starting";
     if (launch?.status === "busy" && !run.sawBusy && !run.unsent) { run.sawBusy = true; changed(); }
-    if (launch?.conversation && launch.conversation !== bot.conversation && validAgentSessionId(sessionAgent(bot.agent.id), launch.conversation)) { bot.conversation = launch.conversation; changed(); }
+    if (inConversation(bot, launch?.conversation)) changed();
 
     if (row && !running && atShell(row) && quiet >= READY_QUIET_MS && (run.sawAgent || time - run.startedAt > START_LIMIT_MS)) {
       const lines = await device.screen(bot.host, bot.session).catch(() => null);
@@ -466,9 +628,15 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       Object.assign(run, { unsent: false, state: "working", note: null, sentAt: now() });
       watch.movedAt = now();
       changed();
-      try { await say(bot, run.prompt, !run.reopened || bot.untold); }
+      try { await say(bot, run, !run.reopened || bot.untold); }
       catch (error) { settle(run, "failed", error.message); }
       return;
+    }
+    // An agent that is done and wrote its answer down has nothing left to wait for.
+    const records = await answerTo(bot, run, watch, launch, time);
+    const { reply } = records ?? {};
+    if (reply && (launch?.status === "idle" || (!launch?.status && (reply.done || quiet >= READY_QUIET_MS)))) {
+      return settle(run, "done", null, await device.screen(bot.host, bot.session).catch(() => null), reply.text);
     }
     // Claude Code says when its turn ends. A status older than the message only
     // counts after a while: the agent may still be reading it.
@@ -478,12 +646,35 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (!lines) return;
     if (screenAsks(lines)) return mark(run, "waiting", "It needs an answer.");
     // Mid-turn but silent (a long build, a model thinking): still working.
-    if (launch?.status === "busy" || !run.sawAgent) return mark(run, going);
+    if (launch?.status === "busy" || !run.sawAgent || (records && !reply && !launch?.status && quiet < SILENT_MS)) return mark(run, going);
     settle(run, "done", null, lines);
+  }
+
+  /** Takes note of the conversation a bot is in; whether that is news. */
+  function inConversation(bot, id) {
+    if (!id || id === talkOf(bot)) return false;
+    if (!validAgentSessionId(sessionAgent(bot.agent.id), id)) { talks.set(bot.id, id); return false; }
+    bot.conversation = id;
+    return true;
+  }
+
+  /** What the agent's records have on a run: { reply }, with only an answer to this very order, or null when they do not have it. */
+  async function answerTo(bot, run, watch, launch, time) {
+    if (run.before === undefined || time - run.sentAt < FIRST_ANSWER_MS) return null;
+    // Its agent says where it is and when it is done.
+    if (launch?.status) {
+      if (launch.status !== "idle" || !launch.conversation) return null;
+    } else if (time - (watch.searchedAt ?? 0) < SEARCH_MS) return watch.records ?? null;
+    watch.searchedAt = time;
+    const found = await inRecords(bot, launch?.status ? null : run);
+    if (found && inConversation(bot, found.id)) changed();
+    watch.records = found ? { reply: answerId(found) === run.before ? null : found.reply } : null;
+    return watch.records;
   }
 
   async function advance() {
     collectDue();
+    await lookAfterMoves();
     const work = [];
     for (const bot of state.bots) {
       const active = activeRun(bot.id);
@@ -519,6 +710,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const time = now();
     const times = state.bots.flatMap(bot => {
       const active = activeRun(bot.id);
+      if (carries.has(bot.id) || settling(bot)) return [time];
       const open = active ? [active.state === "waiting" ? time + ANSWER_CHECK_MS : time] : runsOf(bot.id).some(run => run.state === "queued") ? [time] : [];
       return bot.paused ? open : [...open, ...state.jobs.filter(job => job.botId === bot.id && job.enabled && job.nextAt !== null).map(job => job.nextAt)];
     });
@@ -529,8 +721,11 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   async function stop(limitMs = 4000) {
     stopped = true;
     clearInterval(timer);
+    // A copy cut short goes on where it was when PzzaCode is back.
+    const copies = [...carries.values()];
+    for (const item of copies) item.stop();
     let limit;
-    await Promise.race([ticking, new Promise(resolve => { limit = setTimeout(resolve, limitMs); })]);
+    await Promise.race([Promise.all([ticking, ...copies.map(item => item.done)]), new Promise(resolve => { limit = setTimeout(resolve, limitMs); })]);
     clearTimeout(limit);
   }
 
@@ -544,7 +739,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const asked = readChoices(lines);
     if (!asked) return null;
     const clean = (text) => redactTerminalOutput(text, { keepIdentifiers: true }).text;
-    const said = agentReply(clean(lines.slice(0, asked.start).join("\n")).split("\n"), bot.agent.id);
+    const said = agentReply(clean(lines.slice(0, asked.start).join("\n")).split("\n"), bot.agent.id, thereToo(bot, activeRun(bot.id)?.prompt ?? ""));
     const name = crypto.createHash("sha256").update(JSON.stringify([bot.session, asked.question, asked.options])).digest("hex").slice(0, 10);
     return { kind: asked.kind, options: asked.options.map(clean), selected: asked.selected, text: clean(asked.question.join("\n")), said, mark: name };
   }
@@ -577,9 +772,9 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- requests
 
-  const publicBot = ({ renew: _renew, untold: _untold, ...bot }) => bot;
+  const publicBot = ({ renew: _renew, untold: _untold, move, ...bot }) => ({ ...bot, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
   // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
-  const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, ...run }) => ({ ...run, output: tail.length > 0 });
+  const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, reply, before: _before, ...run }) => ({ ...run, output: tail.length > 0 || reply !== null });
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
   function snapshot(since) {
     const rev = `${boot}:${revision}`;
@@ -588,29 +783,64 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   const handlers = {
     "/bots/save": (body) => {
-      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color"]);
-      const fields = readFields(body);
+      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files"]);
+      // Left out, the files it takes along stay as they are.
+      const fields = readFields({ ...body, files: body.files ?? botOf(body.id)?.files });
       const twin = state.bots.find(bot => bot.id !== body.id && bot.name.toLowerCase() === fields.name.toLowerCase());
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, move: fields.host ? { from: null } : null };
         state.bots.push(bot);
         changed();
+        if (bot.move) void tick();
         return { id: bot.id };
       }
       const bot = requireBot(body.id);
       const moved = fields.host !== bot.host;
       if (moved && activeRun(bot.id)) throw new BotError(`${bot.name} is working. Stop it before moving it to another device.`, 409);
+      const others = fields.files.join("\n") !== bot.files.join("\n");
+      if (moved && setups.get(bot.id)?.state === "opening") throw new BotError(`${bot.name} is just starting on its device. Try again in a moment.`, 409);
+      if (moved || (others && fields.host)) {
+        carries.get(bot.id)?.stop();
+        setups.delete(bot.id);
+        bot.move = { from: bot.move?.from ?? (moved && takesFiles(bot) ? { host: bot.host, files: bot.files } : null) };
+        if (!fields.host && !bot.move.from) bot.move = null;
+      }
       const elsewhere = moved || fields.cwd !== bot.cwd || fields.agent.id !== bot.agent.id || fields.agent.account !== bot.agent.account;
       // A running agent keeps how it was started, so the next run starts it again;
       // a conversation belongs to its agent, account and folder.
       if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief) bot.renew = bot.session !== null;
       Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {});
       changed();
+      if (bot.move) void tick();
       return { id: bot.id };
     },
-    "/bots/open": (body) => { onlyKeys(body, ["id"]); return openSession(body.id); },
+    "/bots/open": (body) => {
+      onlyKeys(body, ["id"]);
+      const bot = requireBot(body.id);
+      if (carries.has(bot.id) && setups.get(bot.id)?.state !== "opening") throw new BotError(`The files of ${bot.name} are still being copied. Try again in a moment.`, 409);
+      return openSession(bot.id);
+    },
+    /** Tries a move that failed again. */
+    "/bots/setup": (body) => {
+      onlyKeys(body, ["id"]);
+      const bot = requireBot(body.id);
+      if (setups.get(bot.id)?.state === "failed") setUp(bot, null);
+      if (bot.move) void tick();
+      else if (takesFiles(bot) && !carries.has(bot.id)) carry(bot, signal => fetchBack(bot, signal));
+      return { ok: true };
+    },
+    /** The files a bot takes along with their sizes, and those its texts name that could go too. */
+    "/bots/files": async (body) => {
+      onlyKeys(body, ["id", "files", "text"]);
+      if (typeof body.text !== "string" || body.text.length > BOT_LIMITS.brief) throw new BotError("Invalid bot request.");
+      const chosen = readBotFiles(body.files);
+      const orders = body.id === undefined ? [] : state.jobs.filter(job => job.botId === body.id).map(job => job.prompt);
+      const named = filesNamedIn([body.text, ...orders].join("\n")).filter(file => !chosen.some(item => file === item || file.startsWith(`${item}/`)));
+      const [files, offered] = await Promise.all([sizesOf(chosen), sizesOf(named)]);
+      return { files, named: offered };
+    },
     "/bots/remove": async (body) => {
       onlyKeys(body, ["id", "closeSession"]);
       const bot = requireBot(body.id);
@@ -619,6 +849,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
         if (output === null) throw new BotError("Its device does not answer, so its session was not closed.", 503);
         if (output.some(row => row.session === bot.session)) await device.close(bot.session, bot.host);
       }
+      carries.get(bot.id)?.stop();
+      setups.delete(bot.id);
       for (const run of runsOf(bot.id)) { run.endedAt ??= now(); watches.delete(run.id); }
       state.bots = state.bots.filter(item => item !== bot);
       state.jobs = state.jobs.filter(job => job.botId !== bot.id);
@@ -694,7 +926,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     },
     "/bots/output": (body) => {
       onlyKeys(body, ["id"]);
-      return { lines: outputOf(body.id) };
+      const run = state.runs.find(item => item.id === body.id);
+      return { lines: outputOf(body.id), reply: run ? replyOf(run, botOf(run.botId)) : [] };
     },
     /** How much each bot did on each day of a year. */
     "/bots/calendar": (body) => {
@@ -750,9 +983,19 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     return true;
   }
 
+  /** How long until the next look. */
+  const pace = () => (state.runs.some(run => run.state === "queued" || run.state === "starting" || run.state === "working") ? WORKING_TICK_MS : TICK_MS);
+  /** Looks again and again, each time a while after the last look ended. An order in between is begun at once. */
+  function keepLooking() {
+    let last = now();
+    timer = setInterval(() => {
+      if (ticking || now() - last < pace()) return;
+      void tick().then(() => { last = now(); });
+    }, WORKING_TICK_MS / 2);
+  }
+
   return {
-    router, tick, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer,
+    router, tick, pace, start: keepLooking, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer,
     handle: (route, body) => handlers[route](body),
-    start: () => { timer = setInterval(() => void tick(), TICK_MS); },
   };
 }

@@ -2,8 +2,8 @@
 // so a notice about a finished turn can say it instead of a stock sentence.
 // Agents draw their input box and hints at the bottom; everything from the
 // first line of that area down is left out. Claude Code marks each of its
-// messages with "⏺" (tool calls too, as `⏺ Bash(…)`); for other agents the
-// last paragraph of plain text above the input area is taken.
+// messages with "⏺" (tool calls too, as `⏺ Bash(…)`); for other agents it is
+// the plain text above the input area, without the notes they put under it.
 
 const MAX_LENGTH = 220;
 // A rule or box edge an input area is drawn with.
@@ -15,6 +15,9 @@ const MESSAGE = /^⏺\s+(.*)$/;
 const TOOL_CALL = /^⏺\s+[\w.-]+\(/;
 // Notes Claude Code prints on its own while idle (compaction, recaps): not a turn's message.
 const HOUSEKEEPING = /^(Compacted\b|Conversation compacted\b|※ recap\b)/i;
+// It asks how the session goes under a finished turn, marked like a message: what it said stands above.
+const SURVEY = /^⏺\s+How is \w+ doing this session\?/i;
+const isMessage = (line) => MESSAGE.test(line) && !TOOL_CALL.test(line) && !SURVEY.test(line);
 
 function clean(line) {
   return line.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\s+$/, "");
@@ -53,10 +56,8 @@ function lastMessage(lines, agent, deepest) {
   // Claude Code: the last "⏺" message that is not a tool call, with the
   // lines that continue it (indented, not a tool result).
   for (let at = text.length - 1; at >= 0; at--) {
-    const match = text[at].match(MESSAGE);
-    if (!match) continue;
-    if (TOOL_CALL.test(text[at])) continue;
-    const parts = [match[1]];
+    if (!isMessage(text[at])) continue;
+    const parts = [text[at].match(MESSAGE)[1]];
     for (let next = at + 1; next < text.length; next++) {
       const line = text[next];
       if (!line.trim()) { parts.push(""); continue; }
@@ -69,15 +70,58 @@ function lastMessage(lines, agent, deepest) {
   }
   if (agent === "claude") return null;
   // Any other agent: the last paragraph of text above its input area.
-  let end = text.length;
-  while (end > 0 && !text[end - 1].trim()) end--;
-  let start = end;
-  while (start > 0 && text[start - 1].trim()) start--;
-  return text.slice(start, end).map(line => line.trim()).filter(line => !RULE.test(line) && !line.startsWith("⎿"));
+  const last = paragraphs(text).at(-1);
+  return last ? last.map((line, at) => (at ? line : line.replace(MARK, "")).trim()).filter(line => !line.startsWith("⎿")) : [];
+}
+
+// What agents write under a finished turn: how long it took, its tokens and
+// price, the keys to press. Parts stand apart by a dot.
+const TURN_NOTE = /^\W*(?:worked|thought|cooked|brewed|baked|crunched|churned|cogitated)\s+for\b.*\d|[·•|].*(?:\d\s?m?s\b|\btok(?:ens?)?\b|\$\d)|\b(?:ctrl|esc|enter|tab|shift)\b\s*(?:[+-]|to\b)/i;
+// A step of its work: a marked line that says what it ran or read, or the tree of its output.
+const STEP = /^\s*[^\w\s"'(*#>|-]\s*(?:ran|running|read|reading|edit(?:ed)?|explored|search(?:ed)?|called|wrote|write|updated?|list(?:ed)?|created?|deleted?|executed?|fetch(?:ed)?|opened|bash|shell|grep|glob)\b|^\s*\$ /i;
+const TREE = /^\s*(?:[│┃]\s*)?[⎿├└]\s*[^\s─━]/;
+const MARK = /^(\s*)[•●⏺✦✧◆◇▪■→]\s+/;
+const EDGE = /^\s*[│┃▌▐▎]\s?/;
+
+/** The text of a pane above the input area in paragraphs, without the notes under the last one. */
+function paragraphs(text) {
+  const found = [[]];
+  for (const line of text) {
+    if (!line.trim() || (RULE.test(line) && !TABLE.test(line)) || /^[\s│┃]+$/.test(line)) { if (found.at(-1).length) found.push([]); } else found.at(-1).push(line);
+  }
+  if (!found.at(-1).length) found.pop();
+  while (found.length > 1 && found.at(-1).every(line => line.length < 160 && TURN_NOTE.test(line))) found.pop();
+  return found;
+}
+
+const squeezed = (text) => text.replace(/[\s│┃▌▐▎]+/g, "");
+
+/** The line under the message the user sent, which the pane broke for its width; 0 when it is not there any more. */
+function afterMessage(text, sent) {
+  const wanted = squeezed(sent).slice(-60);
+  if (wanted.length < 2) return 0;
+  let all = "";
+  const ends = text.map(line => (all += squeezed(line)).length);
+  const at = all.lastIndexOf(wanted);
+  return at < 0 ? 0 : ends.findIndex(end => end >= at + wanted.length) + 1;
+}
+
+/** All an agent that does not mark its messages said since `sent`, after the last step of its work. */
+function saidSince(lines, sent) {
+  const text = aboveInput(lines);
+  const found = paragraphs(text.slice(sent ? afterMessage(text, sent) : 0));
+  const step = found.findLastIndex((lines, at) => lines.some(line => TREE.test(line)) || (at < found.length - 1 && STEP.test(lines[0])));
+  const said = found.slice(step + 1);
+  if (!said.length) return null;
+  const boxed = said.flat().every(line => EDGE.test(line)) && !said.flat().some(line => /[┌└├╭╰]/.test(line));
+  const rows = said.flatMap((lines, at) => [...(at ? [""] : []), ...lines]).map(line => (boxed ? line.replace(EDGE, "") : line));
+  rows[0] = rows[0].replace(MARK, (mark) => " ".repeat(mark.length));
+  const margin = Math.min(...rows.filter(line => line.trim()).map(line => line.length - line.trimStart().length));
+  return rows.map(line => line.slice(margin));
 }
 
 /** The line the last marked message starts at, or -1. */
-export const lastMessageStart = (lines) => lines.findLastIndex(line => MESSAGE.test(line) && !TOOL_CALL.test(line));
+export const lastMessageStart = (lines) => lines.findLastIndex(isMessage);
 
 /**
  * The last thing the agent said, shortened to one line, or null when there
@@ -96,10 +140,11 @@ const STARTS = /^\s*(?:[-*•◦]|\d+[.)]|#+)\s/;
 /**
  * All of the last message, to be read outside the terminal: lines the pane
  * broke for its width are one again, lists and code keep theirs, and a table
- * is a block of its own because it needs a fixed-width font.
+ * is a block of its own because it needs a fixed-width font. `sent` is what
+ * the user asked: agents that do not mark their messages answer below it.
  */
-export function agentReply(lines, agent) {
-  const message = lastMessage(lines, agent, 24);
+export function agentReply(lines, agent, sent = "") {
+  const message = agent === "claude" || lines.some(isMessage) ? lastMessage(lines, agent, 24) : saidSince(lines, sent);
   if (!message) return [];
   const width = Math.max(40, ...message.map(line => line.length));
   const blocks = [];
@@ -115,6 +160,42 @@ export function agentReply(lines, agent) {
   }
   return blocks.map(block => ({ ...block, text: block.text.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\s+$/g, "") })).filter(block => block.text);
 }
+
+// Markdown inside a line, as a terminal would show it.
+const plain = (line) => line.replace(/^(\s*)#{1,6}\s+/, "$1").replace(/!?\[([^\]]*)\]\((\S+?)\)/g, (_, text, url) => (!text || text === url ? url : `${text} (${url})`))
+  .replace(/(`+)(.+?)\1|\*\*(\S(?:.*?\S)?)\*\*/g, (_, _ticks, code, bold) => (code !== undefined ? code : bold));
+const FENCE = /^\s*(`{3,}|~{3,})/;
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^[\s|:-]+$/;
+
+/** A Markdown table with its columns in line. */
+function tableText(rows) {
+  const cells = rows.filter(row => !TABLE_RULE.test(row)).map(row => row.trim().slice(1, -1).split("|").map(cell => plain(cell.trim())));
+  const widths = cells.reduce((most, row) => row.map((cell, at) => Math.max(cell.length, most[at] ?? 0)), []);
+  return cells.map(row => row.map((cell, at) => cell.padEnd(widths[at] ?? 0)).join("  ").trimEnd()).join("\n");
+}
+
+/** The same blocks from a message as the agent wrote it, in Markdown. */
+export function writtenReply(text) {
+  const blocks = [];
+  let fence = null;
+  for (const line of text.split("\n")) {
+    const mark = line.match(FENCE)?.[1];
+    if (fence ? mark?.startsWith(fence) : mark) {
+      if (!fence) blocks.push({ kind: "code", rows: [] });
+      else blocks.push({ kind: "text", rows: [] });
+      fence = fence ? null : mark;
+      continue;
+    }
+    const kind = fence ? "code" : TABLE_ROW.test(line) ? "table" : "text";
+    if (blocks.at(-1)?.kind !== kind) blocks.push({ kind, rows: [] });
+    blocks.at(-1).rows.push(kind === "text" ? plain(line) : line);
+  }
+  return blocks.map(({ kind, rows }) => ({ fixed: kind !== "text", text: (kind === "table" ? tableText(rows) : rows.join("\n")).replace(/\n{3,}/g, "\n\n").replace(/^\n+|\s+$/g, "") })).filter(block => block.text);
+}
+
+/** A reply's blocks in one short line, without its tables and code. */
+export const replyWords = (blocks, max = MAX_LENGTH) => shorten(blocks.filter(block => !block.fixed).map(block => block.text).join(" "), max) || null;
 
 /** Whether the agent's last words ask the user something. */
 export function asksUser(words) {
@@ -148,8 +229,7 @@ export function asksYesNo(words) {
 export function endsWithHousekeeping(lines) {
   const text = aboveInput(lines);
   for (let at = text.length - 1; at >= 0; at--) {
-    const match = text[at].match(MESSAGE);
-    if (match && !TOOL_CALL.test(text[at])) return HOUSEKEEPING.test(match[1]);
+    if (isMessage(text[at])) return HOUSEKEEPING.test(text[at].match(MESSAGE)[1]);
     if (text[at].startsWith("※ recap")) return true;
   }
   return false;

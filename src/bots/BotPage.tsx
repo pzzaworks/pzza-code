@@ -1,17 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Ellipsis, Folder, MessageSquarePlus, MessagesSquare, Pause, Pencil, Play, Square, SquareTerminal, Trash2 } from "lucide-react";
-import { sessionAgent, sessionAgentMode, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { memo, useEffect, useRef, useState } from "react";
+import { ChevronRight, Ellipsis, Folder, FolderSync, MessageSquarePlus, MessagesSquare, Pause, Pencil, Play, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { sessionAgent, sessionAgentMode } from "../../server/lib/session-agents.js";
 import { deviceNameFor } from "../devices";
 import { compactPath } from "../grid/compactPath";
 import { AgentIcon } from "../icons/AgentIcon";
 import { confirmAction } from "../state/confirmations";
 import { useStore } from "../state/store";
 import { StatusDot, TaskMenu, useNow } from "../tasks/TaskParts";
-import { agentReply } from "../../server/lib/agent-last-words.js";
 import { SplitStage } from "../ui/SplitStage";
 import { SubmitKey } from "../ui/SubmitKey";
 import { Switch } from "../ui/Switch";
-import { askBot, enableJob, fetchBotOutput, fetchBotScreen, pauseBot, removeBot, removeJob, runJob, stopRun, updateJob, type Bot, type BotJob, type BotRun } from "./botApi";
+import { askBot, enableJob, fetchBotOutput, fetchBotScreen, pauseBot, removeBot, removeJob, retryBotSetup, runJob, stopRun, updateJob, type Bot, type BotJob, type BotOutput, type BotRun } from "./botApi";
 import { moodOf, openBotSession } from "./botActions";
 import { BotComposer } from "./BotComposer";
 import { BotFace } from "./BotFace";
@@ -126,11 +125,13 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
           <p>
             <span><AgentIcon id={bot.agent.id} size={14} />{definition?.label ?? bot.agent.id}, {definition ? sessionAgentMode(definition, bot.agent.mode).label : bot.agent.mode}</span>
             <span title={bot.cwd}><Folder size={14} aria-hidden="true" />{compactPath(bot.cwd)}{bot.host ? <DeviceName host={bot.host} /> : null}</span>
+            {bot.host && bot.files.length ? <span title={bot.files.join("\n")}><FolderSync size={14} aria-hidden="true" />Takes along {bot.files.length === 1 ? compactPath(bot.files[0]) : `${bot.files.length} folders`}</span> : null}
             <span>{bot.memory === "keep" ? <MessagesSquare size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}{bot.memory === "keep" ? "Carries on its conversation" : "Starts fresh every time"}</span>
           </p>
           {bot.brief ? <p className="bot-about-system" title={bot.brief}>System prompt: {bot.brief}</p> : null}
         </div>
 
+        {bot.setup && !active ? <Setup bot={bot} onOpen={() => void open()} onRetry={() => void act(() => retryBotSetup(bot.id))} /> : null}
         {active ? <Screen bot={bot} run={active} now={now} onStop={() => void act(() => stopRun(active.id))} onOpen={() => void open()} /> : null}
 
         <section aria-label={editedJob ? "Edit job" : `Ask ${bot.name}`}>
@@ -177,7 +178,7 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
         {past.length ? (
           <section aria-labelledby="bot-past">
             <h3 id="bot-past" className="bot-heading">What it did</h3>
-            <ul className="bot-lines">{listed.slice(0, shown).map((run, index) => <PastRun key={run.id} run={run} agent={bot.agent.id} ended={dayAndTime(run.endedAt ?? 0, now)} latest={index === 0} />)}</ul>
+            <ul className="bot-lines">{listed.slice(0, shown).map((run, index) => <PastRun key={run.id} run={run} ended={dayAndTime(run.endedAt ?? 0, now)} latest={index === 0} />)}</ul>
             {morePast ? <MoreLines onClick={() => setShown(shown === PAST_FIRST ? PAST_STEP : shown + PAST_STEP)}>Show more</MoreLines>
               : listed.length > PAST_FIRST ? <MoreLines onClick={() => setShown(PAST_FIRST)}>Show fewer</MoreLines> : null}
           </section>
@@ -192,6 +193,25 @@ const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 function DeviceName({ host }: { host: string }) {
   const devices = useStore((state) => state.devices);
   return <> on {deviceNameFor(devices, host)}</>;
+}
+
+/** How it gets ready on the device it moved to. */
+function Setup({ bot, onOpen, onRetry }: { bot: Bot; onOpen: () => void; onRetry: () => void }) {
+  const devices = useStore((state) => state.devices);
+  if (!bot.setup) return null;
+  const { state, note } = bot.setup;
+  const device = bot.host ? deviceNameFor(devices, bot.host) : "this device";
+  const words = state === "copying" ? (bot.host ? `Copying its files to ${device}. Its jobs wait until they are there.` : "Bringing back what it changed on its last device.")
+    : state === "opening" ? `Starting it on ${device}.`
+    : state === "asks" ? `Its agent has a question on ${device} before it can work there.`
+    : note ?? `It could not get ready on ${device}.`;
+  return (
+    <section className="bot-setup" role="status" aria-label={`${bot.name} on ${device}`}>
+      <StatusDot tone={RUN_TONE[state === "failed" ? "failed" : state === "asks" ? "waiting" : "working"]} live={state === "copying" || state === "opening"} />
+      <p>{words}</p>
+      {state === "asks" ? <button type="button" className="btn btn-sm btn-accent" onClick={onOpen}>Answer</button> : state === "failed" ? <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button> : null}
+    </section>
+  );
 }
 
 /** What the bot's terminal shows right now. */
@@ -229,9 +249,10 @@ function Screen({ bot, run, now, onStop, onOpen }: { bot: Bot; run: BotRun; now:
 
 type PastLine = Pick<BotRun, "id" | "prompt" | "state" | "note" | "said" | "output" | "startedAt" | "endedAt">;
 // A run that ended never changes, so its screen is read once.
-const outputs = new Map<string, Promise<string[]>>();
+const outputs = new Map<string, Promise<BotOutput>>();
 const OUTPUTS_KEPT = 40;
-function outputOf(id: string): Promise<string[]> {
+const NO_OUTPUT: BotOutput = { lines: [], reply: [] };
+function outputOf(id: string): Promise<BotOutput> {
   let read = outputs.get(id);
   if (!read) {
     read = fetchBotOutput(id);
@@ -244,20 +265,20 @@ function outputOf(id: string): Promise<string[]> {
 }
 
 /** One thing it did: what you asked, and its answer to read. The latest is open; the terminal behind it is one more click away. */
-const PastRun = memo(function PastRun({ run, agent, ended, latest }: { run: PastLine; agent: SessionAgentId; ended: string; latest: boolean }) {
+const PastRun = memo(function PastRun({ run, ended, latest }: { run: PastLine; ended: string; latest: boolean }) {
   const [picked, setPicked] = useState<boolean | null>(null);
   const [screen, setScreen] = useState(false);
-  const [lines, setLines] = useState<string[] | null>(null);
+  const [output, setOutput] = useState<BotOutput | null>(null);
   const wanted = run.output && (picked ?? latest);
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    void outputOf(run.id).then((read) => { if (current) setLines(read); }, () => { if (current) setLines([]); });
+    void outputOf(run.id).then((read) => { if (current) setOutput(read); }, () => { if (current) setOutput(NO_OUTPUT); });
     return () => { current = false; };
   }, [wanted, run.id]);
-  const reply = useMemo(() => (lines ? agentReply(lines, agent) : []), [lines, agent]);
+  const { lines, reply } = output ?? NO_OUTPUT;
   // The latest opens by itself only when there is a reply to read.
-  const open = wanted && lines !== null && lines.length > 0 && (picked === true || reply.length > 0);
+  const open = wanted && (reply.length > 0 || (picked === true && lines.length > 0));
   const said = run.note ?? run.said;
   const raw = screen || !reply.length;
   return (
@@ -273,8 +294,8 @@ const PastRun = memo(function PastRun({ run, agent, ended, latest }: { run: Past
         <>
           {run.note && reply.length ? <p className="bot-past-said">{run.note}</p> : null}
           {reply.map((block, index) => (block.fixed ? <pre key={index}>{block.text}</pre> : <p key={index} className="bot-past-reply">{block.text}</p>))}
-          {reply.length ? <button type="button" className="bot-past-raw" aria-expanded={screen} onClick={() => setScreen(!screen)}>{screen ? "Hide its terminal" : "Show its terminal"}</button> : null}
-          {raw ? <pre className="bot-past-screen" tabIndex={0} aria-label="Its terminal when it ended">{lines.join("\n")}</pre> : null}
+          {reply.length && lines.length ? <button type="button" className="bot-past-raw" aria-expanded={screen} onClick={() => setScreen(!screen)}>{screen ? "Hide its terminal" : "Show its terminal"}</button> : null}
+          {raw && lines.length ? <pre className="bot-past-screen" tabIndex={0} aria-label="Its terminal when it ended">{lines.join("\n")}</pre> : null}
         </>
       ) : null}
     </li>

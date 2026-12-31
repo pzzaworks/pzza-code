@@ -19,13 +19,19 @@ export interface BotFields {
   brief: string;
   /** keep: one conversation that goes on; fresh: every run starts a new one. */
   memory: "keep" | "fresh";
+  /** What it takes along to another device, as "~/…" on this one. */
+  files: string[];
 }
+/** How a bot gets ready on the device it moved to; null once it is. */
+export interface BotSetup { state: "copying" | "opening" | "asks" | "failed"; note: string | null }
+export interface BotFile { path: string; kb: number | null }
 export interface Bot extends BotFields {
   id: string;
   paused: boolean;
   createdAt: number;
   /** Its tmux session, once it has worked. */
   session: string | null;
+  setup: BotSetup | null;
 }
 export interface BotJob { id: string; botId: string; prompt: string; when: BotSchedule; enabled: boolean; catchUp: boolean; createdAt: number; nextAt: number | null; lastAt: number | null }
 export type BotRunState = "queued" | "starting" | "working" | "waiting" | "done" | "failed" | "stopped" | "missed";
@@ -50,12 +56,17 @@ const time = (value: unknown): number | null => (typeof value === "number" && Nu
 const list = <T,>(value: unknown, read: (item: Record<string, unknown>) => T | null): T[] =>
   Array.isArray(value) ? value.flatMap((item: unknown) => { const row = isRecord(item) ? read(item) : null; return row ? [row] : []; }) : [];
 
+const SETUPS: readonly BotSetup["state"][] = ["copying", "opening", "asks", "failed"];
+function readSetup(value: unknown): BotSetup | null {
+  const state = isRecord(value) ? SETUPS.find((item) => item === value.state) : undefined;
+  return isRecord(value) && state ? { state, note: isString(value.note) ? value.note : null } : null;
+}
 function readBot(row: Record<string, unknown>): Bot | null {
-  const { id, name, mascot, color, agent, host, cwd, brief, memory, paused, createdAt, session } = row;
+  const { id, name, mascot, color, agent, host, cwd, brief, memory, files, paused, createdAt, session, setup } = row;
   const definition = isRecord(agent) ? sessionAgent(agent.id) : undefined;
   if (!isString(id) || !isString(name) || !isRecord(agent) || !definition || !isString(agent.mode) || !isString(host) || !isString(cwd) || !isString(brief)) return null;
   return {
-    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", paused: paused === true, createdAt: time(createdAt) ?? 0,
+    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
     session: isString(session) ? session : null, agent: { id: definition.id, mode: agent.mode, ...(isString(agent.account) ? { account: agent.account } : {}) },
   };
 }
@@ -98,6 +109,14 @@ export async function startBotSession(id: string): Promise<string> {
   if (!isRecord(value) || !isString(value.session)) throw new Error("Its session could not be opened.");
   return value.session;
 }
+/** Tries again to get it ready on its device. */
+export const retryBotSetup = (id: string) => botsRequest("/setup", { id });
+/** Sizes of the files it takes along, and those its texts name that could go too. */
+export async function fetchBotFiles(asked: { id?: string; files: string[]; text: string }, signal: AbortSignal): Promise<{ files: BotFile[]; named: BotFile[] }> {
+  const value = await botsRequest("/files", { files: asked.files, text: asked.text, ...(asked.id ? { id: asked.id } : {}) }, signal);
+  const read = (rows: unknown) => list(rows, (row): BotFile | null => (isString(row.path) ? { path: row.path, kb: typeof row.kb === "number" ? row.kb : null } : null));
+  return isRecord(value) ? { files: read(value.files), named: read(value.named) } : { files: [], named: [] };
+}
 export const removeBot = (id: string, closeSession: boolean) => botsRequest("/remove", { id, closeSession });
 export const pauseBot = (id: string, paused: boolean) => botsRequest("/pause", { id, paused });
 /** Without `when` the bot does it now, or as soon as it is free. */
@@ -111,10 +130,15 @@ export async function fetchBotScreen(id: string, signal: AbortSignal): Promise<s
   const value = await botsRequest("/screen", { id }, signal);
   return isRecord(value) && Array.isArray(value.lines) ? value.lines.filter(isString) : [];
 }
-/** The end of a run's screen, with all of its agent's last reply. */
-export async function fetchBotOutput(runId: string): Promise<string[]> {
+/** What a run leaves to read: all of its agent's last reply, tables and code apart, and the end of its screen. */
+export interface BotOutput { lines: string[]; reply: { fixed: boolean; text: string }[] }
+export async function fetchBotOutput(runId: string): Promise<BotOutput> {
   const value = await botsRequest("/output", { id: runId });
-  return isRecord(value) && Array.isArray(value.lines) ? value.lines.filter(isString) : [];
+  if (!isRecord(value)) return { lines: [], reply: [] };
+  return {
+    lines: Array.isArray(value.lines) ? value.lines.filter(isString) : [],
+    reply: Array.isArray(value.reply) ? value.reply.flatMap((block: unknown) => (isRecord(block) && isString(block.text) ? [{ fixed: block.fixed === true, text: block.text }] : [])) : [],
+  };
 }
 export async function fetchBotCalendar(year: number, zone: string): Promise<BotDays> {
   const value = await botsRequest("/calendar", { year, zone });

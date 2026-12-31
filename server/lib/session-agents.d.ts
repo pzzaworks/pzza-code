@@ -131,6 +131,8 @@ export interface SessionAgentDefinition {
   resume: SessionAgentResume;
   prompt: SessionAgentPrompt;
   system?: SessionAgentSystem;
+  /** Starts the agent with the user's browser. */
+  browser?: { flag: string };
   install: readonly SessionAgentInstall[];
   detect: SessionAgentDetect;
   /** Another config folder (a second account), picked with this environment variable. */
@@ -151,6 +153,8 @@ export interface SessionAgentChoice {
   prompt?: string;
   /** Text for the agent's own system prompt, for an agent with `system`. */
   system?: string;
+  /** Starts it with the user's browser, for an agent with `browser`. */
+  browser?: true;
   /** The account folder the agent runs with (see validAgentAccount). */
   account?: string;
   /** A past conversation to reopen by its id (agents with resume.byId only). */
