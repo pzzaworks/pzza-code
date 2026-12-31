@@ -18,7 +18,7 @@ pub const AGENT_PORT: &str = "5190";
 // tmux decides whether a client speaks UTF-8 from the first set one of
 // LC_ALL / LC_CTYPE / LANG, and zsh's line editor reads the same variables. A
 // Finder/Dock launch carries none of them, so tmux would print `_` for every
-// non-ASCII glyph (Turkish letters, box drawing) in a local session. Hand
+// non-ASCII glyph (accented letters, box drawing) in a local session. Hand
 // children a UTF-8 locale when the environment has none; an explicit locale,
 // UTF-8 or not, is the user's choice and left alone.
 pub fn utf8_locale_env() -> Option<(&'static str, &'static str)> {

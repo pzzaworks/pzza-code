@@ -31,6 +31,8 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
   let stopped = false;
   let listening = null;
   let sending = null;
+  /** The name and the picture on their way to Telegram, and why one is not there yet. */
+  const dressing = {}, troubles = {};
   const abort = new AbortController();
   const outbox = [];
   const me = () => bots.snapshot().bots.find(bot => bot.id === botId);
@@ -63,6 +65,7 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
   /** What bots.js reports of this bot: a run that ended, or one that stopped to ask. */
   function news(item) {
     if (!token || stopped) return;
+    void rename();
     outbox.push(() => tell(item));
     if (outbox.length > OUTBOX) outbox.shift();
     void flush();
@@ -233,9 +236,48 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
   /** Whether it has the bot's name and picture, and whether Telegram shows them yet. */
   function face() {
     const bot = me();
-    return { on: link.face, done: !link.face || !bot || (link.worn.name === cut(bot.name, NAME_MAX) && link.worn.picture === pictureOf(bot)) };
+    const done = !link.face || !bot || (link.worn.name === cut(bot.name, NAME_MAX) && link.worn.picture === pictureOf(bot));
+    const problem = [troubles.name, troubles.picture].filter(Boolean).join(" ");
+    return { on: link.face, done, ...(problem && !done ? { problem } : {}) };
   }
-  function pickFace(on) { link.face = on; keep(); }
+  function pickFace(on) { link.face = on; keep(); if (on) void rename(); }
+  /**
+   * Gives Telegram the name or the picture. It takes a new one only so often,
+   * so a refused one goes out again once it may. Resolves after the first try.
+   */
+  function dress(what, wanted, change) {
+    if (!token || stopped) return Promise.resolve();
+    return dressing[what] ??= new Promise(tried => {
+      void (async () => {
+        for (let tries = 0; !stopped;) {
+          const value = wanted();
+          if (!link.face || !value || link.worn[what] === value) { delete troubles[what]; return; }
+          try {
+            await change(value);
+            if (stopped) return;
+            link.worn = { ...link.worn, [what]: value };
+            keep();
+          } catch (error) {
+            if (stopped) return;
+            if (error.code >= 400 && error.code < 500 && error.code !== 429) { troubles[what] = `Telegram did not take its ${what}: ${error.message}`; return; }
+            const pause = error.retryAfter ? error.retryAfter * 1000 : Math.min(3600000, 60000 * 2 ** tries++);
+            troubles[what] = `${error.code === 429 ? `Telegram lets a bot change its ${what} only so often.` : `Its ${what} did not reach Telegram.`} It goes out again by itself, ${clock(now() + pause)}.`;
+            log(`PzzaCode agent: Telegram did not take a bot's ${what} yet (${error.message})`);
+            tried();
+            await sleep(pause, abort.signal);
+          }
+        }
+      })().finally(() => { dressing[what] = null; tried(); });
+    });
+  }
+  const rename = () => dress("name", () => { const bot = me(); return bot && cut(bot.name, NAME_MAX); }, async name => {
+    // The user may have given it in Telegram already; asking costs nothing, a change counts.
+    if ((await call(token, "getMyName"))?.name !== name) await call(token, "setMyName", { name });
+  });
+  /** What the window drew last. */
+  let drawn = null;
+  const repaint = () => dress("picture", () => { const bot = me(); return bot && drawn?.picture === pictureOf(bot) ? drawn.picture : null; },
+    () => call(token, "setMyProfilePhoto", { photo: { type: "static", photo: "attach://face" } }, { files: { face: drawn.bytes }, timeoutMs: 25000 }));
   /** The window draws the picture, since the mascots are drawn there; what is already right is not sent again. */
   async function wearFace({ picture, photo }) {
     const bot = me();
@@ -243,27 +285,15 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
     if (!link.face || !bot || pictureOf(bot) !== picture) return;
     const bytes = typeof photo === "string" && photo.length < PHOTO_MAX * 1.4 ? Buffer.from(photo, "base64") : Buffer.alloc(0);
     if (bytes.length > PHOTO_MAX || bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) throw new LinkError("That is not a JPEG picture.");
-    const name = cut(bot.name, NAME_MAX);
-    const steps = [
-      ["name", name, () => call(token, "setMyName", { name })],
-      ["picture", picture, () => call(token, "setMyProfilePhoto", { photo: { type: "static", photo: "attach://face" } }, { files: { face: bytes }, timeoutMs: 25000 })],
-    ];
-    let failed = null;
-    for (const [what, value, change] of steps) {
-      if (link.worn[what] === value) continue;
-      try { await change(); } catch (error) { failed ??= error; continue; }
-      if (stopped) return;
-      link.worn = { ...link.worn, [what]: value };
-      keep();
-    }
-    if (failed) throw new LinkError(failed.code === 429 ? "Telegram lets a bot change its name and picture only so often. Try again later." : `Telegram did not take the new name or picture: ${failed.message}`, 503);
+    drawn = { picture, bytes };
+    await Promise.all([rename(), repaint()]);
   }
 
   return {
     link, news, face, pickFace, wearFace,
     status: () => ({ bot: botId, username: link.username, owner: link.owner.name, problem, face: face() }),
     listening: () => listening !== null,
-    begin: () => { if (token && !stopped) listening ??= listen().finally(() => { listening = null; }); },
+    begin: () => { void rename(); if (token && !stopped) listening ??= listen().finally(() => { listening = null; }); },
     greet: () => help(me()),
     /** Ends it here; `goodbye` is said in the chat first. */
     async disconnect(goodbye) {

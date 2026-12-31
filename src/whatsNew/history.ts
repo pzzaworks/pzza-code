@@ -702,7 +702,7 @@ export const HISTORY: readonly Written[] = [
   },
   {
     version: "0.2.22", date: "2026-09-06", stories: [], small: [
-      ["text", "Turkish letters and box drawing show correctly in local sessions"],
+      ["text", "Accented letters and box drawing show correctly in local sessions"],
       ["gauge", "An expired Claude sign-in is explained instead of showing a code"],
       ["bot", "Claude accounts in other config folders are found"],
     ],

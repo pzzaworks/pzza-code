@@ -309,6 +309,35 @@ test("a Telegram bot has the name and picture of its bot", async () => {
   await telegram.stop();
 });
 
+test("a name Telegram refuses for now goes out again by itself, without the window", async () => {
+  const waits = [];
+  let release = () => {}, refuse = true;
+  const { telegram, phone, add, kept, ids } = setup({ wait: (ms) => { waits.push(ms); return new Promise(resolve => { release = resolve; }); } });
+  add("Nightwatch");
+  const { call } = phone;
+  phone.call = async (token, method, ...rest) => { if (method === "setMyName" && refuse) throw new TelegramError("Too Many Requests: retry after 5000", 429, 5000); return call(token, method, ...rest); };
+  await telegram.start();
+  await until(() => waits.length === 1, "it waits as long as Telegram said");
+  assert.equal(waits[0], 5000000);
+  assert.match(telegram.status().bots[0].face.problem, /only so often.*goes out again by itself/);
+  refuse = false;
+  release();
+  await until(() => kept.links[ids.Nightwatch].worn.name === "Nightwatch", "the name arrives");
+  assert.equal(telegram.status().bots[0].face.problem, undefined);
+  await telegram.stop(50);
+});
+
+test("a name the user gave it in Telegram is not set again", async () => {
+  const { telegram, phone, add, kept, ids } = setup();
+  add("Nightwatch");
+  const { call } = phone;
+  phone.call = async (token, method, ...rest) => (method === "getMyName" ? { name: "Nightwatch" } : call(token, method, ...rest));
+  await telegram.start();
+  await until(() => kept.links[ids.Nightwatch].worn.name === "Nightwatch", "it is known");
+  assert.ok(!phone.calls.some(([method]) => method === "setMyName"));
+  await telegram.stop();
+});
+
 test("a picture travels to Telegram as a file its parameters point at", async (t) => {
   const asked = [];
   t.mock.method(globalThis, "fetch", async (url, options) => { asked.push([url, options]); return { json: async () => ({ ok: true, result: true }) }; });
@@ -370,7 +399,8 @@ test("one click: the manager makes the bot and its token reaches this PzzaCode o
     await relay.onUpdate(start(code));
     const offer = asked.findLast(([method]) => method === "sendMessage")[1];
     assert.ok(offer.text.includes(first.check), "both show the same letters");
-    assert.match(offer.reply_markup.keyboard[0][0].request_managed_bot.suggested_username, /^pzzacode_[0-9a-f]{8}_bot$/);
+    assert.match(offer.reply_markup.keyboard[0][0].request_managed_bot.suggested_username, /^nightwatch_[0-9a-f]{8}_bot$/);
+    assert.equal(offer.reply_markup.keyboard[0][0].request_managed_bot.suggested_name, "Nightwatch");
     // Someone else with the same link gets nothing.
     await relay.onUpdate(start(code, { ...OWNER, id: 66 }));
     await relay.onUpdate(made({ ...OWNER, id: 66 }));
@@ -386,12 +416,20 @@ test("one click: the manager makes the bot and its token reaches this PzzaCode o
 });
 
 test("the relay gives a token only to the secret behind the code, and forgets it", async () => {
-  await withRelay(async ({ relay, address }) => {
+  await withRelay(async ({ relay, asked, address }) => {
     const { createHash, randomBytes } = await import("node:crypto");
     const secret = randomBytes(32).toString("base64url");
     const code = createHash("sha256").update(secret).digest("base64url");
     const claim = (key, method = "GET") => fetch(`${address}/claim`, { method, headers: { Authorization: `Bearer ${key}` } });
+    const offer = (name) => fetch(`${address}/claim`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify({ name }) });
+    const asks = () => asked.findLast(([method]) => method === "sendMessage")[1].reply_markup.keyboard[0][0].request_managed_bot;
+    assert.equal((await offer(7)).status, 400);
     await relay.onUpdate(start(code));
+    assert.match(asks().suggested_username, /^pzzacode_[0-9a-f]{8}_bot$/, "an app that gives no name gets the old one");
+    assert.equal((await offer(" 2 Zo\u00eb's very long night shift helper \n")).status, 204);
+    await relay.onUpdate(start(code));
+    assert.equal(asks().suggested_name, "2 Zo\u00eb's very long night shift helper");
+    assert.match(asks().suggested_username, /^zoe_s_very_long_nig_[0-9a-f]{8}_bot$/);
     assert.equal((await claim(secret)).status, 204);
     await relay.onUpdate(made());
     assert.equal((await claim(code)).status, 204, "the code from the link is not the secret");

@@ -103,11 +103,11 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
     const other = [...chats].find(([, chat]) => chat.link.username === me.username)?.[0];
     if (other) throw new LinkError(`@${me.username} already belongs to ${named(other)?.name ?? "another bot"}. Every bot needs one of its own.`, 409);
     if (hook?.url) throw new LinkError("Another service already uses this bot. Make a new one for PzzaCode.", 409);
-    return me.username;
+    return { username: me.username, name: typeof me.first_name === "string" ? me.first_name : null };
   }
 
   /** The new bot's owner is whoever opens it with the code from this screen. */
-  async function awaitOwner(current, candidate, username) {
+  async function awaitOwner(current, candidate, { username, name }) {
     const code = crypto.randomBytes(24).toString("base64url");
     Object.assign(current, { step: "start", username, url: `https://t.me/${username}?start=${code}` });
     const { signal } = current.abort;
@@ -132,7 +132,7 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
         const owner = { id: message.from.id, name: [message.from.first_name, message.from.last_name].filter(part => typeof part === "string").join(" ").slice(0, 100) };
         pairing = null;
         // A bot the user made has a name and picture of their choosing already.
-        const chat = open(current.bot, { username, owner, offset, face: current.way !== "own", worn: { name: null, picture: null } }, candidate);
+        const chat = open(current.bot, { username, owner, offset, face: current.way !== "own", worn: { name, picture: null } }, candidate);
         keep();
         await chat.greet().catch(() => {});
         chat.begin();
@@ -143,9 +143,9 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
 
   async function connectOwn(bot, candidate) {
     if (typeof candidate !== "string" || !BOT_TOKEN.test(candidate.trim())) throw new LinkError("That is not a bot token. It looks like 123456789:AAE… and BotFather shows it once the bot is made.");
-    const username = await checkedBot(candidate.trim());
+    const made = await checkedBot(candidate.trim());
     const current = openPairing({ bot, way: "own", step: "start" });
-    follow(current, () => awaitOwner(current, candidate.trim(), username));
+    follow(current, () => awaitOwner(current, candidate.trim(), made));
   }
 
   const ask = (route, options = {}) => request(`${relay}${route}`, { redirect: "error", ...options });
@@ -158,13 +158,15 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
   }
 
   async function connectManaged(bot) {
-    const username = await manager();
-    if (!username) throw new LinkError("One-click connecting is out of reach right now. You can connect a bot of your own instead.", 503);
     // Telegram and the manager only see the code; the token goes to whoever holds the secret behind it.
     const secret = crypto.randomBytes(32).toString("base64url");
     const code = sha(secret).toString("base64url");
-    const current = openPairing({ bot, way: "managed", step: "create", url: `https://t.me/${username}?start=${code}`, check: checkWord(code) });
     const headers = { Authorization: `Bearer ${secret}` };
+    // The name the manager offers for the new bot. Without it the name is changed once the bot is there.
+    const offer = ask("/claim", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ name: named(bot).name }), signal: AbortSignal.timeout(6000) }).catch(() => {});
+    const [username] = await Promise.all([manager(), offer]);
+    if (!username) throw new LinkError("One-click connecting is out of reach right now. You can connect a bot of your own instead.", 503);
+    const current = openPairing({ bot, way: "managed", step: "create", url: `https://t.me/${username}?start=${code}`, check: checkWord(code) });
     follow(current, async () => {
       while (pairing === current) {
         if (now() > current.until) throw new LinkError("The bot was not made in time. Try again.");
@@ -174,9 +176,9 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
         if (response?.status !== 200) { await sleep(response?.status === 204 ? 200 : 4000, signal); continue; }
         const given = (await response.json().catch(() => null))?.token;
         if (typeof given !== "string" || !BOT_TOKEN.test(given)) throw new LinkError("The new bot could not be read. Try again.");
-        const name = await checkedBot(given);
+        const made = await checkedBot(given);
         void ask("/claim", { method: "DELETE", headers, signal: AbortSignal.timeout(10000) }).catch(() => {});
-        return awaitOwner(current, given, name);
+        return awaitOwner(current, given, made);
       }
     });
   }

@@ -55,7 +55,7 @@ export function BotsToday() {
               <li key={run.id}>
                 <BotFace agent={bot.agent.id} mascot={bot.mascot} color={bot.color} mood="waiting" size={34} />
                 <button type="button" className="bot-line" onClick={() => go({ kind: "bot", id: bot.id })}><strong>{bot.name}</strong><span>{run.note ?? "It stopped to ask something."}</span></button>
-                <button type="button" className="btn btn-sm" onClick={() => void act(async () => { openBotSession(bot); useBotsUi.getState().close(); })}>Answer</button>
+                <button type="button" className="btn btn-sm" onClick={() => void act(async () => { await openBotSession(bot); useBotsUi.getState().close(); })}>Answer</button>
               </li>
             ))}
           </ul>

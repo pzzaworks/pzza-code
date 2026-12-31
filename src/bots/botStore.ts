@@ -6,8 +6,8 @@ import { fetchBots, type Bot, type BotAgent, type BotFields, type BotJob, type B
 // shows. The agent owns the data: every action goes there first and the list
 // is read again right after it.
 
-interface BotsState { loaded: boolean; error: string | null; rev: string | null; system: string; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
-export const useBots = create<BotsState>(() => ({ loaded: false, error: null, rev: null, system: "", bots: [], jobs: [], runs: [] }));
+interface BotsState { loaded: boolean; error: string | null; rev: string | null; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
+export const useBots = create<BotsState>(() => ({ loaded: false, error: null, rev: null, bots: [], jobs: [], runs: [] }));
 
 let reading: Promise<void> | null = null;
 export function refreshBots(): Promise<void> {

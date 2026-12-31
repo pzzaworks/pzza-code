@@ -15,7 +15,7 @@ export interface BotFields {
   /** "" is this device. */
   host: string;
   cwd: string;
-  /** Standing instructions, told at the start of every conversation. */
+  /** Its system prompt. */
   brief: string;
   /** keep: one conversation that goes on; fresh: every run starts a new one. */
   memory: "keep" | "fresh";
@@ -41,8 +41,7 @@ export interface BotRun {
 export interface BotPast { id: string; botId: string; state: BotRunState; startedAt: number; endedAt: number; prompt: string; said: string | null }
 /** How many runs each bot had on a day and how many of them went wrong, by day ("2026-12-30") and bot. */
 export type BotDays = Map<string, Map<string, { runs: number; failed: number }>>;
-/** `system` is the system prompt every bot has, before its own (`brief`). */
-export interface BotList { rev: string; system: string; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
+export interface BotList { rev: string; bots: Bot[]; jobs: BotJob[]; runs: BotRun[] }
 
 const STATES: readonly BotRunState[] = ["queued", "starting", "working", "waiting", "done", "failed", "stopped", "missed"];
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -85,7 +84,7 @@ export async function fetchBots(rev: string | null): Promise<BotList | null> {
   const value = await botsRequest(rev ? `?since=${encodeURIComponent(rev)}` : "", undefined, AbortSignal.timeout(8000));
   if (!isRecord(value) || !isString(value.rev)) throw new Error("Bots are unavailable right now.");
   if (!Array.isArray(value.bots)) return null;
-  return { rev: value.rev, system: isString(value.system) ? value.system : "", bots: list(value.bots, readBot), jobs: list(value.jobs, readJob), runs: list(value.runs, readRun) };
+  return { rev: value.rev, bots: list(value.bots, readBot), jobs: list(value.jobs, readJob), runs: list(value.runs, readRun) };
 }
 
 export async function saveBot(fields: BotFields, id?: string): Promise<string> {
@@ -93,7 +92,12 @@ export async function saveBot(fields: BotFields, id?: string): Promise<string> {
   if (!isRecord(value) || !isString(value.id)) throw new Error("The bot could not be saved.");
   return value.id;
 }
-export const saveSharedSystem = (system: string) => botsRequest("/system", { system });
+/** The bot's session, started when it has none. */
+export async function startBotSession(id: string): Promise<string> {
+  const value = await botsRequest("/open", { id });
+  if (!isRecord(value) || !isString(value.session)) throw new Error("Its session could not be opened.");
+  return value.session;
+}
 export const removeBot = (id: string, closeSession: boolean) => botsRequest("/remove", { id, closeSession });
 export const pauseBot = (id: string, paused: boolean) => botsRequest("/pause", { id, paused });
 /** Without `when` the bot does it now, or as soon as it is free. */

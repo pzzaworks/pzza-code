@@ -12,7 +12,7 @@ import { botPhoto } from "./portrait";
 export interface TelegramChat {
   bot: string; username: string; owner: string; problem: string | null;
   /** Whether its Telegram bot has the bot's name and picture; done once Telegram shows them. */
-  face: { on: boolean; done: boolean };
+  face: { on: boolean; done: boolean; problem: string | null };
 }
 export interface TelegramPairing {
   bot: string;
@@ -43,7 +43,7 @@ function readChat(value: unknown): TelegramChat[] {
   if (!isRecord(value)) return [];
   const bot = text(value.bot), username = text(value.username);
   if (!bot || !username) return [];
-  return [{ bot, username, owner: text(value.owner) ?? "", problem: text(value.problem), face: isRecord(value.face) ? { on: value.face.on === true, done: value.face.done === true } : { on: false, done: true } }];
+  return [{ bot, username, owner: text(value.owner) ?? "", problem: text(value.problem), face: isRecord(value.face) ? { on: value.face.on === true, done: value.face.done === true, problem: text(value.face.problem) } : { on: false, done: true, problem: null } }];
 }
 function readPairing(value: unknown): TelegramPairing | null {
   if (!isRecord(value)) return null;
@@ -86,6 +86,8 @@ export async function pickFace(bot: string, on: boolean): Promise<void> { sent.d
 export async function retryFace(bot: string): Promise<void> { sent.delete(bot); await refreshTelegram(); }
 
 export async function refreshTelegram(ways = false): Promise<void> {
+  // One the agent neither has nor waits with, as after a restart, is drawn for it again.
+  for (const { bot, face } of useTelegram.getState().chats) if (!face.done && !face.problem) sent.delete(bot);
   // An agent that does not answer already shows as the window's own error.
   await telegramRequest(ways ? "?ways" : "").then(take).catch(() => {});
 }

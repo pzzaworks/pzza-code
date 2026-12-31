@@ -66,18 +66,17 @@ test("an interval keeps its rhythm and never replays what it missed", () => {
 
 test("a session name comes from any bot name", () => {
   assert.equal(botSessionName("Gece Bekçisi"), "Gece Bekcisi");
-  assert.equal(botSessionName("Işık"), "Isik");
+  assert.equal(botSessionName("Zo\u00eb \u0131"), "Zoe i");
   assert.equal(botSessionName("夜"), "Bot");
   assert.equal(botSessionName("pzza-quick-chat"), "Bot pzza-quick-chat");
 });
 
 test("an agent without a system prompt reads it once, and never before a slash command", () => {
   const bot = { agent: { id: "opencode" }, brief: "Never commit." };
-  assert.equal(botMessage(bot, "", "Run the tests", true), "Your standing instructions: Never commit.\n\nYour task now: Run the tests");
-  assert.equal(botMessage(bot, "Be brief.", "Run the tests", true), "Your standing instructions: Be brief.\n\nNever commit.\n\nYour task now: Run the tests");
-  assert.equal(botMessage(bot, "", "Run the tests", false), "Run the tests");
-  assert.equal(botMessage(bot, "", "/review", true), "/review");
-  assert.equal(botMessage({ ...bot, agent: { id: "claude" } }, "Be brief.", "Run the tests", true), "Run the tests");
+  assert.equal(botMessage(bot, "Run the tests", true), "Your standing instructions: Never commit.\n\nYour task now: Run the tests");
+  assert.equal(botMessage(bot, "Run the tests", false), "Run the tests");
+  assert.equal(botMessage(bot, "/review", true), "/review");
+  assert.equal(botMessage({ ...bot, agent: { id: "claude" } }, "Run the tests", true), "Run the tests");
 });
 
 test("a message cannot leave the bracketed paste or reach the script text", () => {
@@ -119,11 +118,9 @@ function setup({ time = at(2026, 12, 30, 8), store, onNews } = {}) {
   return { bots, clock, world, step, runs, add };
 }
 
-test("every bot has the shared system prompt before its own, and a change begins a new conversation", async () => {
+test("a changed system prompt begins a new conversation, the same one does not", async () => {
   const { bots, world, step, add } = setup();
   const id = add({ brief: "- Never commit.\n- Never push." });
-  bots.handle("/bots/system", { system: " Be brief. " });
-  assert.equal(bots.snapshot().system, "Be brief.");
   const work = async (prompt) => {
     bots.handle("/bots/ask", { id, prompt });
     await bots.tick();
@@ -133,16 +130,61 @@ test("every bot has the shared system prompt before its own, and a change begins
     await step();
   };
   await work("Run the tests");
-  assert.deepEqual([world.calls[0][1].agent.system, world.calls[0][1].agent.prompt], ["Be brief.\n\n- Never commit.\n- Never push.", "Run the tests"], "lines in it do not keep the order off the command line");
-  bots.handle("/bots/system", { system: "Be brief." });
+  assert.deepEqual([world.calls[0][1].agent.system, world.calls[0][1].agent.prompt], ["- Never commit.\n- Never push.", "Run the tests"], "lines in it do not keep the order off the command line");
+  add({ id, brief: "- Never commit.\n- Never push." });
   await work("Again");
   assert.equal(world.calls.at(-1)[0], "paste", "the same text changes nothing");
-  bots.handle("/bots/system", { system: "" });
+  add({ id, brief: "Never push." });
   await work("Once more");
   const last = world.calls.at(-1);
-  assert.deepEqual([last[0], last[1].agent.system, last[1].agent.session], ["create", "- Never commit.\n- Never push.", undefined]);
-  assert.throws(() => bots.handle("/bots/system", { system: "x".repeat(8001) }), /at most 8000/);
-  assert.throws(() => bots.handle("/bots/system", {}), /system prompt/);
+  assert.deepEqual([last[0], last[1].agent.system, last[1].agent.session], ["create", "Never push.", undefined]);
+  assert.throws(() => add({ id, brief: "x".repeat(8001) }), /at most 8000/);
+});
+
+test("a system prompt all bots had becomes part of each bot's own", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pzza-bots-"));
+  try {
+    const file = path.join(folder, "bots.json");
+    const bot = (id, brief) => ({ id, name: id, agent: { id: "claude", mode: "default" }, host: "", cwd: "/work", brief, memory: "keep", createdAt: 1 });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, system: "Be brief.", bots: [bot("One", "Never push."), bot("Two", "")], jobs: [], runs: [] }));
+    const state = createBotStore(file).load();
+    assert.deepEqual([state.bots.map(item => item.brief), "system" in state], [["Be brief.\n\nNever push.", "Be brief."], false]);
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("a session is opened for a bot that has none, and its first order goes there", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add({ brief: "Never push." });
+  const both = await Promise.all([bots.handle("/bots/open", { id }), bots.handle("/bots/open", { id })]);
+  assert.deepEqual(both, [{ session: "Nightwatch" }, { session: "Nightwatch" }]);
+  assert.deepEqual(world.calls.map(([what]) => what), ["create"], "asked twice, started once");
+  assert.deepEqual(world.calls[0][1].agent, { id: "claude", mode: "default", system: "Never push." });
+  assert.equal(bots.snapshot().bots[0].session, "Nightwatch");
+  bots.handle("/bots/ask", { id, prompt: "Run the tests" });
+  await bots.tick(); await step();
+  assert.deepEqual(world.calls.at(-1), ["paste", "Nightwatch", "Run the tests"]);
+  world.sessions.clear();
+  await bots.handle("/bots/open", { id });
+  assert.equal(world.calls.at(-1)[0], "create", "a closed one is started again");
+  world.down = true;
+  await assert.rejects(bots.handle("/bots/open", { id }), /does not answer/);
+});
+
+test("an agent without a system prompt of its own reads it with the first order in an opened session", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add({ brief: "Never push.", agent: { id: "opencode", mode: "default" } });
+  await bots.handle("/bots/open", { id });
+  const told = async (prompt) => {
+    const before = world.calls.length;
+    bots.handle("/bots/ask", { id, prompt });
+    for (let turn = 0; turn < 4 && world.calls.length === before; turn++) await step();
+    Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9 + before, screen: ["Done."] });
+    await step(); await step();
+    return world.calls.at(-1)[2];
+  };
+  assert.equal(await told("/models"), "/models");
+  assert.equal(await told("Lint"), "Your standing instructions: Never push.\n\nYour task now: Lint", "a slash command goes alone, so it is read after that");
+  assert.equal(await told("Run the tests"), "Run the tests");
 });
 
 test("asking a bot starts its session, and the next message goes to the same one", async () => {

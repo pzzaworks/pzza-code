@@ -52,10 +52,6 @@ test("a bot is made, changed, given a schedule and deleted by its name", async (
   bot = await call("get_bot", { bot: bot.id });
   assert.deepEqual([bot.agent, bot.color, bot.systemPrompt], [{ id: "codex", mode: "default" }, "white", "Never push."]);
 
-  await call("set_shared_system_prompt", { systemPrompt: "Be brief." });
-  bot = await call("get_bot", { bot: bot.id });
-  assert.deepEqual([bot.sharedSystemPrompt, bot.systemPrompt], ["Be brief.", "Never push."]);
-
   const { jobId } = await call("ask_bot", { bot: "Night Shift", prompt: "Run the tests", when: { kind: "weekly", time: "02:00", days: ["mon", "fri"], zone: "Europe/Istanbul" }, catchUp: false });
   const changed = await call("update_bot_job", { job: jobId, enabled: false });
   assert.deepEqual([changed.enabled, changed.nextAt, changed.when], [false, null, { kind: "weekly", time: "02:00", days: ["mon", "fri"], zone: "Europe/Istanbul" }]);

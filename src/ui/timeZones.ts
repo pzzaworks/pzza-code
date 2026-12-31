@@ -23,7 +23,7 @@ function named(zone: string, timeZoneName: "shortOffset" | "longGeneric", at: Da
 
 function optionOf(zone: string, at: Date): Option {
   const offset = zone === "UTC" ? "GMT" : named(zone, "shortOffset", at);
-  // "Pacific Time", "Türkiye Time": how people look for a zone whose city they do not think of.
+  // "Pacific Time", "Japan Time": how people look for a zone whose city they do not think of.
   const name = zone === "UTC" ? "Coordinated Universal Time" : named(zone, "longGeneric", at);
   return { value: zone, label: cityOf(zone), sub: [offset, name].filter(Boolean).join(", "), group: zone.includes("/") ? zone.split("/")[0] : "Universal" };
 }

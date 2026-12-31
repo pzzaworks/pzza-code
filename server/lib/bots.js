@@ -64,7 +64,7 @@ function onlyKeys(value, keys) {
 
 /** A session name from a bot's name: letters of any alphabet with an ASCII base keep it. */
 export function botSessionName(name) {
-  const ascii = name.replace(/ı/g, "i").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const ascii = name.replace(/\u0131/g, "i").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
   const clean = ascii.replace(/[^A-Za-z0-9_ -]+/g, " ").replace(/\s+/g, " ").trim().replace(/^-+/, "").trim();
   return clean && !clean.startsWith("pzza-") ? clean : `Bot ${clean}`.trim();
 }
@@ -103,18 +103,14 @@ function readPrompt(value) {
   return prompt;
 }
 
-/** A bot's whole system prompt: the one every bot has, then its own (`brief`). */
-export const botSystem = (bot, shared) => [shared, bot.brief].filter(Boolean).join("\n\n");
-
 /**
  * What the agent is told. One that cannot be started with a system prompt
  * reads it at the start of a new conversation instead, once. A slash command
  * goes alone, or the agent would read it as text.
  */
-export function botMessage(bot, shared, prompt, opening) {
-  const system = botSystem(bot, shared);
-  if (!opening || !system || agentTakesSystem(sessionAgent(bot.agent.id)) || /^[/$!]/.test(prompt)) return prompt;
-  return `Your standing instructions: ${system}\n\nYour task now: ${prompt}`;
+export function botMessage(bot, prompt, opening) {
+  if (!opening || !bot.brief || agentTakesSystem(sessionAgent(bot.agent.id)) || /^[/$!]/.test(prompt)) return prompt;
+  return `Your standing instructions: ${bot.brief}\n\nYour task now: ${prompt}`;
 }
 
 /** The agent in a session's foreground, from its activity row. */
@@ -144,7 +140,7 @@ function savedBot(value) {
       id: value.id, ...fields, paused: value.paused === true, createdAt: value.createdAt,
       session: typeof value.session === "string" && value.session ? value.session : null,
       conversation: validAgentSessionId(sessionAgent(fields.agent.id), value.conversation) ? value.conversation : null,
-      renew: value.renew === true,
+      renew: value.renew === true, untold: value.untold === true,
     };
   } catch { return null; }
 }
@@ -184,14 +180,20 @@ export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
       } catch (error) {
         // An unreadable file is kept aside, never overwritten by an empty list.
         if (error.code !== "ENOENT") { try { fs.renameSync(file, `${file}.unreadable-${Date.now()}`); } catch { /* left in place */ } }
-        return { system: "", bots: [], jobs: [], runs: [] };
+        return { bots: [], jobs: [], runs: [] };
       }
       const list = (key, read) => (isObject(value) && Array.isArray(value[key]) ? value[key].map(read).filter(Boolean) : []);
       const bots = list("bots", savedBot);
       for (const bot of bots) bot.mascot ??= freeLook(bots, () => 0).mascot;
       const known = new Set(bots.map(bot => bot.id));
-      const system = isObject(value) && typeof value.system === "string" ? pasteText(value.system).slice(0, BOT_LIMITS.brief) : "";
-      return { system, bots, jobs: list("jobs", savedJob).filter(job => known.has(job.botId)), runs: list("runs", savedRun).filter(run => known.has(run.botId)) };
+      // 0.3.31 had one more system prompt for all bots; each keeps it as part of its own.
+      const common = isObject(value) && typeof value.system === "string" ? pasteText(value.system) : "";
+      if (common) for (const bot of bots) {
+        const brief = [common, bot.brief].filter(Boolean).join("\n\n");
+        if (brief.length <= BOT_LIMITS.brief) bot.brief = brief;
+        else console.error(`PzzaCode agent: ${bot.name} has no room for the system prompt all bots had`);
+      }
+      return { bots, jobs: list("jobs", savedJob).filter(job => known.has(job.botId)), runs: list("runs", savedRun).filter(run => known.has(run.botId)) };
     },
     save(state) {
       const next = `${file}.${process.pid}.tmp`;
@@ -212,7 +214,6 @@ const DEVICE = {
 /** `onNews` hears of a run that ended or stopped to ask, for whoever has no window to show it; `onGone` of a deleted bot. */
 export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, onGone = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random } = {}) {
   const state = store.load();
-  state.system ??= "";
   // Answers carry this, so an unchanged list is not sent (or drawn) again.
   const boot = crypto.randomUUID();
   let revision = 1;
@@ -326,6 +327,59 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- starting
 
+  /** Types an order into the bot's session. After a slash command its system prompt still waits to be read. */
+  async function say(bot, prompt, opening) {
+    const message = botMessage(bot, prompt, opening);
+    await device.paste(bot.host, bot.session, message);
+    bot.untold = opening && message === prompt;
+    changed();
+  }
+
+  /** The conversation a bot goes on with in a new session, or null when it begins another. */
+  const lastConversation = (bot) => (bot.memory === "keep" && !bot.renew && bot.conversation && sessionAgent(bot.agent.id).resume.byId ? bot.conversation : null);
+
+  /** Starts a bot's agent in a session of its own, with its first order when that goes on the command line. */
+  async function begin(bot, output, reopen, order) {
+    // Its own earlier session makes room; the conversation stays in the
+    // agent's history (Agent sessions).
+    const exists = bot.session !== null && output.some(row => row.session === bot.session);
+    if (exists) await device.close(bot.session, bot.host);
+    const taken = new Set(output.map(row => row.session));
+    if (exists) taken.delete(bot.session);
+    const base = botSessionName(bot.name);
+    let name = base;
+    for (let suffix = 2; taken.has(name); suffix++) name = `${base} ${suffix}`;
+    const system = agentTakesSystem(sessionAgent(bot.agent.id)) ? bot.brief : "";
+    const created = await device.create({
+      name, host: bot.host, cwd: bot.cwd,
+      agent: { ...bot.agent, ...(system ? { system } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
+    });
+    Object.assign(bot, { session: name, renew: false, untold: false, conversation: reopen });
+    return created;
+  }
+
+  /** The bot's session for the user to open: the one it has, else a new one where it waits for its first order. */
+  async function openSession(id) {
+    // Between two steps, so a job that begins now does not start another.
+    while (ticking) await ticking;
+    const work = (async () => {
+      const bot = requireBot(id);
+      const output = await device.output(bot.host).catch(() => null);
+      if (output === null) throw new BotError("Its device does not answer right now.", 503);
+      if (bot.session === null || !output.some(row => row.session === bot.session)) {
+        const reopen = lastConversation(bot);
+        await begin(bot, output, reopen, null);
+        // An agent that takes no system prompt reads it with the first order.
+        bot.untold = !reopen;
+        changed();
+      }
+      return { session: bot.session };
+    })();
+    const step = work.then(() => {}, () => {}).finally(() => { if (ticking === step) ticking = null; });
+    ticking = step;
+    return work;
+  }
+
   async function start(bot, run, view) {
     const { row, epoch, exists } = bot.session ? reading(view, bot.session) : { row: undefined, epoch: -1, exists: false };
     if (view.output === null) return mark(run, "queued", "Waiting for the device to answer.");
@@ -351,33 +405,20 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       }
       Object.assign(run, { state: "working", note: null, startedAt: now(), sentAt: now(), sawAgent: true });
       changed();
-      try { await device.paste(bot.host, bot.session, botMessage(bot, state.system, run.prompt, false)); }
+      try { await say(bot, run.prompt, bot.untold); }
       catch (error) { settle(run, "failed", error.message); }
       return;
     }
     Object.assign(run, { state: "starting", note: null, startedAt: now() });
     changed();
     try {
-      // The bot's own earlier session makes room; its conversation stays in
-      // the agent's history (Agent sessions).
-      if (exists) await device.close(bot.session, bot.host);
-      const taken = new Set((view.output ?? []).map(item => item.session));
-      if (exists) taken.delete(bot.session);
-      const base = botSessionName(bot.name);
-      let name = base;
-      for (let suffix = 2; taken.has(name); suffix++) name = `${base} ${suffix}`;
-      const reopen = bot.memory === "keep" && !bot.renew && bot.conversation && definition.resume.byId ? bot.conversation : null;
-      const system = botSystem(bot, state.system);
-      const message = botMessage(bot, state.system, run.prompt, !reopen);
+      const reopen = lastConversation(bot);
+      const message = botMessage(bot, run.prompt, !reopen);
       const line = message.replace(/\s*\n\s*/g, " ");
       // On the command line when the agent takes it there; otherwise typed once its input is ready.
       // An order of several lines is always typed, since a command line would join them into one.
-      const inline = !reopen && !/\n/.test(run.prompt) && (message === run.prompt || !/\n/.test(system)) && agentTakesPrompt(definition) && sessionPromptError(line) === null;
-      const created = await device.create({
-        name, host: bot.host, cwd: bot.cwd,
-        agent: { ...bot.agent, ...(system && agentTakesSystem(definition) ? { system } : {}), ...(reopen ? { session: reopen } : inline ? { prompt: line } : {}) },
-      });
-      Object.assign(bot, { session: name, renew: false, conversation: reopen });
+      const inline = !reopen && !/\n/.test(run.prompt) && (message === run.prompt || !/\n/.test(bot.brief)) && agentTakesPrompt(definition) && sessionPromptError(line) === null;
+      const created = await begin(bot, view.output ?? [], reopen, inline ? line : null);
       if (created.agentStarted === false) return settle(run, "failed", `${definition.label} could not be started in its session.`);
       // Working only once the agent is seen: until then its command may have failed.
       Object.assign(run, inline ? { sentAt: now() } : { unsent: true, reopened: !!reopen });
@@ -425,7 +466,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       Object.assign(run, { unsent: false, state: "working", note: null, sentAt: now() });
       watch.movedAt = now();
       changed();
-      try { await device.paste(bot.host, bot.session, botMessage(bot, state.system, run.prompt, !run.reopened)); }
+      try { await say(bot, run.prompt, !run.reopened || bot.untold); }
       catch (error) { settle(run, "failed", error.message); }
       return;
     }
@@ -536,13 +577,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- requests
 
-  const publicBot = ({ renew: _renew, ...bot }) => bot;
+  const publicBot = ({ renew: _renew, untold: _untold, ...bot }) => bot;
   // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
   const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, ...run }) => ({ ...run, output: tail.length > 0 });
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
   function snapshot(since) {
     const rev = `${boot}:${revision}`;
-    return since === rev ? { rev } : { rev, system: state.system, bots: state.bots.map(publicBot), jobs: state.jobs, runs: state.runs.map(publicRun) };
+    return since === rev ? { rev } : { rev, bots: state.bots.map(publicBot), jobs: state.jobs, runs: state.runs.map(publicRun) };
   }
 
   const handlers = {
@@ -553,7 +594,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false };
         state.bots.push(bot);
         changed();
         return { id: bot.id };
@@ -569,17 +610,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       changed();
       return { id: bot.id };
     },
-    // The system prompt every bot has, before its own.
-    "/bots/system": (body) => {
-      onlyKeys(body, ["system"]);
-      const system = readSystem(body.system);
-      if (system === state.system) return { ok: true };
-      state.system = system;
-      // As for a bot's own: a conversation keeps the one it began with, so the next run begins another.
-      for (const bot of state.bots) bot.renew = bot.session !== null;
-      changed();
-      return { ok: true };
-    },
+    "/bots/open": (body) => { onlyKeys(body, ["id"]); return openSession(body.id); },
     "/bots/remove": async (body) => {
       onlyKeys(body, ["id", "closeSession"]);
       const bot = requireBot(body.id);

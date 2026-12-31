@@ -32,7 +32,7 @@ export function TelegramPage({ own: startOwn }: { own?: string }) {
     return () => clearInterval(timer);
   }, [pairing]);
   const [title, text] = pairing && connecting ? (pairing.step === "create"
-    ? [`Make ${connecting.name}'s bot in Telegram`, `Any name will do: once it is connected it takes the name and picture of ${connecting.name}. Only you can write to it.`]
+    ? [`Make ${connecting.name}'s bot in Telegram`, `Its name is filled in, so you only tap Create. The picture of ${connecting.name} follows once it is connected, and only you can write to it.`]
     : [`Open @${pairing.username} and press Start`, `That tells PzzaCode this chat with ${connecting.name} is yours. It listens to nobody else after that.`])
     : pasting ? [`Give ${pasting.name} a bot you made`, "It keeps the name and picture you gave it, unless you say otherwise here."]
     : ["Text your bots from anywhere", "Each has a chat of its own: give it orders, hear when a job is done, and answer it when it waits for you."];
@@ -72,7 +72,7 @@ function Chat({ bot, onOwn, managed }: { bot: Bot; onOwn: () => void; managed: b
     await act(() => connectTelegram(bot.id));
     setBusy(false);
   };
-  const problem = chat?.problem ?? failure ?? faceProblem;
+  const problem = chat?.problem ?? failure ?? faceProblem ?? chat?.face.problem;
   return (
     <li>
       <BotFace agent={bot.agent.id} mascot={bot.mascot} color={bot.color} mood={chat ? "awake" : "asleep"} size={bot.mascot === "agent" ? 34 : 44} />
@@ -85,7 +85,7 @@ function Chat({ bot, onOwn, managed }: { bot: Bot; onOwn: () => void; managed: b
         <>
           <button type="button" className="btn" onClick={() => openTelegram(chatUrl(chat))}><TelegramMark size={14} />Open chat</button>
           <TaskMenu label={`More for ${bot.name} on Telegram`} title="More" actions={[
-            { id: "face", label: chat.face.on ? "Keep its own name and picture" : `Look like ${bot.name}`, icon: Palette, run: () => void act(() => pickFace(bot.id, !chat.face.on)) },
+            { id: "face", label: chat.face.on ? "Stop changing its name and picture" : `Use ${bot.name}'s name and picture`, icon: Palette, run: () => void act(() => pickFace(bot.id, !chat.face.on)) },
             { id: "disconnect", label: "Disconnect", icon: Unplug, danger: true, run: () => void act(() => disconnectTelegram(bot.id)) },
           ]}><Ellipsis size={15} aria-hidden="true" /></TaskMenu>
         </>

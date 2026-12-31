@@ -32,7 +32,6 @@ const PAST_FIRST = 5, PAST_STEP = 20, JOBS_FIRST = 5;
 const RUNS_KEPT = 30;
 
 export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
-  const shared = useBots((state) => state.system);
   const chat = useTelegram((state) => state.chats.find((item) => item.bot === bot.id));
   const reachable = useTelegram((state) => state.loaded);
   const runs = useBots((state) => state.runs).filter((run) => run.botId === bot.id);
@@ -80,7 +79,13 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
     });
     if (agreed && await act(() => removeBot(bot.id, true))) go({ kind: "today" });
   };
-  const open = () => void act(async () => { openBotSession(bot); useBotsUi.getState().close(); });
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    if (opening) return;
+    setOpening(true);
+    if (await act(() => openBotSession(bot))) useBotsUi.getState().close();
+    else setOpening(false);
+  };
   // Its chat, or the first step to one: that goes on in the Telegram page.
   const telegram = async () => {
     if (chat && !chat.problem) return openTelegram(chatUrl(chat));
@@ -92,7 +97,6 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
     : bot.paused ? "Paused. Its jobs wait until you wake it."
     : next?.nextAt ? `Asleep. Wakes ${untilWords(next.nextAt, now)}.` : "Asleep. Nothing planned.";
   const words = when ? scheduleWords(when, now) : "";
-  const system = [shared, bot.brief].filter(Boolean).join("\n\n");
 
   return (
     <div className="sw-scroll">
@@ -105,7 +109,7 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
           <p role="status">{status}</p>
         </div>
         <div className="sw-stage-actions">
-          {bot.session ? <button type="button" className="btn" onClick={open}><SquareTerminal size={14} aria-hidden="true" />Open session</button> : null}
+          <button type="button" className="btn" disabled={opening} title={bot.session ? undefined : `Start ${definition?.label ?? "its agent"} in a session of its own`} onClick={() => void open()}><SquareTerminal size={14} aria-hidden="true" />{opening ? "Opening…" : "Open session"}</button>
           {reachable ? <button type="button" className="btn" title={!chat ? `Give ${bot.name} a chat on Telegram` : chat.problem ?? `Open @${chat.username} in Telegram`} onClick={() => void telegram()}><TelegramMark size={14} /><span>{chat ? null : <span className="bot-connect">Connect </span>}Telegram</span></button> : null}
           <button type="button" className="btn" onClick={() => void act(() => pauseBot(bot.id, !bot.paused))} title={bot.paused ? "Let its jobs run again" : "Hold its jobs until you wake it"}>
             {bot.paused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}{bot.paused ? "Wake" : "Pause"}
@@ -124,10 +128,10 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
             <span title={bot.cwd}><Folder size={14} aria-hidden="true" />{compactPath(bot.cwd)}{bot.host ? <DeviceName host={bot.host} /> : null}</span>
             <span>{bot.memory === "keep" ? <MessagesSquare size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}{bot.memory === "keep" ? "Carries on its conversation" : "Starts fresh every time"}</span>
           </p>
-          {system ? <p className="bot-about-system" title={system}>System prompt: {system}</p> : null}
+          {bot.brief ? <p className="bot-about-system" title={bot.brief}>System prompt: {bot.brief}</p> : null}
         </div>
 
-        {active ? <Screen bot={bot} run={active} now={now} onStop={() => void act(() => stopRun(active.id))} onOpen={open} /> : null}
+        {active ? <Screen bot={bot} run={active} now={now} onStop={() => void act(() => stopRun(active.id))} onOpen={() => void open()} /> : null}
 
         <section aria-label={editedJob ? "Edit job" : `Ask ${bot.name}`}>
           <BotComposer inputRef={input} prompt={prompt} plan={plan} now={now} onPrompt={setPrompt} onPlan={setPlan} onSubmit={() => void submit()} scheduleOnly={!!editedJob}

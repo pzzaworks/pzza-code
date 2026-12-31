@@ -45,6 +45,22 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.32",
+    stories: [
+      {
+        title: "A Telegram bot that is itself from the start", text: "Connect a bot and Telegram already has its name filled in. Its picture follows, and a change Telegram puts off goes out later by itself.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "tomato", color: "#f7768e", mood: "awake" }, lines: [
+          { from: "me", text: "Who is this?" }, { from: "them", text: "Paperboy. I have the morning news at 08:45, and I answer you here." },
+        ] },
+      },
+    ],
+    small: [
+      ["terminal", "Open session is there for every bot: one that has not worked yet starts its agent and waits for you"],
+      ["text", "One system prompt per bot. The one for all bots is gone; if you wrote one, each bot keeps it in its own"],
+      ["bot", "The Telegram page says why a name or picture is not there yet, and when it goes out again"],
+    ],
+  },
+  {
     version: "0.3.31",
     stories: [
       {
@@ -54,7 +70,7 @@ export const WRITTEN: readonly Written[] = [
         ] },
       },
       {
-        title: "Give your bots a system prompt", text: "Say once who a bot is and what it must never do. One more is for every bot, such as the language they answer in.", open: "bots",
+        title: "Give your bots a system prompt", text: "Say once who a bot is and what it must never do. It keeps to that in every job.", open: "bots",
         picture: { kind: "chat", with: { mascot: "mushroom", color: "#7aa2f7", mood: "awake" }, lines: [
           { from: "me", text: "You look after this repository at night. Fix the code, never the test. Never push." }, { from: "them", text: "Fixed two failing tests in the code. The changes wait for you, not pushed." },
         ] },

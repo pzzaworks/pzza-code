@@ -3,6 +3,7 @@
 // that bot goes to the one PzzaCode that holds the secret behind the code.
 //
 //   PzzaCode  -> secret (random), code = sha256(secret)
+//   PzzaCode  -> POST /claim with the secret and the name to offer for the bot
 //   user      -> t.me/<manager>?start=<code>, makes the bot
 //   PzzaCode  -> GET /claim with the secret, answered with the token
 //   PzzaCode  -> DELETE /claim, and the token is gone here
@@ -16,14 +17,30 @@ const API = "https://api.telegram.org";
 const CLAIM_MS = 15 * 60000;
 const HOLD_MS = 25000;
 const CLAIMS_MAX = 5000, WAITERS_MAX = 500;
+const NAME_MAX = 64, USERNAME_MAX = 32, BODY_MAX = 1024;
 const CODE = /^[A-Za-z0-9_-]{43}$/;
 
 const codeOf = (secret) => crypto.createHash("sha256").update(secret).digest("base64url");
 const checkWord = (code) => crypto.createHash("sha256").update(`check:${code}`).digest("hex").slice(0, 4).toUpperCase();
 
+/** The name to offer for a new bot, or null. */
+function offeredName(body) {
+  let value;
+  try { value = JSON.parse(body)?.name; } catch { return null; }
+  return typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim().slice(0, NAME_MAX).trim() || null : null;
+}
+/** A free username that starts with the name: Telegram wants a letter first and "bot" at the end. */
+function usernameFor(name) {
+  const end = `_${crypto.randomBytes(4).toString("hex")}_bot`;
+  const start = name.normalize("NFKD").toLowerCase().replace(/\p{M}+/gu, "").replace(/[^a-z0-9]+/g, "_").replace(/^[_0-9]+/, "").slice(0, USERNAME_MAX - end.length).replace(/_+$/, "");
+  return `${start || "pzzacode"}${end}`;
+}
+
 export function createRelay({ token, request = fetch, now = Date.now, log = console.error, holdMs = HOLD_MS }) {
   /** code -> { userId, token, until } */
   const claims = new Map();
+  /** code -> { name, until }: what its PzzaCode calls the bot */
+  const names = new Map();
   /** code -> the answers waiting for its token */
   const waiters = new Map();
   let waiting = 0;
@@ -47,6 +64,7 @@ export function createRelay({ token, request = fetch, now = Date.now, log = cons
 
   function sweep() {
     for (const [code, claim] of claims) if (claim.until < now()) claims.delete(code);
+    for (const [code, offer] of names) if (offer.until < now()) names.delete(code);
   }
 
   async function opened(message, code) {
@@ -59,8 +77,9 @@ export function createRelay({ token, request = fetch, now = Date.now, log = cons
     // One connection at a time per person, or a new bot could go to the wrong one.
     for (const [other, claim] of claims) if (claim.userId === message.from.id && other !== code) claims.delete(other);
     if (!known) claims.set(code, { userId: message.from.id, token: null, until: now() + CLAIM_MS });
-    await say(message.chat.id, `This connects PzzaCode on your computer. Go on only if PzzaCode shows ${checkWord(code)}.\n\nTap the button below, keep the name or change it, and create the bot.`, {
-      keyboard: [[{ text: "Create my PzzaCode bot", request_managed_bot: { request_id: 1, suggested_name: "PzzaCode", suggested_username: `pzzacode_${crypto.randomBytes(4).toString("hex")}_bot` } }]],
+    const name = names.get(code)?.name ?? "PzzaCode";
+    await say(message.chat.id, `This connects PzzaCode on your computer. Go on only if PzzaCode shows ${checkWord(code)}.\n\nTap the button below and create the bot. Its name is filled in already.`, {
+      keyboard: [[{ text: `Create ${name}`, request_managed_bot: { request_id: 1, suggested_name: name, suggested_username: usernameFor(name) } }]],
       resize_keyboard: true, one_time_keyboard: true,
     });
   }
@@ -129,12 +148,29 @@ export function createRelay({ token, request = fetch, now = Date.now, log = cons
     res.end(value ? JSON.stringify(value) : undefined);
   }
 
+  /** Keeps the name for the moment its code is opened. */
+  function offer(req, res, code) {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", chunk => { body += chunk; if (body.length > BODY_MAX) req.destroy(); });
+    req.on("error", () => {});
+    req.on("end", () => {
+      const name = offeredName(body);
+      if (!name) return answer(res, 400, { error: "Give a name." });
+      sweep();
+      if (names.size >= CLAIMS_MAX) return answer(res, 503, { error: "busy" });
+      names.set(code, { name, until: now() + CLAIM_MS });
+      answer(res, 204);
+    });
+  }
+
   function claim(req, res) {
     const secret = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "")?.[1];
     if (!secret) return answer(res, 401, { error: "unauthorized" });
     const code = codeOf(secret);
-    if (req.method === "DELETE") { claims.delete(code); return answer(res, 204); }
-    if (req.method !== "GET") return answer(res, 405, { error: "Use GET or DELETE." });
+    if (req.method === "POST") return offer(req, res, code);
+    if (req.method === "DELETE") { claims.delete(code); names.delete(code); return answer(res, 204); }
+    if (req.method !== "GET") return answer(res, 405, { error: "Use GET, POST or DELETE." });
     sweep();
     const ready = claims.get(code)?.token;
     if (ready) return answer(res, 200, { token: ready });
