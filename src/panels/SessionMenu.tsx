@@ -240,7 +240,7 @@ export function SessionMenu({ close }: { close: () => void }) {
     if (promptError) { setCreationError(promptError); return; }
     try {
       const launch = agent ? { id: agent.id, mode: agent.mode, ...(agentAccount ? { account: agentAccount } : {}), ...(resume && canContinue && !continueBlocked ? { resume: true } : {}), ...(withPrompt ? { prompt: prompt.trim() } : {}) } : undefined;
-      await createSessionInApp({ name, deviceId, workspaceId: wsId, cwd: folder || undefined, worktree: worktree && !!folder, agent: launch });
+      await createSessionInApp({ name, deviceId, workspaceId: wsId, cwd: folder || undefined, worktree: worktree && !!folder, agent: launch, folderPicked: !!folder });
       if (folder) { rememberFolder(deviceId, folder); rememberFolderAgent(deviceId, folder, agent && { id: agent.id, mode: agent.mode, ...(agentAccount ? { account: agentAccount } : {}) }); }
       setName(""); setFolder(""); setPrompt(""); setResume(false); setWorktree(false); close();
     } catch (error) { setCreationError(error instanceof Error ? error.message : "Could not create the session."); }

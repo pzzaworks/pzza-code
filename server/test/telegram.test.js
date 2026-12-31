@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pictureOf } from "../lib/bot-mascots.js";
-import { readChoices, screenAsks } from "../lib/bot-terminal.js";
+import { readChoices, screenAsks } from "../lib/agent-questions.js";
 import { createBots } from "../lib/bots.js";
 import { workThrough } from "../lib/bots-service.js";
 import { questionHtml, replyHtml } from "../lib/telegram-text.js";

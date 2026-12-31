@@ -21,8 +21,6 @@ import { useEffect } from "react";
 import { confirmAction, type ConfirmationOptions } from "../ui/ConfirmDialog";
 import { SESSION_HEADER_ITEMS, STATUS_BAR_ID, STATUS_BAR_ITEMS, TOP_BAR_ITEMS, type BarItemId } from "../barItems";
 import { POWER_SUPPORTED, usePower, type PowerStatus } from "../state/power";
-import { FOLDER_TRUST_AGENTS } from "../terminal/folderTrustPrompts";
-import { sessionAgent } from "../../server/lib/session-agents.js";
 
 export function SettingsMenu({ section }: { section: GeneralSection }) {
   return (
@@ -326,13 +324,11 @@ function AppearanceSection() {
   </Section>;
 }
 
-// Auto-trust folders: what it does, the risk, and which agents it answers for
-// (those whose trust prompt the app can read, see folderTrustPrompts).
-const AUTO_TRUST_AGENT_LABELS = FOLDER_TRUST_AGENTS.map((id) => sessionAgent(id)?.label ?? id).join(", ");
-const AUTO_TRUST_HINT = `Agents start without asking whether to trust a folder. A repository you don't know can then run its own agent hooks and tools. Only turn on if you only open code you trust. Works with ${AUTO_TRUST_AGENT_LABELS}; tool approvals still ask.`;
+// Auto-trust folders: what it does and the risk.
+const AUTO_TRUST_HINT = `The folder you pick for a new session is always trusted. On, agents never ask about any other folder either. A repository you don't know can then run its own agent hooks and tools. Only turn on if you only open code you trust. Tool approvals still ask.`;
 const AUTO_TRUST_CONFIRM: ConfirmationOptions = {
   title: "Auto-trust every folder?",
-  message: `Answer Yes when ${AUTO_TRUST_AGENT_LABELS} asks to trust a folder?`,
+  message: "Answer Yes when an agent asks to trust a folder?",
   note: "An unknown repository can then run its own hooks, MCP servers and tools on that device. Only for code you trust.",
   confirmLabel: "Auto-trust folders",
   danger: true,

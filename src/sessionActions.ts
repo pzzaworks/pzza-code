@@ -4,6 +4,7 @@ import { deviceForHost, deviceHost } from "./devices";
 import { ALL_WORKSPACE_ID, existingWorkspaceId, tileWorkspaceId } from "./workspaces";
 import { SessionRenameRefused, createSession, fetchPreviousNames, fetchSessionActivity, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
 import { notify, retargetNotifications } from "./state/notifications";
+import { folderPicked, forgetPickedFolder } from "./state/pickedFolders";
 import { moveSessionAgents, rememberSessionAgent, useSessionAgents } from "./state/sessionAgents";
 import { moveRecentFiles } from "./code/recentFiles";
 import { moveDiffReview } from "./grid/diffReview";
@@ -35,6 +36,9 @@ export interface SessionCreationInput {
   base?: string;
   // A fixed device setup typed into the new terminal (never with an agent or worktree).
   deviceSetup?: DeviceSetupRequest;
+  // The user picked this folder in the app, so the agent need not ask whether to
+  // trust it. Never set for app control: an agent does not vouch for a folder.
+  folderPicked?: boolean;
 }
 /** What a created session got: its folder (the new worktree, if any) and what the worktree setup copied. */
 export interface SessionCreated { tileId: string; cwd?: string; setup?: WorktreeSetupReport }
@@ -117,6 +121,7 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
       // closed tile of a session with the same name is not this one's.
       current.forgetTileState([tileId]);
       rememberSessionAgent(tileId, input.agent && { id: input.agent.id, mode: input.agent.mode });
+      if (input.folderPicked && input.agent && cwd) folderPicked(tileId, cwd); else forgetPickedFolder(tileId);
       current.assignSession(tileId, destination); current.setWorkspace(destination);
       current.openSession(name, cwd, host);
       if (result.setup) notifyWorktreeSetup(result.setup, result.setupStarted, name, tileId);

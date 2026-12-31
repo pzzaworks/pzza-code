@@ -45,6 +45,20 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.36",
+    stories: [
+      {
+        title: "No more asking about the folder you picked", text: "Pick a folder for a session, a task or a bot, and its agent starts right away instead of asking whether you trust it. Approvals for commands and edits still come to you.",
+        picture: { kind: "icon", icon: "shield" },
+      },
+    ],
+    small: [
+      ["shield", "Auto-trust folders answers every agent that asks with a list, not only Claude Code"],
+      ["bot", "A bot you made earlier gets this once you open Edit and save it"],
+      ["terminal", "A session that an agent opens for you still leaves the question to you"],
+    ],
+  },
+  {
     version: "0.3.35",
     stories: [
       {

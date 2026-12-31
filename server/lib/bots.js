@@ -28,7 +28,8 @@ import { browserOnHere } from "./agent-browser.js";
 import { bringBack, filesNamedIn, portablePaths, readBotFiles, sizesOf, takeAlong } from "./bot-files.js";
 import { freeLook, isBotMascot, isMascotColor } from "./bot-mascots.js";
 import { isTimeZone, nextBotRun, readBotSchedule } from "./bot-schedule.js";
-import { interruptSession, pasteText, pasteToSession, pressKeys, readChoices, readSessionScreen, screenAsks } from "./bot-terminal.js";
+import { readChoices, readFolderTrust, screenAsks } from "./agent-questions.js";
+import { interruptSession, pasteText, pasteToSession, pressKeys, readSessionScreen } from "./bot-terminal.js";
 
 export const BOT_LIMITS = {
   bots: 60, jobs: 40, name: 40, brief: 8000, prompt: 6000, runs: 30, queued: 20,
@@ -63,6 +64,8 @@ const LOST_MS = 15 * 60000;
 const ANSWER_CHECK_MS = 5 * 60000;
 /** How long a session opened on a new device is watched for a question before its first order. */
 const FIRST_LOOKS = 20, LOOK_MS = 2000;
+/** How often an agent that keeps asking whether to trust its folder is answered before it is left to the user. */
+const TRUST_TRIES = 3;
 /** A job due sooner than this is done before its bot moves to another home. */
 const DUE_SOON_MS = 60000;
 /** Later than this, a scheduled run counts as missed rather than a little late. */
@@ -179,7 +182,7 @@ function savedBot(value) {
       session: typeof value.session === "string" && value.session ? value.session : null,
       conversation: validAgentSessionId(sessionAgent(fields.agent.id), value.conversation) ? value.conversation : null,
       renew: value.renew === true, untold: value.untold === true, retell: value.retell === true, move: savedMove(value.move), left: savedLeft(value.left),
-      away: value.away === true, browser: value.browser === true,
+      away: value.away === true, browser: value.browser === true, trusted: value.trusted === true,
     };
   } catch { return null; }
 }
@@ -421,7 +424,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       }
       for (let look = 0; bot.host && bot.session && look < FIRST_LOOKS && !signal.aborted; look++) {
         const [lines, rows] = await Promise.all([device.screen(bot.host, bot.session).catch(() => null), device.activity(bot.host).catch(() => [])]);
-        if (lines && screenAsks(lines)) { left = null; bot.move = null; return setUp(bot, { state: "asks", note: null }); }
+        if (lines && !atDoor(bot, lines) && screenAsks(lines)) { left = null; bot.move = null; return setUp(bot, { state: "asks", note: null }); }
         const row = rows.find(item => item.session === bot.session);
         if (rowAgent(row) === bot.agent.id && row.launch?.status === "idle") break;
         await pause(LOOK_MS);
@@ -553,6 +556,51 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (planned.length) changed();
   }
 
+  /** Bots whose new session is watched for the question whether to trust their folder. */
+  const entering = new Set();
+  /** Whether that question is on the screen and about to be answered. */
+  const atDoor = (bot, lines) => entering.has(bot.id) && readFolderTrust(lines, bot.cwd) !== null;
+
+  /**
+   * Answers an agent that asks, as it starts, whether to trust the folder the
+   * user chose for the bot in the app. Only that question about that folder,
+   * and Enter only once the screen shows its plain yes highlighted.
+   */
+  async function letIn(bot, session) {
+    const read = async () => {
+      const lines = await device.screen(bot.host, session).catch(() => null);
+      return { lines, asked: lines && readFolderTrust(lines, bot.cwd) };
+    };
+    const here = () => !stopped && bot.trusted && bot.session === session;
+    entering.add(bot.id);
+    try {
+      let tries = 0;
+      for (let look = 0; look < FIRST_LOOKS && here(); look++) {
+        const { lines, asked } = await read();
+        if (!asked) {
+          if (tries || (lines && screenAsks(lines))) return;
+          const row = (await device.activity(bot.host).catch(() => [])).find(item => item.session === session);
+          if (rowAgent(row) === bot.agent.id && row.launch?.status) return;
+        } else {
+          if (tries++ >= TRUST_TRIES) return;
+          // Agents ignore keys in the first moment, and a frame can be half drawn.
+          await settleScreen();
+          if ((await read()).asked?.mark !== asked.mark || !here()) continue;
+          const steps = asked.trust - asked.selected;
+          if (steps) {
+            await device.press(bot.host, session, Array(Math.abs(steps)).fill(steps < 0 ? "Up" : "Down"));
+            await settleScreen();
+          }
+          const now = (await read()).asked;
+          if (now?.mark !== asked.mark || now.selected !== now.trust || !here()) continue;
+          await device.press(bot.host, session, ["Enter"]);
+        }
+        await pause(LOOK_MS);
+      }
+    } catch { /* its device went away; what is left on the screen is told as any question */ }
+    finally { entering.delete(bot.id); }
+  }
+
   /** Starts a bot's agent in a session of its own, with its first order when that goes on the command line. */
   async function begin(bot, output, reopen, order) {
     // Its own earlier session makes room; the conversation stays in the
@@ -581,6 +629,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     }, { replace });
     Object.assign(bot, { session: name, renew: false, untold: false, retell: later && bot.brief !== "", conversation: reopen });
     talks.delete(bot.id);
+    if (bot.trusted) void letIn(bot, name);
     return created;
   }
 
@@ -647,6 +696,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       // A question left open there would take the message, and its Enter, as the answer.
       const lines = await device.screen(bot.host, bot.session).catch(() => null);
       if (!lines) return mark(run, "queued", "Waiting for the device to answer.");
+      if (atDoor(bot, lines)) return;
       if (screenAsks(lines)) {
         Object.assign(run, { startedAt: now(), unsent: true, reopened: true, sawAgent: true });
         return mark(run, "waiting", "It has a question before it can start.");
@@ -711,7 +761,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (run.unsent) {
       if (!running || quiet < READY_QUIET_MS) return;
       const lines = await device.screen(bot.host, bot.session).catch(() => null);
-      if (!lines) return;
+      if (!lines || atDoor(bot, lines)) return;
       if (screenAsks(lines)) return mark(run, "waiting", "It has a question before it can start.");
       Object.assign(run, { unsent: false, state: "working", note: null, sentAt: now() });
       watch.movedAt = now();
@@ -731,7 +781,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const reported = launch?.status === "idle" && quiet >= READY_QUIET_MS && (run.sawBusy || time - run.sentAt > BOT_QUIET_MS);
     if (!reported && quiet < BOT_QUIET_MS) return mark(run, going);
     const lines = await device.screen(bot.host, bot.session).catch(() => null);
-    if (!lines) return;
+    if (!lines || atDoor(bot, lines)) return;
     if (screenAsks(lines)) return mark(run, "waiting", "It needs an answer.");
     // Mid-turn but silent (a long build, a model thinking): still working.
     if (launch?.status === "busy" || !run.sawAgent || (records && !reply && !launch?.status && quiet < SILENT_MS)) return mark(run, going);
@@ -996,7 +1046,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- requests
 
-  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, browser: _browser, move, ...bot }) => ({ ...bot, waits: bot.home && !bot.away ? holdUp(botOf(bot.id)) : null, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
+  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, browser: _browser, trusted: _trusted, move, ...bot }) => ({ ...bot, waits: bot.home && !bot.away ? holdUp(botOf(bot.id)) : null, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
   // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
   const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, reply, before: _before, ...run }) => ({ ...run, output: tail.length > 0 || reply !== null });
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
@@ -1007,7 +1057,10 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   const handlers = {
     "/bots/save": (body) => {
-      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "home"]);
+      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "home", "trusted"]);
+      // Said by the app's own form, where the user picks the folder. Anyone else
+      // who makes a bot or points it somewhere else leaves the question to them.
+      if (body.trusted !== undefined && typeof body.trusted !== "boolean") throw new BotError("Invalid bot request.");
       // Left out, the files it takes along and where it lives stay as they are.
       const before = botOf(body.id);
       const fields = readFields({ ...body, files: body.files ?? before?.files, home: body.home ?? (before && before.host === body.host ? before.home : "") });
@@ -1015,7 +1068,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, left: [], move: fields.host ? { from: null } : null, away: false, browser: false };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, left: [], move: fields.host ? { from: null } : null, away: false, browser: false, trusted: body.trusted === true };
         state.bots.push(bot);
         changed();
         if (bot.move) void tick();
@@ -1037,7 +1090,9 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       // a conversation belongs to its agent, account and folder.
       if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief) bot.renew = bot.session !== null;
       if (moved && bot.session) bot.left.push({ host: bot.host, session: bot.session });
-      Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {});
+      Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {}, { trusted: body.trusted ?? (bot.trusted && !elsewhere) });
+      // One that already stands at the question goes on from there.
+      if (bot.trusted && bot.session && !bot.renew && !entering.has(bot.id) && setups.get(bot.id)?.state === "asks") void letIn(bot, bot.session);
       changed();
       if (bot.move) void tick();
       return { id: bot.id };

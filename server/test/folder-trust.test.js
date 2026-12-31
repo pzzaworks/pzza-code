@@ -6,7 +6,7 @@ async function load(entry) {
   const built = await build({ entryPoints: [entry], bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
   return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
 }
-const { detectFolderTrustPrompt, folderTrustAnswer, FOLDER_TRUST_AGENTS } = await load("src/terminal/folderTrustPrompts.ts");
+const { detectFolderTrustPrompt, folderTrustAnswer } = await load("src/terminal/folderTrustPrompts.ts");
 const { createFolderTrustResponder } = await load("src/state/folderTrust.ts");
 const { detectPermissionPrompt } = await load("src/terminal/permissionPrompts.ts");
 
@@ -84,19 +84,23 @@ const CLAUDE_PERMISSION = [
   " Esc to cancel · Tab to amend",
 ];
 
-test("the folder trust agents are the verified ones", () => {
-  assert.deepEqual(FOLDER_TRUST_AGENTS, ["claude"]);
+test("another agent's question is read by what it shares with the rest, and never as Claude Code's", () => {
+  const rows = ["  Folder access", "", `  ${FOLDER}`, "", "  Trust this folder? Your trust decision will be saved.", "", "› 1. Trust and continue", "  2. Back to Agent Command Center", "", "  enter continue · esc back · ⌃c quit"];
+  const prompt = detectFolderTrustPrompt(screen(rows));
+  assert.deepEqual([prompt?.agent, prompt?.selected, prompt?.trust], [null, 0, 0]);
+  assert.equal(folderTrustAnswer(prompt).ready(screen(rows)), true);
+  assert.equal(detectFolderTrustPrompt(screen(rows), "claude"), null);
 });
 
 test("Claude Code's folder trust prompt is read with its folder, choices and highlight", () => {
   const prompt = detectFolderTrustPrompt(screen(CLAUDE_TRUST));
   assert.deepEqual(prompt, {
-    agent: "claude", folder: FOLDER, options: ["No, exit", "Yes, I trust this folder"], selected: 0, trust: 1, signature: `claude\n${FOLDER}`,
+    agent: "claude", options: ["No, exit", "Yes, I trust this folder"], selected: 0, trust: 1, signature: `claude\n${FOLDER}`,
   });
   const home = detectFolderTrustPrompt(screen(CLAUDE_HOME_TRUST));
-  assert.equal(home?.folder, "/Users/dev");
+  assert.equal(home?.signature, "claude\n/Users/dev");
   assert.equal(home?.selected, 0);
-  assert.equal(detectFolderTrustPrompt(screen(CLAUDE_WRAPPED_TRUST))?.folder, "/Users/dev/projects/example-org/a-rather-long-repository-name");
+  assert.equal(detectFolderTrustPrompt(screen(CLAUDE_WRAPPED_TRUST))?.signature, "claude\n/Users/dev/projects/example-org/a-rather-long-repository-name");
   assert.equal(detectFolderTrustPrompt(screen(onTrust(CLAUDE_TRUST)))?.selected, 1);
   // The heading, the warning and the decline choice change between releases
   // and folders; the dialog is still the same question.
@@ -105,12 +109,16 @@ test("Claude Code's folder trust prompt is read with its folder, choices and hig
       : row === " ❯ No, exit" ? [" ❯ No, continue without these permissions"]
         : row.startsWith(" enter to") ? [" Enter to confirm · Esc to cancel"] : [row]);
   const prompt2 = detectFolderTrustPrompt(screen(reworded));
-  assert.equal(prompt2?.folder, FOLDER);
+  assert.equal(prompt2?.signature, `claude\n${FOLDER}`);
   assert.deepEqual(prompt2?.options, ["No, continue without these permissions", "Yes, I trust this folder"]);
 });
 
 test("ordinary output, partial dialogs and other prompts are not folder trust prompts", () => {
-  const not = (rows, why) => assert.equal(detectFolderTrustPrompt(screen(rows)), null, why);
+  const not = (rows, why) => assert.equal(detectFolderTrustPrompt(screen(rows), "claude"), null, why);
+  // Nor for an agent that is not known yet, or any other one.
+  for (const agent of [undefined, "gemini"]) {
+    for (const rows of [CLAUDE_PERMISSION, [...CLAUDE_TRUST, "", ...CLAUDE_UI], CLAUDE_TRUST.map((row) => row === " ❯ No, exit" ? "   No, exit" : row)]) assert.equal(detectFolderTrustPrompt(screen(rows), agent), null);
+  }
   not(CLAUDE_PERMISSION, "an approval prompt");
   not(CLAUDE_TRUST.slice(0, -2), "no key hint yet (half drawn)");
   not(CLAUDE_TRUST.filter((row) => row !== " Trust this folder?"), "no heading");
@@ -288,4 +296,33 @@ test("Enter never goes out while the highlight is not on the trust choice", asyn
   } finally {
     responder.dispose();
   }
+});
+
+test("with the setting off, only the folder picked for the session is trusted, once", async () => {
+  const other = [...CLAUDE_TRUST].map((row) => row === ` ${FOLDER}` ? " /Users/dev/projects/example-org/other" : row);
+  for (const [rows, sent] of [[CLAUDE_TRUST, [DOWN, "\r"]], [other, []]]) {
+    const { state, target } = terminal(rows);
+    let folder = FOLDER, answered = 0;
+    const responder = createFolderTrustResponder(target, { enabled: () => false, folder: () => folder, answered: () => { folder = null; answered++; } });
+    try {
+      responder.check();
+      await sleep(700);
+      assert.deepEqual(state.sent, sent);
+      assert.equal(answered, sent.length ? 1 : 0);
+      // Asked again later, it is the user's.
+      if (sent.length) { state.rows = CLAUDE_TRUST; responder.check(); await sleep(500); assert.deepEqual(state.sent, sent); }
+    } finally { responder.dispose(); }
+  }
+});
+
+test("a picked folder belongs to its own terminal and does not last", async (t) => {
+  const { folderPicked, forgetPickedFolder, pickedFolder } = await load("src/state/pickedFolders.ts");
+  t.mock.timers.enable({ apis: ["Date"] });
+  folderPicked("one", FOLDER);
+  assert.deepEqual([pickedFolder("one"), pickedFolder("two")], [FOLDER, null]);
+  t.mock.timers.tick(16 * 60_000);
+  assert.equal(pickedFolder("one"), null);
+  folderPicked("one", FOLDER);
+  forgetPickedFolder("one");
+  assert.equal(pickedFolder("one"), null);
 });

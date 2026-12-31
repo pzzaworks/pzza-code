@@ -8,7 +8,8 @@ import { BOT_MASCOTS, SOFT_COLORS, freeLook } from "../lib/bot-mascots.js";
 import { nextBotRun, readBotSchedule, wallMoment, wallTime } from "../lib/bot-schedule.js";
 import { answersTo, findConversation } from "../lib/bot-replies.js";
 import { wakeupSchedule, wakeupsToCome } from "../lib/bot-wakeups.js";
-import { pasteScript, pasteText, screenAsks } from "../lib/bot-terminal.js";
+import { screenAsks } from "../lib/agent-questions.js";
+import { pasteScript, pasteText } from "../lib/bot-terminal.js";
 import { newsLine, workThrough } from "../lib/bots-service.js";
 import { BOT_LIMITS, botMessage, botSessionName, createBots, createBotStore } from "../lib/bots.js";
 

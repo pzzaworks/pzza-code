@@ -1,10 +1,12 @@
+import { readFolderTrust } from "../../server/lib/agent-questions.js";
 import { detectFolderTrustPrompt, folderTrustAnswer, type FolderTrustPrompt } from "../terminal/folderTrustPrompts";
 import type { Screen } from "../terminal/permissionPrompts";
 import type { PaneForeground } from "./permissionPrompts";
 
-// Auto-trust folders (Settings > General > Terminal, off by default): when a
-// coding agent asks whether to trust the folder it starts in, the app answers
-// Yes for it. Only folder trust prompts are answered (see
+// When a coding agent asks whether to trust the folder it starts in, the app
+// answers Yes for it: once for the folder the user picked for that session
+// (pickedFolders), and everywhere with Auto-trust folders (Settings > General >
+// Terminal, off by default). Only folder trust prompts are answered (see
 // folderTrustPrompts); approval prompts always wait for the user. Keys go out
 // once per appearance of a prompt, only to a pane known to run that agent
 // alone in its window, and only while a fresh read of the screen still shows
@@ -26,6 +28,10 @@ export interface FolderTrustTarget {
 export interface FolderTrustOptions {
   /** Whether the setting is on, read before every step. */
   enabled(): boolean;
+  /** With the setting off, the one folder that may still be trusted here. */
+  folder?(): string | null;
+  /** The question was answered. */
+  answered?(): void;
 }
 
 // A prompt must stay on screen this long before it is answered: a CLI can
@@ -80,9 +86,15 @@ export function createFolderTrustResponder(target: FolderTrustTarget, options: F
     paneDelay = RECHECK_MS;
   };
   const read = (screen: Screen, agent?: string): FolderTrustPrompt | null => {
-    try { return detectFolderTrustPrompt(screen, agent); } catch { return null; }
+    try {
+      const prompt = detectFolderTrustPrompt(screen, agent);
+      if (!prompt || options.enabled()) return prompt;
+      const folder = options.folder?.();
+      return folder && readFolderTrust(screen.rows, folder) ? prompt : null;
+    } catch { return null; }
   };
-  const live = () => !disposed && options.enabled();
+  const allowed = () => options.enabled() || !!options.folder?.();
+  const live = () => !disposed && allowed();
 
   // Polls fresh screens until `until` holds or the time is up.
   async function waitFor(until: (screen: Screen) => boolean, timeoutMs: number): Promise<boolean> {
@@ -99,13 +111,13 @@ export function createFolderTrustResponder(target: FolderTrustTarget, options: F
     const foreground = await target.foreground(true).catch(() => null);
     if (!live()) return;
     // Keys reach the window's active pane only: it must run this agent, alone.
-    if (!foreground || foreground.panes !== 1 || foreground.agent !== prompt.agent) {
+    if (!foreground || foreground.panes !== 1 || !foreground.agent || (prompt.agent ? foreground.agent !== prompt.agent : foreground.agent === "claude")) {
       notBefore = performance.now() + paneDelay;
       paneDelay = Math.min(paneDelay * 2, RECHECK_MAX_MS);
       return;
     }
     // The screen may have moved on while the pane was checked.
-    const current = read(await target.freshScreen(), prompt.agent);
+    const current = read(await target.freshScreen(), foreground.agent);
     if (!live() || !current || current.signature !== prompt.signature) return;
     attempts++;
     const plan = folderTrustAnswer(current);
@@ -113,6 +125,7 @@ export function createFolderTrustResponder(target: FolderTrustTarget, options: F
     if (await waitFor(plan.ready, HIGHLIGHT_TIMEOUT_MS)) {
       handled = prompt.signature;
       await target.send(plan.confirm);
+      options.answered?.();
       return;
     }
     if (!live()) return;
@@ -125,7 +138,7 @@ export function createFolderTrustResponder(target: FolderTrustTarget, options: F
   function check() {
     timer = undefined;
     if (disposed || busy) return;
-    if (!options.enabled()) { forget(); return; }
+    if (!allowed()) { forget(); return; }
     const prompt = read(target.screen());
     const now = performance.now();
     if (!prompt) {
@@ -142,6 +155,7 @@ export function createFolderTrustResponder(target: FolderTrustTarget, options: F
     if (!seen || seen.signature !== prompt.signature) {
       seen = { signature: prompt.signature, at: now };
       attempts = 0;
+      notBefore = 0;
       later(SETTLE_MS);
       return;
     }

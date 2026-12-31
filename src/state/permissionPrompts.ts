@@ -9,6 +9,7 @@ import { isSessionTile, useStore } from "./store";
 import { sessionDisplayName } from "../sessionMeta";
 import { noticeDeviceFor } from "../devices";
 import { createFolderTrustResponder } from "./folderTrust";
+import { forgetPickedFolder, pickedFolder } from "./pickedFolders";
 import { holdTile } from "../terminal/tileHold";
 
 // Approval prompts that coding agents show in their terminals, answered from
@@ -278,9 +279,10 @@ export function createPermissionWatcher(tileId: string, target: PermissionTarget
   // this one's.
   let paneAgent: string | undefined;
   targets.set(tileId, target);
-  // Folder trust prompts ride on the same scans, answered only while Auto-trust
-  // folders is on. Switching it on looks at a prompt already showing.
-  const folderTrust = createFolderTrustResponder(target, { enabled: () => useStore.getState().autoTrustFolders });
+  // Folder trust prompts ride on the same scans, answered for the folder the
+  // user picked for this session, and for any while Auto-trust folders is on.
+  // Switching it on looks at a prompt already showing.
+  const folderTrust = createFolderTrustResponder(target, { enabled: () => useStore.getState().autoTrustFolders, folder: () => pickedFolder(tileId), answered: () => forgetPickedFolder(tileId) });
   const unsubscribeTrust = useStore.subscribe((state, previous) => {
     if (state.autoTrustFolders && !previous.autoTrustFolders) folderTrust.check();
   });

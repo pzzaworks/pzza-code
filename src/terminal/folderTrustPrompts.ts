@@ -1,3 +1,4 @@
+import { readTrustQuestion } from "../../server/lib/agent-questions.js";
 import type { SessionAgentId } from "../../server/lib/session-agents.js";
 import type { Screen } from "./permissionPrompts";
 
@@ -9,20 +10,19 @@ import type { Screen } from "./permissionPrompts";
 // by its heading or warning, which agents reword between releases: the exact
 // trust choice, one decline choice, the folder under the heading, the divider
 // above it and the key hint as the last row must all be on screen, so the
-// same words in ordinary output or scrollback never match. Only prompts
-// verified against the agent's own CLI are listed.
+// same words in ordinary output or scrollback never match. That goes for Claude
+// Code; the other agents are read by what their questions share (agent-questions).
 
 export interface FolderTrustPrompt {
-  agent: SessionAgentId;
-  /** The folder the agent asks about, as shown. */
-  folder: string;
+  /** The agent whose dialog this is; null when any other agent may have drawn it. */
+  agent: SessionAgentId | null;
   /** The choices as the agent shows them, top to bottom. */
   options: string[];
   /** Index of the highlighted choice. */
   selected: number;
   /** Index of the choice that trusts the folder. */
   trust: number;
-  /** Identity of this prompt: the agent and the folder. */
+  /** Identity of this prompt: the agent and what it asks about. */
   signature: string;
 }
 
@@ -34,11 +34,6 @@ export interface FolderTrustAnswer {
   ready(screen: Screen): boolean;
   /** The key that confirms the highlighted choice. */
   confirm: string;
-}
-
-interface TrustSpec {
-  agent: SessionAgentId;
-  detect(screen: Screen): FolderTrustPrompt | null;
 }
 
 const ARROW_UP = "\x1b[A";
@@ -110,27 +105,18 @@ function readClaude(screen: Screen): FolderTrustPrompt | null {
   while (to < start && rows[to].trim()) to++;
   const folder = rows.slice(from, to).map(row => row.replace(WRAPPED_ROW, "")).join("");
   if (from === divider + 2 || !folder.startsWith("/")) return null;
-  return { agent: "claude", folder, options: choices.map(choice => choice.label), selected: choices.findIndex(choice => choice.marked), trust, signature: `claude\n${folder}` };
+  return { agent: "claude", options: choices.map(choice => choice.label), selected: choices.findIndex(choice => choice.marked), trust, signature: `claude\n${folder}` };
 }
 
-const claude: TrustSpec = { agent: "claude", detect: readClaude };
+function readOther(screen: Screen): FolderTrustPrompt | null {
+  const asked = readTrustQuestion(screen.rows);
+  return asked && { agent: null, options: asked.options, selected: asked.selected, trust: asked.trust, signature: asked.mark };
+}
 
-const SPECS: readonly TrustSpec[] = [claude];
-
-/** The agents whose folder trust prompt can be answered from the app. */
-export const FOLDER_TRUST_AGENTS: readonly SessionAgentId[] = SPECS.map(spec => spec.agent);
-
-/**
- * The folder trust prompt on screen, if any. `agent`, the agent known to run
- * in the pane, is tried first.
- */
+/** The folder trust prompt on screen, if any, for `agent` when it is known what runs in the pane. */
 export function detectFolderTrustPrompt(screen: Screen, agent?: string): FolderTrustPrompt | null {
-  const specs = agent ? [...SPECS.filter(spec => spec.agent === agent), ...SPECS.filter(spec => spec.agent !== agent)] : SPECS;
-  for (const spec of specs) {
-    const prompt = spec.detect(screen);
-    if (prompt) return prompt;
-  }
-  return null;
+  if (agent === "claude") return readClaude(screen);
+  return (agent ? null : readClaude(screen)) ?? readOther(screen);
 }
 
 /**
@@ -143,7 +129,7 @@ export function folderTrustAnswer(prompt: FolderTrustPrompt): FolderTrustAnswer 
   return {
     moves: distance > 0 ? ARROW_DOWN.repeat(distance) : ARROW_UP.repeat(-distance),
     ready(screen) {
-      const current = detectFolderTrustPrompt(screen, prompt.agent);
+      const current = detectFolderTrustPrompt(screen, prompt.agent ?? undefined);
       return !!current && current.signature === prompt.signature && current.selected === current.trust;
     },
     confirm: ENTER,

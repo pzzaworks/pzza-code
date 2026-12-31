@@ -102,7 +102,8 @@ export async function fetchBots(rev: string | null): Promise<BotList | null> {
   return { rev: value.rev, bots: list(value.bots, readBot), jobs: list(value.jobs, readJob), runs: list(value.runs, readRun) };
 }
 
-export async function saveBot(fields: BotFields, id?: string): Promise<string> {
+/** `trusted`: the user picked its folder here, so its agent need not ask whether to trust it. */
+export async function saveBot(fields: BotFields & { trusted: boolean }, id?: string): Promise<string> {
   const value = await botsRequest("/save", { ...fields, ...(id ? { id } : {}) });
   if (!isRecord(value) || !isString(value.id)) throw new Error("The bot could not be saved.");
   return value.id;

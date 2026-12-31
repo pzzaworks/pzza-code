@@ -126,7 +126,7 @@ async function launchCandidate(task: Task, candidateId: string): Promise<void> {
       await creationIdle();
       let created: { cwd?: string; copied: string[] } = { copied: [] };
       const tileId = await createSessionInApp({
-        name, deviceId: task.deviceId, workspaceId: task.workspaceId, cwd: task.repo, worktree: true, base: task.base,
+        name, deviceId: task.deviceId, workspaceId: task.workspaceId, cwd: task.repo, worktree: true, base: task.base, folderPicked: true,
         agent: { id: candidate.agent.id, mode: candidate.agent.mode, ...(candidate.agent.account ? { account: candidate.agent.account } : {}), ...(prompt ? { prompt } : {}) },
       }, (details) => { created = { cwd: details.cwd, copied: details.setup?.copied ?? [] }; });
       const worktree = created.cwd ?? sessionTileById(useStore.getState().tiles, tileId)?.cwd ?? "";

@@ -97,7 +97,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
     setSaving(true);
     let id = "";
     const saved = await act(async () => {
-      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, brief: brief.trim() }, bot?.id);
+      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, brief: brief.trim(), trusted: true }, bot?.id);
     });
     if (!saved) { setSaving(false); return; }
     // The bot exists from here on: when its first job is refused, its page keeps the text and says why.
@@ -151,6 +151,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
                 ) : null}
                 <PathField key={host} value={cwd} label={cwd ? compactPath(cwd) : undefined} mode="folder" host={host} fixedHost start={cwd || undefined} placeholder="Choose a folder" pickerTitle="Choose the folder it works in" className="ns-pill" onChange={(path) => setCwd(path)} />
               </div>
+              <p className="bot-note">Its agent starts here without asking whether you trust the folder, so pick one whose code you know.</p>
             </div>
           </div>
           {host ? (
