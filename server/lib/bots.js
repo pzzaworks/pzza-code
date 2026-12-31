@@ -22,6 +22,7 @@ import { redactTerminalOutput } from "./terminal-redaction.js";
 import { agentLastWords, agentReply, lastMessageStart, replyWords, writtenReply } from "./agent-last-words.js";
 import { createBotHistory, historyEntry } from "./bot-history.js";
 import { findConversation, keepsRecords } from "./bot-replies.js";
+import { wakeupSchedule, wakeupsToCome } from "./bot-wakeups.js";
 import { agentForProgram, agentTakesPrompt, agentTakesSystem, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
 import { browserOnHere } from "./agent-browser.js";
 import { bringBack, filesNamedIn, portablePaths, readBotFiles, sizesOf, takeAlong } from "./bot-files.js";
@@ -50,6 +51,10 @@ const SEARCH_MS = 2000;
 const SILENT_MS = 60000;
 /** Columns and rows of a bot's pane until someone opens it: agents that draw the whole pane show no more than fits. */
 const PANE = [100, 100];
+/** How often sessions are looked at for an agent that was opened again without its system prompt, and then for it to rest. */
+const PROMPT_LOOK_MS = 20000, PROMPT_WAIT_MS = 5000;
+/** A session a bot left on another device is looked at this often, and closed once it was quiet for a while. */
+const LEFT_LOOK_MS = 30000, LEFT_QUIET_MS = 60000;
 /** A session missing for this long counts as closed. */
 const GONE_MS = 12000;
 /** A device out of reach for this long ends the run. */
@@ -124,9 +129,16 @@ function readPrompt(value) {
  * goes alone, or the agent would read it as text.
  */
 export function botMessage(bot, prompt, opening) {
-  if (!opening || !bot.brief || agentTakesSystem(sessionAgent(bot.agent.id)) || /^[/$!]/.test(prompt)) return prompt;
+  if (!bot.brief || !(bot.retell || (opening && !agentTakesSystem(sessionAgent(bot.agent.id)))) || /^[/$!]/.test(prompt)) return prompt;
   return `Your standing instructions: ${bot.brief}\n\nYour task now: ${prompt}`;
 }
+
+/**
+ * Agents that take a system prompt only for a new conversation. Codex holds on
+ * to one it had open, also after its session was closed, and does not open it
+ * with other settings; there the prompt goes with the next order.
+ */
+const SYSTEM_AT_START_ONLY = new Set(["codex"]);
 
 /** The agent in a session's foreground, from its activity row. */
 const rowAgent = (row) => (row ? sessionAgent(row.command)?.id ?? agentForProgram(row.command) ?? sessionAgent(row.effectiveProvider)?.id : undefined);
@@ -161,7 +173,7 @@ function savedBot(value) {
       id: value.id, ...fields, paused: value.paused === true, createdAt: value.createdAt,
       session: typeof value.session === "string" && value.session ? value.session : null,
       conversation: validAgentSessionId(sessionAgent(fields.agent.id), value.conversation) ? value.conversation : null,
-      renew: value.renew === true, untold: value.untold === true, move: savedMove(value.move),
+      renew: value.renew === true, untold: value.untold === true, retell: value.retell === true, move: savedMove(value.move), left: savedLeft(value.left),
     };
   } catch { return null; }
 }
@@ -174,6 +186,12 @@ function savedMove(value) {
   if (!isObject(value)) return null;
   const { from } = value;
   return { from: isObject(from) && typeof from.host === "string" && SSH_TOKEN.test(from.host) ? { host: from.host, files: savedFiles(from.files) } : null };
+}
+
+/** Sessions it left open on devices it worked on before. */
+function savedLeft(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter(item => isObject(item) && typeof item.session === "string" && item.session && (item.host === "" || (typeof item.host === "string" && SSH_TOKEN.test(item.host)))).map(({ host, session }) => ({ host, session }));
 }
 
 function savedJob(value) {
@@ -239,7 +257,7 @@ export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
 // ------------------------------------------------------------------ the bots
 
 const DEVICE = {
-  create: (body) => createDeviceSession(body, undefined, undefined, PANE), close: (session, host) => terminateSession(session, undefined, host),
+  create: (body, options) => createDeviceSession(body, undefined, undefined, { size: PANE, ...options }), close: (session, host) => terminateSession(session, undefined, host),
   activity: sessionActivity, output: paneOutputActivity, paste: pasteToSession, screen: readSessionScreen, interrupt: interruptSession, press: pressKeys,
   conversation: findConversation,
 };
@@ -265,6 +283,14 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   const brought = new Set();
   /** Per bot, the conversation it is in, for agents that cannot go back to one by its name. */
   const talks = new Map();
+  /** Bots whose agent got its system prompt back, by being started again or with an order. */
+  const retold = new Set();
+  /** When sessions were looked at for their system prompts, since when each is quiet, and those on other devices that are done with. */
+  let promptsAt = -Infinity;
+  const calm = new Map(), prompted = new Set();
+  /** When the sessions bots left were looked at, and since when each is quiet. */
+  let leftAt = -Infinity;
+  const rests = new Map();
 
   const remember = (run) => {
     const entry = historyEntry(run);
@@ -480,6 +506,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   /** Types an order into the bot's session. After a slash command its system prompt still waits to be read. */
   async function say(bot, run, opening) {
     const message = botMessage(bot, run.prompt, opening);
+    if (bot.retell && message !== run.prompt) { bot.retell = false; retold.add(bot.id); }
     // Whatever it says next is the answer to this.
     const before = await inRecords(bot);
     if (before !== undefined) run.before = answerId(before);
@@ -491,24 +518,60 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   /** The conversation a bot goes on with in a new session, or null when it begins another. */
   const lastConversation = (bot) => (bot.memory === "keep" && !bot.renew && bot.conversation && sessionAgent(bot.agent.id).resume.byId ? bot.conversation : null);
 
+  /**
+   * What the agent in a session planned for itself, as { jobs, all }: jobs for
+   * the bot, and whether they are all of it. Null when that cannot be read.
+   */
+  async function plannedIn(host, row) {
+    const id = rowAgent(row) === "claude" ? row.launch?.conversation : null;
+    if (!id) return { jobs: [], all: true };
+    let found;
+    try { found = await device.conversation(host, { agent: "claude", account: row.launch.account ?? undefined, cwd: "", id }); } catch { return null; }
+    if (!found) return { jobs: [], all: true };
+    if (!found.wakeups) return null;
+    const coming = wakeupsToCome(found.wakeups, now());
+    const jobs = coming.filter(item => item.id !== "loop" && item.prompt.trim() && item.prompt.length <= BOT_LIMITS.prompt).map(item => ({ prompt: item.prompt.trim(), when: wakeupSchedule(item) })).filter(item => item.when);
+    return { jobs, all: jobs.length === coming.length };
+  }
+
+  /** Makes them the bot's own jobs, so they go off wherever it works now. */
+  function takeOver(bot, planned) {
+    for (const { prompt, when } of planned) {
+      const own = state.jobs.filter(job => job.botId === bot.id);
+      if (own.length >= BOT_LIMITS.jobs || own.some(job => job.enabled && job.prompt === prompt && JSON.stringify(job.when) === JSON.stringify(when))) continue;
+      const nextAt = nextBotRun(when, now());
+      if (nextAt !== null) state.jobs.push({ id: crypto.randomUUID(), botId: bot.id, createdAt: now(), lastAt: null, prompt, when, enabled: true, catchUp: true, nextAt });
+    }
+    if (planned.length) changed();
+  }
+
   /** Starts a bot's agent in a session of its own, with its first order when that goes on the command line. */
   async function begin(bot, output, reopen, order) {
     // Its own earlier session makes room; the conversation stays in the
     // agent's history (Agent sessions).
     const exists = bot.session !== null && output.some(row => row.session === bot.session);
-    if (exists) await device.close(bot.session, bot.host);
+    // The same conversation goes on in the same terminal.
+    const replace = exists && !!reopen;
+    if (exists && !replace) {
+      const row = (await device.activity(bot.host).catch(() => [])).filter(row => row.session === bot.session).sort((a, b) => Number(b.active) - Number(a.active))[0];
+      const planned = await plannedIn(bot.host, row);
+      await device.close(bot.session, bot.host);
+      takeOver(bot, planned?.jobs ?? []);
+    }
     const taken = new Set(output.map(row => row.session));
     if (exists) taken.delete(bot.session);
     const base = botSessionName(bot.name);
     let name = base;
     for (let suffix = 2; taken.has(name); suffix++) name = `${base} ${suffix}`;
-    const system = agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, bot.brief) : "";
+    if (replace) name = bot.session;
+    const later = !!reopen && SYSTEM_AT_START_ONLY.has(bot.agent.id);
+    const system = !later && agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, bot.brief) : "";
     const browser = bot.host !== "" && !!sessionAgent(bot.agent.id).browser && browserHere();
     const created = await device.create({
       name, host: bot.host, cwd: bot.cwd,
       agent: { ...bot.agent, ...(system ? { system } : {}), ...(browser ? { browser } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
-    });
-    Object.assign(bot, { session: name, renew: false, untold: false, conversation: reopen });
+    }, { replace });
+    Object.assign(bot, { session: name, renew: false, untold: false, retell: later && bot.brief !== "", conversation: reopen });
     talks.delete(bot.id);
     return created;
   }
@@ -535,6 +598,23 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     return work;
   }
 
+  /**
+   * Whether a bot's agent runs without its system prompt: PzzaCode opens the
+   * conversations again after an update, and the user can too, and neither
+   * passes it on. True when it is to be started again with it; when its
+   * conversation could not be opened again that way, its next order brings it.
+   * Done once, in case an agent never shows how it was started.
+   */
+  function lostSystem(bot, row) {
+    if (row.system === true) retold.delete(bot.id);
+    if (row.system !== false || !bot.brief || retold.has(bot.id)) return false;
+    inConversation(bot, row.launch?.conversation);
+    retold.add(bot.id);
+    if (lastConversation(bot) && !SYSTEM_AT_START_ONLY.has(bot.agent.id)) return true;
+    bot.retell = true;
+    return false;
+  }
+
   async function start(bot, run, view) {
     const { row, epoch, exists } = bot.session ? reading(view, bot.session) : { row: undefined, epoch: -1, exists: false };
     if (view.output === null) return mark(run, "queued", "Waiting for the device to answer.");
@@ -555,7 +635,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     }
     watches.delete(run.id);
     const definition = sessionAgent(bot.agent.id);
-    if (exists && running === bot.agent.id && bot.memory === "keep" && !bot.renew) {
+    if (exists && running === bot.agent.id && bot.memory === "keep" && !bot.renew && !lostSystem(bot, row)) {
       // A question left open there would take the message, and its Enter, as the answer.
       const lines = await device.screen(bot.host, bot.session).catch(() => null);
       if (!lines) return mark(run, "queued", "Waiting for the device to answer.");
@@ -672,9 +752,76 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     return watch.records;
   }
 
+  /**
+   * Closes the sessions bots left on devices they moved away from, so none
+   * stays behind for good. One that is busy, asks something or runs another
+   * program is left alone; the conversation stays in the agent's history.
+   */
+  async function closeLeft() {
+    const time = now();
+    const all = state.bots.flatMap(bot => bot.left.map(item => ({ bot, item })));
+    if (!all.length || time - leftAt < LEFT_LOOK_MS) return;
+    leftAt = time;
+    await Promise.all([...new Set(all.map(({ item }) => item.host))].map(async host => {
+      const view = await readDevice(host);
+      if (view.output === null) return;
+      for (const { bot, item } of all.filter(entry => entry.item.host === host)) {
+        const { row, epoch, exists } = reading(view, item.session);
+        const key = `${host}\t${item.session}`;
+        const forget = () => { rests.delete(key); bot.left = bot.left.filter(other => other !== item); changed(); };
+        if (!exists) { forget(); continue; }
+        const rest = rests.get(key);
+        if (!row || (!rowAgent(row) && !atShell(row)) || row.launch?.status === "busy" || rest?.epoch !== epoch) { rests.set(key, { epoch, at: time }); continue; }
+        if (time - rest.at < LEFT_QUIET_MS) continue;
+        const lines = await device.screen(host, item.session).catch(() => null);
+        if (!lines || screenAsks(lines)) continue;
+        // What it planned goes along; a plan that cannot stays, and so does the session.
+        const planned = await plannedIn(host, row);
+        if (!planned?.all) continue;
+        try { await device.close(item.session, host); } catch { continue; }
+        takeOver(bot, planned.jobs);
+        forget();
+      }
+    }));
+  }
+
+  /**
+   * Gives an agent that was opened again without its system prompt the prompt
+   * back while it rests, so what it planned for itself is done with it too.
+   */
+  async function lookAfterPrompts() {
+    const time = now();
+    if (time - promptsAt < PROMPT_LOOK_MS) return;
+    const all = state.bots.filter(bot => bot.brief && bot.session && !bot.renew && !bot.move && !carries.has(bot.id) && !prompted.has(bot.id)
+      && agentTakesSystem(sessionAgent(bot.agent.id)) && !SYSTEM_AT_START_ONLY.has(bot.agent.id) && lastConversation(bot) && !runsOf(bot.id).some(run => run.endedAt === null));
+    if (!all.length) return;
+    promptsAt = time;
+    await Promise.all([...new Set(all.map(bot => bot.host))].map(async host => {
+      const view = await readDevice(host);
+      for (const bot of all.filter(bot => bot.host === host)) {
+        const { row, epoch, exists } = reading(view, bot.session);
+        if (!exists || rowAgent(row) !== bot.agent.id || row.system === undefined) continue;
+        // Only this device opens sessions again while PzzaCode runs here.
+        if (row.system) { retold.delete(bot.id); if (host) prompted.add(bot.id); continue; }
+        if (retold.has(bot.id)) continue;
+        promptsAt = time - PROMPT_LOOK_MS + PROMPT_WAIT_MS;
+        const last = calm.get(bot.id);
+        if (row.launch?.status === "busy" || last?.epoch !== epoch) { calm.set(bot.id, { epoch, at: time }); continue; }
+        if (time - last.at < BOT_QUIET_MS) continue;
+        const lines = await device.screen(host, bot.session).catch(() => null);
+        if (!lines || screenAsks(lines) || !lostSystem(bot, row)) continue;
+        calm.delete(bot.id);
+        try { await begin(bot, view.output, lastConversation(bot), null); changed(); }
+        catch (error) { log(`PzzaCode agent: could not give a bot its system prompt back (${error.message})`); }
+      }
+    }));
+  }
+
   async function advance() {
     collectDue();
     await lookAfterMoves();
+    await closeLeft();
+    await lookAfterPrompts();
     const work = [];
     for (const bot of state.bots) {
       const active = activeRun(bot.id);
@@ -772,7 +919,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- requests
 
-  const publicBot = ({ renew: _renew, untold: _untold, move, ...bot }) => ({ ...bot, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
+  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, move, ...bot }) => ({ ...bot, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
   // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
   const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, reply, before: _before, ...run }) => ({ ...run, output: tail.length > 0 || reply !== null });
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
@@ -790,7 +937,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, move: fields.host ? { from: null } : null };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, left: [], move: fields.host ? { from: null } : null };
         state.bots.push(bot);
         changed();
         if (bot.move) void tick();
@@ -811,6 +958,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       // A running agent keeps how it was started, so the next run starts it again;
       // a conversation belongs to its agent, account and folder.
       if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief) bot.renew = bot.session !== null;
+      if (moved && bot.session) bot.left.push({ host: bot.host, session: bot.session });
       Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {});
       changed();
       if (bot.move) void tick();
@@ -848,6 +996,12 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
         const output = await device.output(bot.host).catch(() => null);
         if (output === null) throw new BotError("Its device does not answer, so its session was not closed.", 503);
         if (output.some(row => row.session === bot.session)) await device.close(bot.session, bot.host);
+      }
+      if (body.closeSession === true) {
+        for (const { host, session } of bot.left) {
+          const output = await device.output(host).catch(() => null);
+          if (output?.some(row => row.session === session)) await device.close(session, host).catch(error => log(`PzzaCode agent: could not close a session of a removed bot (${error.message})`));
+        }
       }
       carries.get(bot.id)?.stop();
       setups.delete(bot.id);
@@ -963,6 +1117,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   /** Follows a session the user renamed, so its bot does not lose it. */
   function sessionRenamed(host, from, to) {
+    for (const item of state.bots.flatMap(bot => bot.left)) if (item.host === (host ?? "") && item.session === from) { item.session = to; changed(); }
     const bot = state.bots.find(item => item.host === (host ?? "") && item.session === from);
     if (!bot) return;
     bot.session = to;

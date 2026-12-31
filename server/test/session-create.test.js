@@ -90,6 +90,15 @@ test("creation binds only an actual account on the destination and preserves lit
     await assert.rejects(createDeviceSession({ name: "linked-account", account: { provider: "codex", dir: path.join(home, ".codex-link") } }, run), { status: 400 });
     await assert.rejects(tmux(["has-session", "-t", "=missing-account"]));
     await assert.rejects(tmux(["has-session", "-t", "=linked-account"]));
+    // Replacing keeps the session and ends what ran in it, also when that was the pane's own command.
+    await tmux(["new-session", "-d", "-s", "kept", "exec sleep 30"]);
+    const read = async (format) => (await tmux(["display-message", "-p", "-t", "=kept:", format])).stdout.trim();
+    const before = await read("#{session_id}:#{pane_id}");
+    assert.equal(await read("#{pane_current_command}"), "sleep");
+    assert.equal((await createDeviceSession({ name: "kept", cwd: home }, undefined, undefined, { replace: true })).ok, true);
+    assert.equal(await read("#{session_id}:#{pane_id}"), before);
+    assert.equal(await read("#{pane_start_command}"), "/bin/sh -l", "a fresh shell, never the last command again");
+    await assert.rejects(createDeviceSession({ name: "never there", cwd: home }, undefined, undefined, { replace: true }));
   } finally { if (previous === undefined) delete process.env.PZZA_TMUX_SOCKET; else process.env.PZZA_TMUX_SOCKET = previous; }
 });
 

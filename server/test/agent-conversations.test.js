@@ -38,6 +38,21 @@ test("the reply is what was said last, once the agent is done", async () => {
   assert.equal(checkedConversation({ turns: [], reply: { id: 3, text: 4 } }).reply, null);
 });
 
+test("the wake-ups an agent set are read with their prompts, without those it took back", () => {
+  const use = (id, name, input) => ({ type: "assistant", timestamp: "2026-12-31T10:00:00.000Z", message: { id: `m${id}`, content: [{ type: "tool_use", id, name, input }] } });
+  const set = (use, id, at, recurring = false) => ({ type: "user", timestamp: "2026-12-31T10:00:01.000Z", message: { content: [{ type: "tool_result", tool_use_id: use, content: "Scheduled" }] }, toolUseResult: { id, humanSchedule: "Every weekday at 9", recurring, nextFireAt: at } });
+  const records = [use("t1", "CronCreate", { cron: "24 17 31 12 *", prompt: "Publish it" }), set("t1", "a1", 1798727040000), use("t2", "CronCreate", { cron: "0 9 * * 1-5", prompt: "Look" }), set("t2", "b2", 1798800000000, true)];
+  const first = { id: "a1", cron: "24 17 31 12 *", recurring: false, at: 1798727040000, madeAt: Date.parse("2026-12-31T10:00:01.000Z"), prompt: "Publish it" };
+  assert.deepEqual(claudeConversation(records).wakeups, [first, { ...first, id: "b2", cron: "0 9 * * 1-5", recurring: true, at: 1798800000000, prompt: "Look" }]);
+  assert.deepEqual(claudeConversation([...records, use("t3", "CronDelete", { id: "b2" })]).wakeups, [first]);
+  const loop = use("t4", "ScheduleWakeup", { delaySeconds: 600, prompt: "/loop" });
+  assert.equal(claudeConversation([loop]).wakeups[0].at, Date.parse("2026-12-31T10:10:00.000Z"));
+  assert.deepEqual(claudeConversation([loop, use("t5", "ScheduleWakeup", { stop: true })]).wakeups, []);
+  const kept = { turns: [{ role: "user", text: "Hi", tools: [] }], wakeups: [first] };
+  assert.deepEqual(checkedConversation(JSON.parse(JSON.stringify(capConversation(kept)))).wakeups, [first]);
+  assert.equal("wakeups" in checkedConversation({ turns: [] }), false, "an older agent does not say");
+});
+
 test("every agent's own records tell its reply from the steps before it, and some when it is done", () => {
   const item = (payload, type = "response_item") => ({ type, payload });
   const message = (id, role, text, more) => item({ type: "message", id, role, content: [{ type: role === "user" ? "input_text" : "output_text", text }], ...more });
@@ -298,5 +313,14 @@ test("a Claude Code conversation is found by id in the account folder that holds
   assert.equal(read.request, "Ship the release");
   assert.deepEqual(read.turns.map((turn) => turn.text), ["Ship the release", "Tagged v2."]);
   assert.equal(await readAgentConversation({ agent: "claude", id: UUID, account: path.join(home, ".claude") }), null, "another account does not hold it");
+  // One too long to be read whole still tells a wake-up set in the part left out.
+  const long = "22222222-2222-4333-8444-555555555555", line = (value) => `${JSON.stringify(value)}\n`;
+  const pad = line({ type: "progress", data: "x".repeat(1024 * 1024) });
+  const middle = line({ type: "assistant", message: { id: "m", content: [{ type: "tool_use", id: "t", name: "CronCreate", input: { cron: "0 9 * * *", prompt: "Look" } }] } })
+    + line({ type: "user", timestamp: "2026-12-31T10:00:00.000Z", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "Scheduled" }] }, toolUseResult: { id: "c", recurring: true, nextFireAt: 1798800000000 } });
+  const talk = line({ type: "user", uuid: "u", message: { role: "user", content: "Hello" } });
+  await writeFile(path.join(project, `${long}.jsonl`), talk + pad + middle + pad.repeat(13) + talk);
+  const cut = await readAgentConversation({ agent: "claude", id: long, account: path.join(home, ".claude-work") });
+  assert.deepEqual([cut.gap, cut.wakeups.map(item => [item.id, item.cron, item.prompt])], [true, [["c", "0 9 * * *", "Look"]]]);
   assert.equal(await readAgentConversation({ agent: "claude", id: "11111111-2222-4333-8444-555555555555" }), null);
 });

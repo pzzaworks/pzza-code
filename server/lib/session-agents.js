@@ -1164,6 +1164,16 @@ export function validAgentAccount(agent, value) {
 }
 
 /**
+ * Whether an agent process was given a system prompt: its exact arguments have
+ * the flag of its catalog rule. Null when they are not known, as when a title
+ * took their place. Self-contained like matchAgentMode.
+ */
+export function startedWithSystem(args, rule) {
+  if (!rule || !Array.isArray(args) || args.filter(Boolean).length < 2) return null;
+  return args.some((argument, at) => (rule.key ? argument === rule.flag && String(args[at + 1]).startsWith(`${rule.key}=`) : argument === rule.flag || argument.startsWith(`${rule.flag}=`)));
+}
+
+/**
  * The catalog mode an agent process was started in, from its arguments: the
  * mode whose flags appear in order (`--permission-mode plan` or
  * `--permission-mode=plan`), the one with the most flags when several do.

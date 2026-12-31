@@ -22,7 +22,16 @@ cwd = os.path.expanduser(request.get('cwd') or '~')
 if not os.path.isabs(cwd) or not os.path.isdir(cwd):
     fail('Choose an existing absolute working directory on the selected device.')
 args += ['-c', cwd]
-if request.get('size'):
+if request.get('replace'):
+    # Without a command tmux would run the pane's last one again, which may be the agent itself.
+    try:
+        shell = subprocess.run(['tmux', *request['tmuxOptions'], 'show-options', '-gv', 'default-shell'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=4).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        shell = ''
+    if not os.path.isabs(shell):
+        fail('The terminal service is unavailable on the selected device.', 503)
+    args = ['tmux', *request['tmuxOptions'], 'respawn-pane', '-k', '-t', '=' + request['name'] + ':', '-c', cwd]
+elif request.get('size'):
     args += ['-x', str(int(request['size'][0])), '-y', str(int(request['size'][1]))]
 account = request.get('account')
 if account:
@@ -44,11 +53,16 @@ if account:
         args += ['-e', key + '=' + canonical]
     except OSError:
         fail('The selected account is unavailable on this device.')
+if request.get('replace'):
+    args += [shell, '-l']
 created_session = None
 try:
     result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=8)
     if result.returncode != 0:
         fail('Could not create the session. Check the terminal service and choose an unused name.', 503)
+    if request.get('replace'):
+        json.dump({'ok': True}, sys.stdout)
+        sys.exit(0)
     identity = re.fullmatch(r'(\$[0-9]+):(@[0-9]+)', result.stdout.strip())
     if not identity:
         fail('Invalid terminal session response.', 503)
@@ -184,8 +198,12 @@ async function prepareWorktree(host, dir, setup, run, approvals) {
   return { copied: copied.copied, skipped: copied.skipped, run: approved ? commands : [], unapproved: !approved, error };
 }
 
-/** `size` is the columns and rows of its pane until a terminal shows it. */
-export async function createDeviceSession(body, run = execFile, approvals = {}, size = null) {
+/**
+ * `size` is the columns and rows of its pane until a terminal shows it. With
+ * `replace` the session of that name is kept, with the terminals that show it,
+ * and only what runs in it is ended and started anew.
+ */
+export async function createDeviceSession(body, run = execFile, approvals = {}, { size = null, replace = false } = {}) {
   const invalid = message => Promise.reject(Object.assign(new Error(message), { status: 400 }));
   if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["name", "cwd", "account", "host", "agent", "worktree", "base", "deviceSetup", "deviceSetupConnection"].includes(key))) return invalid("Invalid session request.");
   if (body.worktree !== undefined && typeof body.worktree !== "boolean") return invalid("Invalid worktree choice.");
@@ -240,6 +258,6 @@ export async function createDeviceSession(body, run = execFile, approvals = {}, 
       }));
     });
     child.stdin?.on("error", () => {});
-    child.stdin?.end(JSON.stringify({ name, cwd, account: body.account, tmuxOptions, ...(size ? { size } : {}) }));
+    child.stdin?.end(JSON.stringify({ name, cwd, account: body.account, tmuxOptions, ...(size ? { size } : {}), ...(replace ? { replace } : {}) }));
   });
 }

@@ -1,9 +1,10 @@
 import { tmuxArgs } from "./tmux-client.js";
-import { SESSION_AGENTS, SESSION_AGENT_IDS, agentForProgram, agentModeRules, agentProcessRules, matchAgentMode, matchAgentProcess, validAgentAccount } from "./session-agents.js";
+import { SESSION_AGENTS, SESSION_AGENT_IDS, agentForProgram, agentModeRules, agentProcessRules, matchAgentMode, matchAgentProcess, startedWithSystem, validAgentAccount } from "./session-agents.js";
 
 // Plain data, so the probe script below can carry the same values to a device.
 const AGENT_PROCESS_RULES = agentProcessRules();
 const AGENT_MODE_RULES = agentModeRules();
+const AGENT_SYSTEM_RULES = Object.fromEntries(SESSION_AGENTS.filter((agent) => agent.system).map((agent) => [agent.id, agent.system]));
 const AGENT_ACCOUNTS = Object.fromEntries(SESSION_AGENTS.filter((agent) => agent.account).map((agent) => [agent.id, { ...agent.account }]));
 // The environment variables that pick an agent's account folder
 // (CLAUDE_CONFIG_DIR, CODEX_HOME), the only ones read from a process.
@@ -336,7 +337,7 @@ export function detectSessionActivity(panes, processes, found) {
         // tell a flag from the same words inside a prompt.
         const mode = matchAgentMode(process.exactArgs, AGENT_MODE_RULES[command] || []);
         const session = command === "claude" ? verifiedClaudeSession(process) : null;
-        best = { command, process, metadata: processMetadata(process), launch: withAgentSession(agentLaunch(command, mode, process.account, Boolean(process.accountDirectory)), session), depth };
+        best = { command, process, metadata: processMetadata(process), launch: withAgentSession(agentLaunch(command, mode, process.account, Boolean(process.accountDirectory)), session), system: startedWithSystem(process.exactArgs, AGENT_SYSTEM_RULES[command]), depth };
       }
     }
     // Once a process snapshot exists, never infer an agent or preserve stale
@@ -348,6 +349,9 @@ export function detectSessionActivity(panes, processes, found) {
     // that device verified its session file, and only catalog values survive.
     const remoteSession = fallback === "claude" ? agentSessionState(pane.launch?.conversation, pane.launch?.status, pane.launch?.statusSince) : null;
     const launch = best ? best.launch : !root && fallbackAgent ? withAgentSession(agentLaunch(fallback, pane.launch?.mode, pane.launch?.account, pane.launch?.accountUnusable === true), remoteSession) : null;
+    // Whether it was started with a system prompt, for agents that take one; an
+    // agent opened again by a refresh is not. Left out when that is not known.
+    const system = best ? best.system : !root && fallbackAgent ? pane.system : null;
     if (found && best) found.set(`${pane.session}\t${pane.window}`, { agent: best.command, process: best.process });
     return {
       session: pane.session,
@@ -361,6 +365,7 @@ export function detectSessionActivity(panes, processes, found) {
       effectiveProvider: metadata?.effectiveProvider ?? null,
       effectiveModelEvidence: metadata?.effectiveModelEvidence ?? null,
       ...(launch ? { launch } : {}),
+      ...(typeof system === "boolean" ? { system } : {}),
     };
   });
 }
@@ -728,4 +733,4 @@ export async function probeSessionActivity(tmuxOptions = tmuxArgs([]), cache) {
   return (await probeSessionSnapshot(tmuxOptions, cache)).rows;
 }
 
-export const ACTIVITY_PROBE_SCRIPT = `const AGENT_PROCESS_RULES = ${JSON.stringify(AGENT_PROCESS_RULES)};\nconst AGENT_IDS = ${JSON.stringify(AGENT_IDS)};\nconst AGENT_MODE_RULES = ${JSON.stringify(AGENT_MODE_RULES)};\nconst AGENT_ACCOUNTS = ${JSON.stringify(AGENT_ACCOUNTS)};\nconst matchAgentMode = ${matchAgentMode.toString()};\nconst validAgentAccount = ${validAgentAccount.toString()};\nconst agentLaunch = ${agentLaunch.toString()};\nconst PROGRAM_AGENTS = ${JSON.stringify(PROGRAM_AGENTS)};\nconst KNOWN_PROGRAMS = ${JSON.stringify(KNOWN_PROGRAMS)};\nconst matchAgentProcess = ${matchAgentProcess.toString()};\nconst scriptInterpreter = ${scriptInterpreter.toString()};\nconst normalizeEffectiveModel = ${normalizeEffectiveModel.toString()};\nconst modelSelection = ${modelSelection.toString()};\nconst foregroundModelSelection = ${foregroundModelSelection.toString()};\nconst environmentValue = ${environmentValue.toString()};\nconst processModelSelectors = ${processModelSelectors.toString()};\nconst settingsModelSelection = ${settingsModelSelection.toString()};\nconst settingsFileSelection = ${settingsFileSelection.toString()};\nconst accountDirectory = ${accountDirectory.toString()};\nconst configuredModelSelection = ${configuredModelSelection.toString()};\nconst processMetadata = ${processMetadata.toString()};\nconst processAgentCommand = ${processAgentCommand.toString()};\nconst agentSessionState = ${agentSessionState.toString()};\nconst withAgentSession = ${withAgentSession.toString()};\nconst verifiedClaudeSession = ${verifiedClaudeSession.toString()};\nconst linuxStartTicks = ${linuxStartTicks.toString()};\nconst readClaudeSessionFile = ${readClaudeSessionFile.toString()};\nconst processStartTimes = ${processStartTimes.toString()};\nconst activityMetadata = ${activityMetadata.toString()};\nconst detectSessionActivity = ${detectSessionActivity.toString()};\nconst interpreterEntrypoint = ${interpreterEntrypoint.toString()};\nconst MAC_PROCESS_SELECTORS_SCRIPT = ${JSON.stringify(MAC_PROCESS_SELECTORS_SCRIPT)};\nconst applyProcessSelectors = ${applyProcessSelectors.toString()};\nconst macProcessSelectors = ${macProcessSelectors.toString()};\nconst parseProcessRows = ${parseProcessRows.toString()};\nconst processSnapshotComplete = ${processSnapshotComplete.toString()};\nconst probeSessionSnapshot = ${probeSessionSnapshot.toString()};\n(${probeSessionActivity.toString()})([]).then((rows) => process.stdout.write(JSON.stringify(rows))).catch(() => process.stdout.write("[]"));`;
+export const ACTIVITY_PROBE_SCRIPT = `const AGENT_PROCESS_RULES = ${JSON.stringify(AGENT_PROCESS_RULES)};\nconst AGENT_IDS = ${JSON.stringify(AGENT_IDS)};\nconst AGENT_MODE_RULES = ${JSON.stringify(AGENT_MODE_RULES)};\nconst AGENT_ACCOUNTS = ${JSON.stringify(AGENT_ACCOUNTS)};\nconst matchAgentMode = ${matchAgentMode.toString()};\nconst AGENT_SYSTEM_RULES = ${JSON.stringify(AGENT_SYSTEM_RULES)};\nconst startedWithSystem = ${startedWithSystem.toString()};\nconst validAgentAccount = ${validAgentAccount.toString()};\nconst agentLaunch = ${agentLaunch.toString()};\nconst PROGRAM_AGENTS = ${JSON.stringify(PROGRAM_AGENTS)};\nconst KNOWN_PROGRAMS = ${JSON.stringify(KNOWN_PROGRAMS)};\nconst matchAgentProcess = ${matchAgentProcess.toString()};\nconst scriptInterpreter = ${scriptInterpreter.toString()};\nconst normalizeEffectiveModel = ${normalizeEffectiveModel.toString()};\nconst modelSelection = ${modelSelection.toString()};\nconst foregroundModelSelection = ${foregroundModelSelection.toString()};\nconst environmentValue = ${environmentValue.toString()};\nconst processModelSelectors = ${processModelSelectors.toString()};\nconst settingsModelSelection = ${settingsModelSelection.toString()};\nconst settingsFileSelection = ${settingsFileSelection.toString()};\nconst accountDirectory = ${accountDirectory.toString()};\nconst configuredModelSelection = ${configuredModelSelection.toString()};\nconst processMetadata = ${processMetadata.toString()};\nconst processAgentCommand = ${processAgentCommand.toString()};\nconst agentSessionState = ${agentSessionState.toString()};\nconst withAgentSession = ${withAgentSession.toString()};\nconst verifiedClaudeSession = ${verifiedClaudeSession.toString()};\nconst linuxStartTicks = ${linuxStartTicks.toString()};\nconst readClaudeSessionFile = ${readClaudeSessionFile.toString()};\nconst processStartTimes = ${processStartTimes.toString()};\nconst activityMetadata = ${activityMetadata.toString()};\nconst detectSessionActivity = ${detectSessionActivity.toString()};\nconst interpreterEntrypoint = ${interpreterEntrypoint.toString()};\nconst MAC_PROCESS_SELECTORS_SCRIPT = ${JSON.stringify(MAC_PROCESS_SELECTORS_SCRIPT)};\nconst applyProcessSelectors = ${applyProcessSelectors.toString()};\nconst macProcessSelectors = ${macProcessSelectors.toString()};\nconst parseProcessRows = ${parseProcessRows.toString()};\nconst processSnapshotComplete = ${processSnapshotComplete.toString()};\nconst probeSessionSnapshot = ${probeSessionSnapshot.toString()};\n(${probeSessionActivity.toString()})([]).then((rows) => process.stdout.write(JSON.stringify(rows))).catch(() => process.stdout.write("[]"));`;

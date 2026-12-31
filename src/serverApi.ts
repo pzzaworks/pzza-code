@@ -142,6 +142,8 @@ export interface SessionActivity {
   effectiveModelEvidence: EffectiveModelEvidence | null;
   /** How the detected agent was started: its catalog mode and account folder, when known. */
   launch?: SessionAgentLaunchInfo;
+  /** Whether it was started with a system prompt, for agents that take one, when known. */
+  system?: boolean;
 }
 export interface SessionAgentLaunchInfo {
   mode: string | null;

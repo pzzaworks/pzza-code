@@ -256,6 +256,7 @@ export const AGENT_CWD_MAX_LENGTH: number;
 export function sessionAgentResumeIdCommand(choice: SessionAgentResumeIdChoice, cwd?: string): string;
 export const AGENT_ACCOUNT_MAX_LENGTH: number;
 export function validAgentAccount(agent: SessionAgentDefinition | undefined, value: unknown): value is string;
+export function startedWithSystem(args: readonly string[] | null | undefined, rule: { flag: string; key?: string } | undefined): boolean | null;
 export function matchAgentMode(args: readonly unknown[] | null | undefined, modes: readonly AgentModeRule[]): string | null;
 export function agentModeRules(): Record<SessionAgentId, AgentModeRule[]>;
 export function sessionAgentResumeAllowlist(): SessionAgentResumeEntry[];

@@ -45,6 +45,23 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.34",
+    stories: [
+      {
+        title: "Bots keep their system prompt after an update", text: "When PzzaCode opens a bot's conversation again, the bot gets its system prompt back by itself, in the same terminal and the same conversation.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "mushroom", color: "#7aa2f7", mood: "awake" }, lines: [
+          { from: "me", text: "Do you still know the rules?" }, { from: "them", text: "Yes. Fix the code, never the test, and never push. I go on where we were." },
+        ] },
+      },
+    ],
+    small: [
+      ["clock", "A wake-up a Claude Code bot set for itself becomes one of its jobs when the bot moves to another device or starts a new conversation"],
+      ["device", "The session a bot leaves behind on its last device closes by itself once it is quiet"],
+      ["bot", "A bot no longer takes the answer to the same question in another conversation for its own"],
+      ["bell", "A Codex bot whose conversation is open somewhere else says it needs you, instead of done"],
+    ],
+  },
+  {
     version: "0.3.33",
     stories: [
       {

@@ -7,6 +7,7 @@ import { agentLastWords, agentReply, endsWithHousekeeping, replyWords, writtenRe
 import { BOT_MASCOTS, SOFT_COLORS, freeLook } from "../lib/bot-mascots.js";
 import { nextBotRun, readBotSchedule, wallMoment, wallTime } from "../lib/bot-schedule.js";
 import { answersTo, findConversation } from "../lib/bot-replies.js";
+import { wakeupSchedule, wakeupsToCome } from "../lib/bot-wakeups.js";
 import { pasteScript, pasteText, screenAsks } from "../lib/bot-terminal.js";
 import { newsLine, workThrough } from "../lib/bots-service.js";
 import { BOT_LIMITS, botMessage, botSessionName, createBots, createBotStore } from "../lib/bots.js";
@@ -89,6 +90,7 @@ test("a message cannot leave the bracketed paste or reach the script text", () =
 test("a question on screen is told apart from an answer and the user's own message", () => {
   assert.equal(screenAsks(["Do you want to proceed?", " ❯ 1. Yes", "   2. No, and tell the agent why"]), true);
   assert.equal(screenAsks(["Overwrite config? (y/n)"]), true);
+  assert.equal(screenAsks(["This conversation is open in another app        r to retry", "Close it there and press R to continue here.", "", "r retry   f fork"]), true);
   assert.equal(screenAsks(["What is new in this version", "", "enter continue · esc back · ⌃c quit"]), true);
   assert.equal(screenAsks(["> yes, run the tests again", "", "All 14 tests pass."]), false);
   assert.equal(screenAsks(["1. Yes, the build is green", "2. No failures", "❯ "]), false);
@@ -102,13 +104,13 @@ function setup({ time = at(2026, 12, 30, 8), store, onNews, files } = {}) {
   const world = { sessions: new Map(), calls: [], down: false };
   files ??= { takeAlong: async (...args) => { world.calls.push(["out", ...args.slice(0, 1), args[2]]); }, bringBack: async (...args) => { world.calls.push(["back", ...args.slice(0, 1), args[2]]); return 0; } };
   const device = {
-    create: async (body) => {
-      world.calls.push(["create", body]);
+    create: async (body, { replace = false } = {}) => {
+      world.calls.push([replace ? "replace" : "create", body]);
       world.sessions.set(body.name, { command: body.agent.id, status: body.agent.prompt ? "busy" : "idle", epoch: 1, screen: ["ready"], ...world.fresh });
       return { ok: true, agentStarted: true };
     },
     close: async (session) => { world.calls.push(["close", session]); world.sessions.delete(session); },
-    activity: async () => [...world.sessions].map(([session, item]) => ({ session, active: true, command: item.command, ...(item.status ? { launch: { status: item.status, conversation: item.conversation } } : {}) })),
+    activity: async () => [...world.sessions].map(([session, item]) => ({ session, active: true, command: item.command, ...(item.system === undefined ? {} : { system: item.system }), ...(item.status ? { launch: { status: item.status, conversation: item.conversation } } : {}) })),
     output: async () => { if (world.down) throw new Error("down"); return [...world.sessions].map(([session, item]) => ({ session, window: 0, activity: item.epoch, command: item.command })); },
     paste: async (_host, session, text) => { world.calls.push(["paste", session, text]); Object.assign(world.sessions.get(session), { status: "busy", epoch: world.sessions.get(session).epoch + 1 }); },
     screen: async (_host, session) => world.sessions.get(session).screen,
@@ -444,6 +446,9 @@ test("the conversation of an agent that does not name it is the one with the bot
   assert.deepEqual(await findConversation("studio", about, io), { id: "b", reply: store.b.reply });
   assert.deepEqual(asked[0], ["list", { agent: "codex", cwd: "/work", since: 5e9 - 600000, limit: 6, fresh: true }]);
   asked.length = 0;
+  await findConversation("", about, io);
+  assert.equal(asked.findLast(([kind]) => kind === "list")[1].since, 5e9 - 1000, "yesterday's with the same order is not it");
+  asked.length = 0;
   assert.equal((await findConversation("", { ...about, id: "old" }, io)).id, "old");
   assert.equal(asked.length, 1, "the one it was in is looked at first, and is enough");
   assert.equal((await findConversation("", { ...about, id: "a" }, io)).id, "b", "the user went on in another one");
@@ -646,7 +651,147 @@ test("a long reply is kept from its first line on", async () => {
   assert.ok(lines.includes("⏺ The first line.") && lines.includes("  Line 119 of the explanation."));
 });
 
+test("an agent that was opened again without its system prompt gets it back with the next job", async () => {
+  const { bots, world, step, add, runs } = setup();
+  const id = add({ brief: "Never push." });
+  const talk = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+  const work = async (prompt) => {
+    bots.handle("/bots/ask", { id, prompt });
+    await bots.tick();
+    for (let look = 0; look < 6 && runs().find(run => run.prompt === prompt).state !== "done"; look++) {
+      Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, screen: ["⏺ Done."] });
+      await step();
+    }
+  };
+  await work("Run the tests");
+  Object.assign(world.sessions.get("Nightwatch"), { system: true, conversation: talk });
+  world.calls.length = 0;
+  await work("Second");
+  assert.deepEqual(world.calls.map(([kind]) => kind), ["paste"], "it has it");
+  world.sessions.get("Nightwatch").system = false; // an update opened it again
+  world.calls.length = 0;
+  world.fresh = { system: false };
+  await work("Third");
+  assert.deepEqual(world.calls.map(([kind]) => kind), ["replace", "paste"]);
+  assert.deepEqual([world.calls[0][1].name, world.calls[0][1].agent.system, world.calls[0][1].agent.session], ["Nightwatch", "Never push.", talk], "the same conversation goes on in the same terminal");
+  world.calls.length = 0;
+  await work("Fourth");
+  assert.deepEqual(world.calls.map(([kind]) => kind), ["paste"], "never again and again for an agent that does not show it");
+});
+
+test("an agent opened again without its system prompt gets it back while it rests", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add({ brief: "Never push." });
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick();
+  await step();
+  const talk = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, system: true, conversation: talk, screen: ["⏺ Hi."] });
+  await step(); await step(); await step(20000);
+  world.calls.length = 0;
+  Object.assign(world.sessions.get("Nightwatch"), { system: false, status: "busy" });
+  for (let look = 0; look < 4; look++) await step(20000);
+  assert.deepEqual(world.calls, [], "not while it works");
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 10 });
+  world.fresh = { system: true, conversation: talk };
+  for (let look = 0; look < 4; look++) await step(20000);
+  assert.deepEqual(world.calls.map(([kind, body]) => [kind, body.name, body.agent.session, body.agent.system, body.agent.prompt]), [["replace", "Nightwatch", talk, "Never push.", undefined]]);
+  await step(20000);
+  Object.assign(world.sessions.get("Nightwatch"), { system: false, epoch: 20 }); // and once more
+  world.fresh = { system: false, conversation: talk };
+  for (let look = 0; look < 8; look++) await step(20000);
+  assert.equal(world.calls.length, 2, "every time it is lost, but not again and again when it does not show");
+});
+
+test("what an agent planned for itself becomes a job when its bot leaves the conversation", async () => {
+  const { bots, clock, world, step, add } = setup();
+  const id = add();
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick();
+  await step();
+  const old = world.sessions.get("Nightwatch"), later = clock.now + 5 * 3600000;
+  const wake = { id: "a", cron: "24 17 31 12 *", recurring: false, at: later, madeAt: clock.now, prompt: "Publish it" };
+  Object.assign(old, { status: "idle", epoch: 5, conversation: "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", screen: ["⏺ Hi."] });
+  await step(); await step(); await step();
+  add({ id, host: "studio" });
+  const closed = () => world.calls.some(([kind]) => kind === "close"), look = async () => { for (let turn = 0; turn < 5; turn++) await step(30000); };
+  await look();
+  assert.equal(closed(), false, "not while its plans cannot be read");
+  world.written = { id: "x", reply: null, wakeups: [wake, { ...wake, id: "b", cron: "0 9 1 * *", recurring: true }] };
+  await look();
+  assert.equal(closed(), false, "a plan no job can follow keeps it open");
+  world.written.wakeups = [wake, { ...wake, id: "c", at: clock.now - 1000, prompt: "Done already" }];
+  await look();
+  assert.equal(closed(), true);
+  assert.deepEqual(bots.snapshot().jobs.map(job => [job.prompt, job.when, job.nextAt, job.enabled]), [["Publish it", { kind: "once", at: later }, later, true]]);
+});
+
+test("a repeating wake-up becomes the same schedule, or none", () => {
+  const when = (cron) => wakeupSchedule({ cron, recurring: true, at: 1 });
+  assert.deepEqual([when("*/15 * * * *"), when("7 * * * *")], [{ kind: "every", minutes: 15 }, { kind: "every", minutes: 60 }]);
+  assert.deepEqual(when("5 9 * * 1-5"), { kind: "weekly", time: "09:05", days: [1, 2, 3, 4, 5] });
+  assert.deepEqual(when("0 20 * * 7,3"), { kind: "weekly", time: "20:00", days: [0, 3] });
+  for (const cron of ["*/7 * * * *", "0 9 1 * *", "0 */2 * * *", "0 9 * 3 *", "", "*/2 * * * *", "0 25 * * *"]) assert.equal(when(cron), null, cron);
+  assert.deepEqual(wakeupsToCome([{ at: 5, recurring: false }, { at: 20, recurring: false }, { at: 5, madeAt: 0, recurring: true }], 10).length, 2);
+});
+
+test("an agent that takes a system prompt only for a new conversation is told it with the next order", async () => {
+  const { bots, world, step, add, runs } = setup();
+  const id = add({ agent: { id: "codex", mode: "default" }, brief: "Never push." });
+  const pane = () => world.sessions.get("Nightwatch");
+  const work = async (prompt) => {
+    world.calls.length = 0;
+    bots.handle("/bots/ask", { id, prompt });
+    await bots.tick();
+    for (let look = 0; look < 6 && runs().find(run => run.prompt === prompt).state !== "done"; look++) {
+      Object.assign(pane(), { status: "idle", epoch: 9, screen: ["• Done."] });
+      await step();
+    }
+  };
+  await work("First");
+  assert.equal(world.calls[0][1].agent.system, "Never push.");
+  Object.assign(pane(), { system: false, conversation: "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b" }); // opened again by an update
+  await work("Second");
+  assert.deepEqual(world.calls, [["paste", "Nightwatch", "Your standing instructions: Never push.\n\nYour task now: Second"]]);
+  await work("Third");
+  assert.deepEqual(world.calls, [["paste", "Nightwatch", "Third"]]);
+  world.sessions.delete("Nightwatch"); // the user closed it
+  await work("Fourth");
+  assert.deepEqual(world.calls.map(([kind]) => kind), ["create", "paste"]);
+  assert.deepEqual([world.calls[0][1].agent.session, "system" in world.calls[0][1].agent], ["7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", false], "its conversation would stay locked");
+  assert.equal(world.calls[1][2], "Your standing instructions: Never push.\n\nYour task now: Fourth");
+  add({ id, agent: { id: "codex", mode: "default" }, brief: "Never commit." });
+  await work("Fifth");
+  assert.deepEqual([world.calls[1][1].agent.system, world.calls[1][1].agent.prompt], ["Never commit.", "Fifth"], "a new prompt begins a new conversation");
+  assert.equal("retell" in bots.snapshot().bots[0], false);
+});
+
 // ------------------------------------------------------------------ another device
+
+test("the session a bot leaves on another device is closed once it is quiet", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add();
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick();
+  await step();
+  const old = world.sessions.get("Nightwatch");
+  Object.assign(old, { status: "idle", epoch: 5, screen: ["⏺ Hi."] });
+  await step(); await step(); await step();
+  const closed = () => world.calls.filter(([kind]) => kind === "close").map(([, session]) => session);
+  add({ id, host: "studio" });
+  assert.equal("left" in bots.snapshot().bots[0], false);
+  old.status = "busy"; // the user went on in it
+  for (let look = 0; look < 5; look++) await step(30000);
+  assert.deepEqual(closed(), []);
+  Object.assign(old, { status: "idle", screen: ["Overwrite config? (y/n)"] });
+  for (let look = 0; look < 5; look++) await step(30000);
+  assert.deepEqual(closed(), [], "it asks something");
+  bots.sessionRenamed("", "Nightwatch", "Old one");
+  world.sessions.delete("Nightwatch");
+  world.sessions.set("Old one", { ...old, screen: ["⏺ Hi."] });
+  for (let look = 0; look < 5; look++) await step(30000);
+  assert.deepEqual(closed(), ["Old one"]);
+});
 
 const settle = async (step, turns = 6) => { for (let turn = 0; turn < turns; turn++) { await step(); await new Promise(resolve => setImmediate(resolve)); } };
 

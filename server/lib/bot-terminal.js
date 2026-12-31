@@ -64,7 +64,7 @@ export async function interruptSession(host, session, agent, run = execFile) {
 const CHOICE = /^[\s│┃|]*[❯›▶➤●>]\s*(?:\d+[.)]\s*)?(?:yes|no|allow|always|approve|accept|trust|proceed|deny|reject|cancel)\b/i;
 const OPTION = /^[\s│┃|]*(?:\d+[.)]\s*)?(?:yes|no|allow|always|deny|reject|cancel|don.t|never|skip|exit|quit)\b/i;
 const YES_NO = /[([](?:y(?:es)?\s*\/\s*n(?:o)?)(?:\s*\/[^)\]]*)?[)\]]/i;
-const MENU_HINT = /\benter (?:to )?(?:select|confirm|continue)\b/i;
+const MENU_HINT = /\benter (?:to )?(?:select|confirm|continue)\b|\br to (?:retry|continue)\b/i;
 
 const MARKED = /^[\s│┃|]*[❯›▶➤●>]\s*(\S.*?)[\s│┃|]*$/;
 const NUMBERED = /^(\d{1,2})[.)]\s+(\S.*)$/;

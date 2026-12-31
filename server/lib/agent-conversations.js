@@ -39,6 +39,7 @@ export const CONVERSATION_LIMITS = {
   toolLine: 200,
   summaryChars: 12_000,
   replyChars: 12_000,
+  wakeups: 50,
   planItems: 50,
   aiderBytes: 256 * 1024,
 };
@@ -224,10 +225,18 @@ export function claudeConversation(records) {
   let plan = null;
   let summary = null;
   const reply = lastReply();
+  // The times it is to go on by itself: { id, cron, recurring, at, madeAt, prompt }.
+  const wakeups = new Map();
+  const asked = new Map();
   for (const record of records) {
     if (record.isSidechain === true) continue;
     const content = record.message?.content;
     if (record.type === "user") {
+      const set = record.toolUseResult;
+      if (Number.isSafeInteger(set?.nextFireAt) && str(set.id) && Array.isArray(content)) {
+        const prompt = asked.get(content.find((part) => part?.type === "tool_result")?.tool_use_id);
+        if (prompt) wakeups.set(set.id, { id: set.id, cron: str(set.humanSchedule), recurring: set.recurring === true, at: set.nextFireAt, madeAt: Date.parse(record.timestamp) || 0, ...prompt });
+      }
       if (record.isCompactSummary === true) { summary = textOf(content) || summary; reply.working(); continue; }
       if (record.isMeta === true) continue;
       reply.working();
@@ -248,6 +257,14 @@ export function claudeConversation(records) {
         else if (part?.type === "tool_use") {
           plan = planFrom(part.name, part.input) ?? plan;
           tools.push(...toolLines(part.name, part.input));
+          if (part.name === "CronCreate") asked.set(part.id, { cron: str(part.input?.cron), prompt: str(part.input?.prompt) });
+          else if (part.name === "CronDelete") wakeups.delete(part.input?.id);
+          // The next round of a loop; each round sets the one after it.
+          else if (part.name === "ScheduleWakeup" && part.input?.stop === true) wakeups.delete("loop");
+          else if (part.name === "ScheduleWakeup" && part.input?.delaySeconds > 0) {
+            const madeAt = Date.parse(record.timestamp) || 0;
+            wakeups.set("loop", { id: "loop", cron: "", recurring: false, at: madeAt + Math.round(part.input.delaySeconds * 1000), madeAt, prompt: str(part.input.prompt) });
+          }
         }
       }
       const stop = str(record.message.stop_reason);
@@ -258,7 +275,7 @@ export function claudeConversation(records) {
       summary = record.summary;
     }
   }
-  return { turns, plan, summary, reply: reply.value };
+  return { turns, plan, summary, reply: reply.value, wakeups: [...wakeups.values()] };
 }
 
 /**
@@ -398,6 +415,14 @@ async function readRange(handle, start, length) {
 }
 
 /** A JSONL transcript read whole, or as its head and tail with a gap between. */
+/** Lines that set or take back a wake-up: they count wherever they are, so a long transcript is gone through for them. */
+const WAKEUP_LINE = /"nextFireAt"|"name":\s*"(?:CronCreate|CronDelete|ScheduleWakeup)"/;
+async function longWakeups(handle) {
+  const lines = [];
+  for await (const line of handle.readLines({ start: 0, autoClose: false })) if (WAKEUP_LINE.test(line)) lines.push(line);
+  return claudeConversation(parseJsonl(lines.join("\n"))).wakeups;
+}
+
 async function readTranscript(file, read) {
   let handle;
   try {
@@ -418,6 +443,7 @@ async function readTranscript(file, read) {
       request: firstRequest(head.turns),
       gap: true,
       reply: tail.reply ?? null,
+      ...(read === claudeConversation ? { wakeups: await longWakeups(handle) } : {}),
     };
   } catch {
     return null;
@@ -672,6 +698,7 @@ export function capConversation(conversation) {
     request: clipText(str(conversation.request) || firstRequest(turns), CONVERSATION_LIMITS.turnChars),
     gap: conversation.gap === true || all.length < conversation.turns.length,
     reply: str(conversation.reply?.text) ? { id: oneLine(conversation.reply.id, 128), text: clipText(conversation.reply.text, CONVERSATION_LIMITS.replyChars), done: conversation.reply.done === true } : null,
+    ...(Array.isArray(conversation.wakeups) ? { wakeups: conversation.wakeups.slice(-CONVERSATION_LIMITS.wakeups) } : {}),
   };
 }
 
@@ -750,5 +777,8 @@ export function checkedConversation(value) {
     request: str(value.request),
     gap: value.gap === true,
     reply: value.reply && typeof value.reply === "object" ? value.reply : null,
+    // An older agent there does not tell them, which is not the same as none.
+    ...(Array.isArray(value.wakeups) ? { wakeups: value.wakeups.filter((item) => item && typeof item === "object" && Number.isSafeInteger(item.at) && Number.isSafeInteger(item.madeAt))
+      .map((item) => ({ id: str(item.id), cron: str(item.cron), recurring: item.recurring === true, at: item.at, madeAt: item.madeAt, prompt: str(item.prompt) })) } : {}),
   });
 }

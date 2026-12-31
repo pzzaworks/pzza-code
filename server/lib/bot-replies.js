@@ -9,8 +9,8 @@ import { createRemoteAgentSessions, listAgentSessions } from "./agent-sessions.j
 import { FOLDER_AGENT_IDS, READABLE_AGENT_IDS } from "./handoff-agents.js";
 import { sourceConversation } from "./session-handoff.js";
 
-/** Clocks of two devices may differ, and a conversation may have begun long before its newest order. */
-const SLACK_MS = 10 * 60000;
+/** Clocks of two devices may differ. On this one an older conversation with the same order, such as a daily job's, is not taken for the new one. */
+const SLACK_MS = 10 * 60000, OWN_SLACK_MS = 1000;
 /** Conversations looked into for an order. */
 const LOOKS = 6;
 /** The end of a long order is enough to know it by. */
@@ -31,7 +31,7 @@ const remoteSessions = createRemoteAgentSessions();
 const sessionsOn = (host, query) => (host ? remoteSessions(host, query) : listAgentSessions(query));
 
 /**
- * One conversation of an agent as { id, reply }: the one called `id`, and with
+ * One conversation of an agent as { id, reply, wakeups }: the one called `id`, and with
  * an `order` only if that is the newest one in it, else the one it is in,
  * among those used since. Null when there is none; throws when a device
  * cannot tell.
@@ -41,13 +41,13 @@ export async function findConversation(host, { agent, account, cwd, id, order, s
   const at = cwd.startsWith("/") ? { cwd } : {};
   const open = async (one) => {
     const conversation = await read(host, { agent, ...(one ? { id: one } : {}), ...(account ? { account } : {}), ...at });
-    return conversation && (order === undefined || answersTo(conversation, order)) ? { id: one, reply: conversation.reply ?? null } : null;
+    return conversation && (order === undefined || answersTo(conversation, order)) ? { id: one, reply: conversation.reply ?? null, ...(conversation.wakeups ? { wakeups: conversation.wakeups } : {}) } : null;
   };
   // Aider keeps one history in the folder.
   if (FOLDER_AGENT_IDS.includes(agent)) return at.cwd ? open(null) : null;
   const known = id ? await open(id) : null;
   if (known || order === undefined) return known;
-  const { sessions } = await list(host, { agent, ...at, since: Math.max(0, since - SLACK_MS), limit: LOOKS, fresh: true });
+  const { sessions } = await list(host, { agent, ...at, since: Math.max(0, since - (host ? SLACK_MS : OWN_SLACK_MS)), limit: LOOKS, fresh: true });
   for (const session of sessions) {
     if (session.id === id) continue;
     const found = await open(session.id);
