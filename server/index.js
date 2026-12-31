@@ -47,6 +47,7 @@ import { checkpointsRouter } from "./lib/checkpoints.js";
 import { worktreeSetupRouter } from "./lib/worktree-setup.js";
 import { worktreeLandRouter } from "./lib/worktree-land.js";
 import { tasksRouter } from "./lib/tasks.js";
+import { createBotHomes } from "./lib/bot-homes.js";
 import { createBots } from "./lib/bots.js";
 import { createTelegram } from "./lib/telegram.js";
 import { SPEND_FRESH_MS, computeSpend } from "./lib/spend.js";
@@ -65,6 +66,7 @@ import { currentSession } from "./lib/current-session.js";
 import { createAppControl, createAppControlRouter } from "./lib/app-control.js";
 import { createRemoteAppControlRouter } from "./lib/app-control-remote.js";
 import { installAgent } from "./lib/install.js";
+import { deviceVersionRouter } from "./lib/device-version.js";
 import { filesRouter } from "./lib/files.js";
 import { desktopMessage } from "./lib/paths.js";
 import { codeSearchRouter } from "./lib/code-search.js";
@@ -91,6 +93,8 @@ let spendReadAt = Date.now();
 const repairMcp = createMcpRepair();
 const bots = createBots({ onNews: (news) => telegram.news(news), onGone: (bot) => void telegram.disconnect({ bot }).catch(() => {}) });
 const telegram = createTelegram({ bots });
+// Some bots live on another device, whose own agent runs them.
+const botHomes = createBotHomes({ bots, telegram });
 const appControl = createAppControl();
 const appControlRouter = createAppControlRouter(appControl, json);
 // An app window here registering with another device's agent, so an MCP
@@ -139,8 +143,7 @@ async function handleRequest(req, res) {
   if (await worktreeSetupRouter(req, res, url, json)) return;
   if (await worktreeLandRouter(req, res, url, json)) return;
   if (await tasksRouter(req, res, url, json)) return;
-  if (await bots.router(req, res, url, json)) return;
-  if (await telegram.router(req, res, url, json)) return;
+  if (await botHomes.router(req, res, url, json)) return;
   if (await sessionCostRouter(req, res, url, json)) return;
   // Every agent of one tmux session: usage, context, and compacting one.
   if (await sessionAgentCostsRouter(req, res, url, json)) return;
@@ -161,6 +164,7 @@ async function handleRequest(req, res) {
   if (await deviceProcessesRouter(req, res, url, json)) return;
   if (await deviceDockerRouter(req, res, url, json)) return;
   if (await deviceReconnectRouter(req, res, url, json)) return;
+  if (await deviceVersionRouter(req, res, url, json)) return;
 
   if (url.pathname === "/capabilities") {
     return json(res, 200, { role: IS_CLIENT ? "client" : "source", forward: IS_CLIENT, host: DEVBOX || null });
@@ -393,7 +397,7 @@ async function handleRequest(req, res) {
     try { newName = normalizeSessionName(body.newName); } catch (error) { return json(res, 400, { error: error.message }); }
     try {
       await renameSession(body.name, newName, body.window, body.host, body.windowId);
-      if (body.window === undefined) bots.sessionRenamed(body.host, body.name, newName);
+      if (body.window === undefined) botHomes.sessionRenamed(body.host, body.name, newName);
       return json(res, 200, { ok: true, name: newName });
     } catch (error) {
       return json(res, error.status === 409 ? 409 : 500, { error: error.status === 409 ? error.message : "Could not rename the session on this device" });
@@ -491,7 +495,7 @@ async function handleRequest(req, res) {
 let botsStopped = Promise.resolve();
 const shutdown = createServerShutdown(server, () => void botsStopped.finally(() => process.exit(0)));
 const stop = () => {
-  if (!shutdown.stopping) botsStopped = Promise.all([bots.stop(), telegram.stop()]);
+  if (!shutdown.stopping) botsStopped = botHomes.stop().then(() => Promise.all([bots.stop(), telegram.stop()]));
   shutdown.stop();
 };
 
@@ -538,7 +542,7 @@ server.listen(PORT, "127.0.0.1", () => {
   startForwardLoop();
   // Bots start what is due and follow what runs, for as long as this agent does.
   bots.start();
-  void telegram.start();
+  void telegram.start().then(() => botHomes.start());
   // Warm the spend estimate in the background and keep it fresh, so the usage
   // panel gets it instantly instead of waiting on a multi-second transcript scan.
   const warmSpend = () => computeSpend().catch(() => undefined);

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import test from "node:test";
+import { createBotHomes } from "../../server/lib/bot-homes.js";
 import { createBots } from "../../server/lib/bots.js";
 
 // The bot tools against the real bots (server/lib/bots.js) with a pretend device.
@@ -11,7 +12,7 @@ const device = { pressed: [], interrupted: [], rows: [], output: [], screen: [] 
 // The bots' clock, moved on by a test that needs silence.
 let ahead = 0;
 const bots = createBots({
-  store: { load: () => ({ bots: [], jobs: [], runs: [] }), save() {} }, settleScreen: async () => {}, now: () => Date.now() + ahead,
+  store: { load: () => ({ bots: [], jobs: [], runs: [] }), save() {} }, settleScreen: async () => {}, pause: async () => {}, now: () => Date.now() + ahead,
   device: {
     create: async ({ name }) => {
       device.rows = [{ session: name, active: true, command: "claude", launch: { status: "idle" } }];
@@ -24,10 +25,11 @@ const bots = createBots({
   },
 });
 const telegram = [];
+const homes = createBotHomes({ bots, telegram: { routes: [], status: () => ({ bots: [], pairing: null, failure: null }) }, store: { load: () => ({}), save() {} } });
 const server = http.createServer(async (req, res) => {
   const json = (response, status, value) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(value)); };
   const url = new URL(req.url, "http://127.0.0.1");
-  if (await bots.router(req, res, url, json)) return;
+  if (await homes.router(req, res, url, json)) return;
   let body = "";
   for await (const chunk of req) body += chunk;
   telegram.push([url.pathname, body ? JSON.parse(body) : null]);
@@ -59,6 +61,14 @@ test("a bot is made, changed, given a schedule and deleted by its name", async (
   assert.deepEqual([again.prompt, again.enabled, again.catchUp], ["Run the linter", false, false], "a job that is off stays off");
   assert.equal((await call("update_bot_job", { job: jobId, when: { kind: "every", minutes: 30 }, enabled: true })).enabled, true);
   await assert.rejects(call("update_bot_job", { job: jobId }), /what to change/);
+
+  // It can only be run by a device it works on, and leaves that one with its work.
+  await assert.rejects(call("update_bot", { bot: "Night Shift", home: "box" }), /only live on this device or on the one it works on/);
+  await call("update_bot", { bot: "Night Shift", host: "box", home: "box" });
+  assert.deepEqual([(await call("get_bot", { bot: "Night Shift" })).host, (await call("get_bot", { bot: "Night Shift" })).home], ["box", "box"]);
+  for (let look = 0; look < 100 && (await call("get_bot", { bot: "Night Shift" })).setup?.state !== undefined; look++) await new Promise(resolve => setTimeout(resolve, 20));
+  await call("update_bot", { bot: "Night Shift", host: "" });
+  assert.equal((await call("get_bot", { bot: "Night Shift" })).home, "");
 
   await call("pause_bot", { bot: "Night Shift", paused: true });
   const [listed] = (await call("list_bots")).bots;

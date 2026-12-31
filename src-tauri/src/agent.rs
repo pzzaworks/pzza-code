@@ -807,6 +807,8 @@ fn spawn_agent_process(launch: &Launch) -> std::io::Result<Child> {
         // instance id it echoes from /health so the webview can verify it.
         .env("PZZA_AGENT_TOKEN", &launch.token)
         .env("PZZA_AGENT_ID", &launch.instance)
+        // What it installs on other devices, which the app keeps at its version.
+        .env("PZZA_APP_VERSION", env!("CARGO_PKG_VERSION"))
         // Empty server host = source role: tmux/ports are local to this machine.
         .env("PZZA_SERVER_HOST", "")
         // Keep the write end in this process (the input writer, else Child).

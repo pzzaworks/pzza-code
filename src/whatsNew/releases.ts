@@ -45,6 +45,27 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.35",
+    stories: [
+      {
+        title: "Bots that work while this device is off", text: "Pick another device under Run by, and the bot lives there: its schedule, its Telegram chat and its history move with it. You still see it and talk to it here.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "basil", color: "#9ece6a", mood: "awake" }, lines: [
+          { from: "me", text: "My laptop was off all night. Did the backup run?" }, { from: "them", text: "Yes, at 03:00 from the server. All 14 folders are saved." },
+        ] },
+      },
+      {
+        title: "Your devices update with the app", text: "When PzzaCode updates here, it brings your other devices to the same version. One that is off gets it when it is back. Open sessions keep running.",
+        picture: { kind: "icon", icon: "update" },
+      },
+    ],
+    small: [
+      ["device", "A bot on a device that does not answer stays in the list, with a note that the device is offline"],
+      ["clock", "A weekly job keeps its time zone when its bot moves to another device"],
+      ["bot", "A Claude Code bot that lives on another device uses the browser of that device"],
+      ["shield", "A device that needs its password for an update says so, and asks for it from its page in Settings"],
+    ],
+  },
+  {
     version: "0.3.34",
     stories: [
       {

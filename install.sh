@@ -79,6 +79,8 @@ fi
 PORT="${PORT:-5190}"
 SERVER_HOST="${PZZA_SERVER_HOST:-}"
 if ! [[ "$PORT" =~ ^[0-9]{1,5}$ ]]; then echo "invalid PORT" >&2; exit 2; fi
+VERSION="${PZZA_VERSION:-}"
+if ! [[ "$VERSION" =~ ^([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})?$ ]]; then echo "invalid PZZA_VERSION" >&2; exit 2; fi
 if ! [[ "$SERVER_HOST" =~ ^([A-Za-z0-9._][A-Za-z0-9._@-]{0,127})?$ ]]; then echo "invalid PZZA_SERVER_HOST" >&2; exit 2; fi
 STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/pzzacode"
 
@@ -708,6 +710,9 @@ for i in 1 2 3 4 5; do
 done
 
 if [ "$AGENT_UP" = 1 ]; then
+  # The app reads this to tell when this device is behind it. An install that
+  # names no version leaves none, which counts as behind.
+  if [ -n "$VERSION" ]; then printf "%s\n" "$VERSION" >"$SCRIPT_DIR/version"; else rm -f "$SCRIPT_DIR/version"; fi
   printf "\n${B}${G}Done.${X} Open the app and it will connect to this agent on port ${B}${PORT}${X}.\n"
 else
   if [ "$OS" = Darwin ]; then

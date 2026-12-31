@@ -1347,12 +1347,21 @@ export interface InstallOpts {
   /** Update an installed agent, keeping its own port and role (no serverHost or agentPort then). */
   update?: boolean;
 }
+/** Which PzzaCode a device runs; `behind` when it is older than this app (server/lib/device-version.js). */
+export interface DeviceVersion { installed: boolean; version: string | null; current: string | null; behind: boolean }
+export async function fetchDeviceVersion(host: string): Promise<DeviceVersion> {
+  const response = await agentFetch(`${SERVER_HTTP}/agent/version?${new URLSearchParams({ host })}`);
+  if (!response.ok) throw new Error("Could not read the PzzaCode version of that device.");
+  return response.json();
+}
 // Install the agent on a remote device over SSH; progress streams back as text.
 export async function installAgent(
   opts: InstallOpts,
   onLog: (text: string) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const res = await agentFetch(`${SERVER_HTTP}/agent/install`, {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(opts),

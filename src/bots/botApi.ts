@@ -14,6 +14,8 @@ export interface BotFields {
   agent: BotAgent;
   /** "" is this device. */
   host: string;
+  /** Where it lives: "" for this device, or `host`, whose own PzzaCode then runs it, also while this one is off. */
+  home: string;
   cwd: string;
   /** Its system prompt. */
   brief: string;
@@ -22,8 +24,8 @@ export interface BotFields {
   /** What it takes along to another device, as "~/…" on this one. */
   files: string[];
 }
-/** How a bot gets ready on the device it moved to; null once it is. */
-export interface BotSetup { state: "copying" | "opening" | "asks" | "failed"; note: string | null }
+/** How a bot gets ready on the device it moved to; null once it is. offline: the device it lives on does not answer. */
+export interface BotSetup { state: "copying" | "opening" | "asks" | "failed" | "offline"; note: string | null }
 export interface BotFile { path: string; kb: number | null }
 export interface Bot extends BotFields {
   id: string;
@@ -32,6 +34,8 @@ export interface Bot extends BotFields {
   /** Its tmux session, once it has worked. */
   session: string | null;
   setup: BotSetup | null;
+  /** Why it does not live on its `home` yet; null once it does. */
+  waits: string | null;
 }
 export interface BotJob { id: string; botId: string; prompt: string; when: BotSchedule; enabled: boolean; catchUp: boolean; createdAt: number; nextAt: number | null; lastAt: number | null }
 export type BotRunState = "queued" | "starting" | "working" | "waiting" | "done" | "failed" | "stopped" | "missed";
@@ -56,17 +60,17 @@ const time = (value: unknown): number | null => (typeof value === "number" && Nu
 const list = <T,>(value: unknown, read: (item: Record<string, unknown>) => T | null): T[] =>
   Array.isArray(value) ? value.flatMap((item: unknown) => { const row = isRecord(item) ? read(item) : null; return row ? [row] : []; }) : [];
 
-const SETUPS: readonly BotSetup["state"][] = ["copying", "opening", "asks", "failed"];
+const SETUPS: readonly BotSetup["state"][] = ["copying", "opening", "asks", "failed", "offline"];
 function readSetup(value: unknown): BotSetup | null {
   const state = isRecord(value) ? SETUPS.find((item) => item === value.state) : undefined;
   return isRecord(value) && state ? { state, note: isString(value.note) ? value.note : null } : null;
 }
 function readBot(row: Record<string, unknown>): Bot | null {
-  const { id, name, mascot, color, agent, host, cwd, brief, memory, files, paused, createdAt, session, setup } = row;
+  const { id, name, mascot, color, agent, host, home, cwd, brief, memory, files, paused, createdAt, session, setup, waits } = row;
   const definition = isRecord(agent) ? sessionAgent(agent.id) : undefined;
   if (!isString(id) || !isString(name) || !isRecord(agent) || !definition || !isString(agent.mode) || !isString(host) || !isString(cwd) || !isString(brief)) return null;
   return {
-    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
+    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, home: isString(home) ? home : "", waits: isString(waits) ? waits : null, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
     session: isString(session) ? session : null, agent: { id: definition.id, mode: agent.mode, ...(isString(agent.account) ? { account: agent.account } : {}) },
   };
 }

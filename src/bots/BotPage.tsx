@@ -124,14 +124,15 @@ export function BotPage({ bot, draft }: { bot: Bot; draft?: BotDraft }) {
         <div className="bot-about">
           <p>
             <span><AgentIcon id={bot.agent.id} size={14} />{definition?.label ?? bot.agent.id}, {definition ? sessionAgentMode(definition, bot.agent.mode).label : bot.agent.mode}</span>
-            <span title={bot.cwd}><Folder size={14} aria-hidden="true" />{compactPath(bot.cwd)}{bot.host ? <DeviceName host={bot.host} /> : null}</span>
+            <span title={bot.cwd}><Folder size={14} aria-hidden="true" />{compactPath(bot.cwd)}{bot.host ? <DeviceName host={bot.host} /> : null}{bot.home && !bot.waits ? ", also while this device is off" : null}</span>
             {bot.host && bot.files.length ? <span title={bot.files.join("\n")}><FolderSync size={14} aria-hidden="true" />Takes along {bot.files.length === 1 ? compactPath(bot.files[0]) : `${bot.files.length} folders`}</span> : null}
             <span>{bot.memory === "keep" ? <MessagesSquare size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}{bot.memory === "keep" ? "Carries on its conversation" : "Starts fresh every time"}</span>
           </p>
           {bot.brief ? <p className="bot-about-system" title={bot.brief}>System prompt: {bot.brief}</p> : null}
         </div>
 
-        {bot.setup && !active ? <Setup bot={bot} onOpen={() => void open()} onRetry={() => void act(() => retryBotSetup(bot.id))} /> : null}
+        {bot.waits && !bot.setup ? <MovingIn bot={bot} /> : null}
+        {bot.setup && (!active || bot.setup.state === "offline") ? <Setup bot={bot} onOpen={() => void open()} onRetry={() => void act(() => retryBotSetup(bot.id))} /> : null}
         {active ? <Screen bot={bot} run={active} now={now} onStop={() => void act(() => stopRun(active.id))} onOpen={() => void open()} /> : null}
 
         <section aria-label={editedJob ? "Edit job" : `Ask ${bot.name}`}>
@@ -195,6 +196,17 @@ function DeviceName({ host }: { host: string }) {
   return <> on {deviceNameFor(devices, host)}</>;
 }
 
+/** What still keeps it from living on its device. */
+function MovingIn({ bot }: { bot: Bot }) {
+  const devices = useStore((state) => state.devices);
+  return (
+    <section className="bot-setup" role="status" aria-label={`${bot.name} is moving`}>
+      <StatusDot tone={RUN_TONE.working} live />
+      <p>{deviceNameFor(devices, bot.home)} takes over running it soon. {bot.waits}</p>
+    </section>
+  );
+}
+
 /** How it gets ready on the device it moved to. */
 function Setup({ bot, onOpen, onRetry }: { bot: Bot; onOpen: () => void; onRetry: () => void }) {
   const devices = useStore((state) => state.devices);
@@ -204,12 +216,13 @@ function Setup({ bot, onOpen, onRetry }: { bot: Bot; onOpen: () => void; onRetry
   const words = state === "copying" ? (bot.host ? `Copying its files to ${device}. Its jobs wait until they are there.` : "Bringing back what it changed on its last device.")
     : state === "opening" ? `Starting it on ${device}.`
     : state === "asks" ? `Its agent has a question on ${device} before it can work there.`
+    : state === "offline" ? `${device} does not answer. This is how things were when it last did; the bot goes on there by itself.`
     : note ?? `It could not get ready on ${device}.`;
   return (
     <section className="bot-setup" role="status" aria-label={`${bot.name} on ${device}`}>
-      <StatusDot tone={RUN_TONE[state === "failed" ? "failed" : state === "asks" ? "waiting" : "working"]} live={state === "copying" || state === "opening"} />
+      <StatusDot tone={RUN_TONE[state === "failed" || state === "offline" ? "failed" : state === "asks" ? "waiting" : "working"]} live={state === "copying" || state === "opening"} />
       <p>{words}</p>
-      {state === "asks" ? <button type="button" className="btn btn-sm btn-accent" onClick={onOpen}>Answer</button> : state === "failed" ? <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button> : null}
+      {state === "asks" ? <button type="button" className="btn btn-sm btn-accent" onClick={onOpen}>Answer</button> : state === "failed" || state === "offline" ? <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button> : null}
     </section>
   );
 }

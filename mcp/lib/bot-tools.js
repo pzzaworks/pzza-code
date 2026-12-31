@@ -70,7 +70,7 @@ function shownBot(bot, { jobs, runs }) {
     id: bot.id, name: bot.name, state: active?.state ?? (bot.paused ? "paused" : "idle"), paused: bot.paused,
     ...(active ? { doing: active.prompt } : {}), queued: own.filter(run => run.state === "queued").length,
     nextAt: next.length ? iso(Math.min(...next)) : null, last: last ? { state: last.state, endedAt: iso(last.endedAt), note: last.note } : null,
-    agent: bot.agent, host: bot.host, cwd: bot.cwd, session: bot.session,
+    agent: bot.agent, host: bot.host, home: bot.home, ...(bot.waits ? { homeWaits: bot.waits } : {}), cwd: bot.cwd, session: bot.session,
   };
 }
 
@@ -122,6 +122,7 @@ const FIELDS = {
   agent: AGENT,
   cwd: text(4096, "The folder it works in: absolute, or under ~"),
   host: { type: "string", maxLength: 128, description: "SSH alias of the device it works on; empty for this device" },
+  home: { type: "string", maxLength: 128, description: "Which device runs it. Empty: this one starts its jobs and listens to its Telegram, so it must be on. The same as host: that device does, also while this one is off, with the sign-ins, browser and files it has there" },
   systemPrompt: { type: "string", maxLength: 8000, description: "Its system prompt: who it is and the rules it always keeps, in as many lines as needed." },
   files: {
     type: "array", items: { type: "string", minLength: 1, maxLength: 1024 }, maxItems: 20,
@@ -179,12 +180,14 @@ export const BOT_TOOLS = [
     return { runs: runs.map(run => given({ id: run.id, bot: name(run.bot), state: run.state, startedAt: iso(run.at), endedAt: iso(run.end), prompt: run.ask, said: run.said })), more };
   }),
   tool("create_bot", CHANGE, "Make a bot. It does nothing until it is given work with ask_bot.", FIELDS, ["name", "agent", "cwd"],
-    ({ name, agent, cwd, host, systemPrompt, memory = "keep", files, mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, brief: systemPrompt, memory, files, mascot, color: colorOf(color) }))),
-  tool("update_bot", CHANGE, "Change a bot; what is left out stays as it is. Its running agent keeps its settings until the next job. Another agent, account, folder, device or system prompt starts a new conversation. On another device it gets ready by itself: its files are copied and its session is opened; setup in get_bot says how that goes, and asks means its agent has a question there for the user.", { bot: BOT, ...FIELDS }, ["bot"],
+    ({ name, agent, cwd, host, home, systemPrompt, memory = "keep", files, mascot, color }) => post("/bots/save", given({ name, agent: account(agent), cwd, host, home, brief: systemPrompt, memory, files, mascot, color: colorOf(color) }))),
+  tool("update_bot", CHANGE, "Change a bot; what is left out stays as it is. Its running agent keeps its settings until the next job. Another agent, account, folder, device or system prompt starts a new conversation. On another device it gets ready by itself: its files are copied and its session is opened; setup in get_bot says how that goes, and asks means its agent has a question there for the user. With home it then moves over with its jobs, history and Telegram once it is idle; homeWaits says what it still waits for.", { bot: BOT, ...FIELDS }, ["bot"],
     async ({ bot: wanted, agent, color, systemPrompt, ...changes }) => {
-      const { id, name, agent: current, host, cwd, brief, memory, mascot, color: worn } = await botCalled(wanted);
+      const { id, name, agent: current, host, home, cwd, brief, memory, mascot, color: worn } = await botCalled(wanted);
       return post("/bots/save", {
-        id, name, host, cwd, brief: systemPrompt ?? brief, memory, mascot, ...given(changes), color: color === undefined ? worn : colorOf(color),
+        id, name, host, cwd, brief: systemPrompt ?? brief, memory, mascot, ...given(changes),
+        // It cannot stay at home on a device it no longer works on.
+        home: changes.home ?? (changes.host === undefined || changes.host === host ? home : ""), color: color === undefined ? worn : colorOf(color),
         // The same agent in another mode keeps its account.
         agent: account({ ...(agent && agent.id !== current.id ? {} : current), ...agent }),
       });

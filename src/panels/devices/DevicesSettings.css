@@ -96,11 +96,12 @@
 
 /* About: a two-column fact grid. */
 .settings-hub-content .dv-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 0; }
-.settings-hub-content .dv-facts > div { display: grid; gap: 2px; min-width: 0; }
+.settings-hub-content .dv-facts > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .settings-hub-content .dv-facts > .is-wide { grid-column: 1 / -1; }
 .settings-hub-content .dv-facts dt { color: var(--muted); font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0.02em; text-transform: uppercase; }
 .settings-hub-content .dv-facts dd { display: grid; gap: 4px; margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .settings-hub-content .dv-facts dd small { color: var(--muted); font-size: var(--fs-sm); }
+.settings-hub-content .dv-facts dd > .dv-link { justify-self: start; }
 .settings-hub-content .dv-facts-meter { max-width: 320px; }
 .settings-hub-content .dv-addresses { display: flex !important; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .settings-hub-content .dv-address { display: inline-flex; align-items: baseline; gap: 5px; }

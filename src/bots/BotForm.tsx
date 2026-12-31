@@ -69,6 +69,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const [color, setColor] = useState<string | null>(bot ? bot.color : draft?.color ?? look.color);
   const [agent, setAgent] = useState<BotAgent>(bot?.agent ?? agentOf(draft?.agent ?? "claude"));
   const [host, setHost] = useState(bot?.host ?? "");
+  const [away, setAway] = useState(!!bot?.home);
   const [cwd, setCwd] = useState(() => bot?.cwd ?? likelyFolder());
   const [files, setFiles] = useState<string[]>(bot?.files ?? []);
   const [memory, setMemory] = useState<BotFields["memory"]>(bot?.memory ?? draft?.memory ?? "keep");
@@ -96,7 +97,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
     setSaving(true);
     let id = "";
     const saved = await act(async () => {
-      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, cwd, memory, files, brief: brief.trim() }, bot?.id);
+      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, brief: brief.trim() }, bot?.id);
     });
     if (!saved) { setSaving(false); return; }
     // The bot exists from here on: when its first job is refused, its page keeps the text and says why.
@@ -145,14 +146,24 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
               <h3 className="bot-heading">Works in</h3>
               <div className="bot-picks">
                 {devices.length > 1 ? (
-                  <Select value={host} ariaLabel="Device" className="ns-pill" onChange={(next) => { setHost(next); setCwd(bot && next === bot.host ? bot.cwd : sameFolder(cwd)); setAgent({ id: agent.id, mode: agent.mode }); }}
+                  <Select value={host} ariaLabel="Device" className="ns-pill" onChange={(next) => { setHost(next); if (!next) setAway(false); setCwd(bot && next === bot.host ? bot.cwd : sameFolder(cwd)); setAgent({ id: agent.id, mode: agent.mode }); }}
                     options={devices.map((device) => ({ value: deviceHost(device), label: device.name, icon: <DeviceIcon device={device} /> }))} />
                 ) : null}
                 <PathField key={host} value={cwd} label={cwd ? compactPath(cwd) : undefined} mode="folder" host={host} fixedHost start={cwd || undefined} placeholder="Choose a folder" pickerTitle="Choose the folder it works in" className="ns-pill" onChange={(path) => setCwd(path)} />
               </div>
             </div>
           </div>
-          {host ? <BotFiles id={bot?.id} files={files} text={brief} device={deviceNameFor(devices, host)} onChange={setFiles} /> : null}
+          {host ? (
+            <div className="bot-field">
+              <h3 className="bot-heading">Run by</h3>
+              <Segmented<"here" | "there"> value={away ? "there" : "here"} options={[{ value: "here", label: "This device" }, { value: "there", label: deviceNameFor(devices, host) }]} ariaLabel="Run by" onChange={(next) => setAway(next === "there")} />
+              <p className="bot-note">
+                {away ? `${deviceNameFor(devices, host)} keeps its schedule, history and Telegram, so it works while this device is off. It uses the sign-ins and the browser it finds there.`
+                  : `This device starts its jobs and listens to its Telegram, so it has to be on. The bot works on ${deviceNameFor(devices, host)}.`}
+              </p>
+            </div>
+          ) : null}
+          {host ? <BotFiles id={bot?.id} files={files} text={brief} device={deviceNameFor(devices, host)} stay={away} onChange={setFiles} /> : null}
           <div className="bot-field">
             <h3 className="bot-heading">Between jobs</h3>
             <Segmented<BotFields["memory"]> value={memory} options={MEMORY} ariaLabel="Between jobs" onChange={setMemory} />

@@ -23,10 +23,10 @@ export function historyEntry(run) {
 }
 
 function readLine(line) {
-  try {
-    const value = JSON.parse(line);
-    return typeof value?.id === "string" && typeof value.bot === "string" && STATES.has(value.state) && isMoment(value.at) && isMoment(value.end) && typeof value.ask === "string" ? value : null;
-  } catch { return null; } // a line cut short by a crash
+  try { return readEntry(JSON.parse(line)); } catch { return null; } // a line cut short by a crash
+}
+function readEntry(value) {
+  return typeof value?.id === "string" && typeof value.bot === "string" && STATES.has(value.state) && isMoment(value.at) && isMoment(value.end) && typeof value.ask === "string" ? value : null;
 }
 
 /** `dir` null keeps nothing on disk. */
@@ -74,17 +74,40 @@ export function createBotHistory(dir = null, { now = Date.now } = {}) {
     for (const month of months()) if (month < first) { if (dir) fs.rmSync(fileOf(month), { force: true }); known.delete(month); files.delete(month); }
   }
 
+  /** All there is of one bot, for the device it moves to. */
+  const of = (bot) => months().flatMap(month => read(month).filter(entry => entry.bot === bot));
+  /** Takes in what another device remembered of a bot. */
+  function take(bot, entries) {
+    const byMonth = new Map();
+    for (const entry of entries.map(readEntry)) if (entry?.bot === bot) {
+      const month = monthOf(entry.end);
+      byMonth.set(month, [...(byMonth.get(month) ?? []), entry]);
+    }
+    for (const [month, added] of byMonth) {
+      const known = read(month), ids = new Set(known.map(entry => entry.id));
+      write(month, [...known, ...added.filter(entry => !ids.has(entry.id))].sort((a, b) => a.end - b.end));
+    }
+    counted.clear();
+    prune();
+  }
+  /** A month as a whole. */
+  function write(month, list) {
+    if (dir) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const next = `${fileOf(month)}.${process.pid}.tmp`;
+      fs.writeFileSync(next, list.map(entry => `${JSON.stringify(entry)}\n`).join(""), { mode: 0o600 });
+      fs.renameSync(next, fileOf(month));
+    }
+    files.set(month, list);
+    known.add(month);
+  }
+
   /** A deleted bot is forgotten here too. */
   function forget(bot) {
     for (const month of months()) {
       const list = read(month), left = list.filter(entry => entry.bot !== bot);
       if (left.length === list.length) continue;
-      if (dir) {
-        const next = `${fileOf(month)}.${process.pid}.tmp`;
-        fs.writeFileSync(next, left.map(entry => `${JSON.stringify(entry)}\n`).join(""), { mode: 0o600 });
-        fs.renameSync(next, fileOf(month));
-      }
-      files.set(month, left);
+      write(month, left);
     }
     counted.clear();
   }
@@ -126,5 +149,5 @@ export function createBotHistory(dir = null, { now = Date.now } = {}) {
     return { runs: found.slice(skip, skip + limit), more: found.length > skip + limit };
   }
 
-  return { add, forget, days, list, empty: () => !months().length };
+  return { add, forget, of, take, days, list, empty: () => !months().length };
 }

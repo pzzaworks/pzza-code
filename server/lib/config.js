@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const MCP_PATH = path.join(REPO_ROOT, "mcp/server.js");
 
+/** The version of the app this server came with; empty when it runs on its own. */
+export const APP_VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(process.env.PZZA_APP_VERSION ?? "") ? process.env.PZZA_APP_VERSION : "";
+
 export const PORT = Number(process.env.PORT || 5190);
 export const DEVBOX = process.env.PZZA_SERVER_HOST || ""; // e.g. "devbox"; empty = source
 export const IS_CLIENT = DEVBOX !== ""; // client machine: tmux/ports over ssh, does -L forwarding

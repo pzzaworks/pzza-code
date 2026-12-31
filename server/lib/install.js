@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { REPO_ROOT } from "./config.js";
+import { APP_VERSION, REPO_ROOT } from "./config.js";
 import { SSH_TOKEN, sshBaseArgs } from "./shell.js";
 import { cors } from "./http.js";
 
@@ -29,6 +29,9 @@ export function parseInstallResult(text, id) {
   if (runId !== id) return null;
   return status === "ok" || status === "failed" ? status : null;
 }
+
+/** Devices being installed on now: two installs at once would replace each other's files. */
+const installing = new Set();
 
 export function installAgent(opts, res) {
   cors(res);
@@ -69,6 +72,11 @@ export function installAgent(opts, res) {
     say("ERROR: invalid agent port\n");
     return res.end();
   }
+  if (installing.has(target)) {
+    say(`ERROR: PzzaCode is already being installed on ${target}\n`);
+    return res.end();
+  }
+  installing.add(target);
   const base = sshBaseArgs({ port, identity });
   let disconnected = false;
   res.on("close", () => { disconnected = true; });
@@ -160,8 +168,9 @@ export function installAgent(opts, res) {
     say("Files in ~/pzzacode-agent\n\n==> Running installer on the device (may take a minute) ...\n");
 
     // `env` sets the variables in any login shell (csh has no VAR=value prefix).
+    const version = APP_VERSION ? `PZZA_VERSION=${APP_VERSION} ` : "";
     const code = await runSsh(
-      update ? "env PZZA_UPDATE=1 sh ~/pzzacode-agent/install.sh" : `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost} sh ~/pzzacode-agent/install.sh`,
+      update ? `env ${version}PZZA_UPDATE=1 sh ~/pzzacode-agent/install.sh` : `env ${version}PORT=${agentPort} PZZA_SERVER_HOST=${serverHost} sh ~/pzzacode-agent/install.sh`,
     );
     if (code === NEEDS_TERMINAL_EXIT) {
       const id = randomBytes(16).toString("hex");
@@ -183,5 +192,5 @@ export function installAgent(opts, res) {
     }
     say(`\n==> DONE - agent installed on ${target}.\n`);
     res.end();
-  })();
+  })().finally(() => installing.delete(target));
 }

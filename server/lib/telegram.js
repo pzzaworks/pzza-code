@@ -17,6 +17,8 @@ import { createChat, UPDATES } from "./telegram-chat.js";
 
 export const RELAY = "https://code-tg.pzza.works";
 const PAIR_MS = 15 * 60000;
+/** Orders under way get this long to go out. */
+const STOP_MS = 3000;
 const USERNAME = /^[A-Za-z][A-Za-z0-9_]{3,31}$/;
 
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -200,6 +202,45 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
     await chat.disconnect("Disconnected from PzzaCode. Connect again under Bots whenever you like.");
   }
 
+  // ---------------------------------------------------------------- moving with its bot
+
+  /** Stops listening here and returns what goes on elsewhere, or null for a bot that is not on Telegram. Two that listen would lose messages. */
+  async function release(bot) {
+    if (pairing?.bot === bot) throw new LinkError("It is just being connected to Telegram.", 409);
+    const chat = chats.get(bot);
+    if (!chat) return null;
+    const token = await tokens.read(bot);
+    if (!token) throw new LinkError("The token of its Telegram bot could not be read.", 503);
+    await stopChat(chat, STOP_MS);
+    return { link: chat.link, token };
+  }
+  async function stopChat(chat, limitMs) {
+    let limit;
+    await chat.stop(new Promise(resolve => { limit = setTimeout(resolve, limitMs); }));
+    clearTimeout(limit);
+  }
+  /** Listens again after `release`. */
+  async function keepOn(bot) {
+    const chat = chats.get(bot);
+    if (!chat || stopped) return;
+    await stopChat(chat, STOP_MS);
+    open(bot, chat.link, await tokens.read(bot)).begin();
+  }
+  /** It is listened to elsewhere now; Telegram hears nothing of it. */
+  async function drop(bot) {
+    if (!chats.delete(bot)) return;
+    keep();
+    await tokens.remove(bot);
+  }
+  async function adopt(bot, given) {
+    const link = savedLink(given?.link);
+    if (!link || typeof given.token !== "string" || !BOT_TOKEN.test(given.token)) throw new LinkError("Its Telegram chat could not be read.");
+    await tokens.write(bot, given.token);
+    const chat = open(bot, link, given.token);
+    keep();
+    if (!stopped) chat.begin();
+  }
+
   const chatOf = (bot) => { const chat = chats.get(bot); if (!chat) throw new LinkError("Connect this bot to Telegram first.", 409); return chat; };
 
   // ---------------------------------------------------------------- requests
@@ -216,27 +257,9 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
     "/telegram/face": ({ bot, on }) => { if (typeof on !== "boolean") throw new LinkError("Invalid request."); chatOf(bot).pickFace(on); },
     "/telegram/wear": ({ bot, picture, photo }) => chatOf(bot).wearFace({ picture, photo }),
   };
-  async function router(req, res, url, json) {
-    if (url.pathname === "/telegram") {
-      if (req.method !== "GET") json(res, 405, { error: "Use GET." });
-      else json(res, 200, { ...status(), ...(url.searchParams.has("ways") ? { managed: await manager() !== null } : {}) });
-      return true;
-    }
-    if (!Object.hasOwn(handlers, url.pathname)) return false;
-    if (req.method !== "POST") { json(res, 405, { error: "Use POST." }); return true; }
-    const { readBody } = await import("./http.js");
-    try {
-      const body = await readBody(req);
-      if (!isObject(body)) throw new LinkError("Invalid request.");
-      await handlers[url.pathname](body);
-      json(res, 200, status());
-    } catch (error) { json(res, error.status ?? 503, { error: error instanceof Error ? error.message : "Telegram is unavailable right now." }); }
-    return true;
-  }
-
 
   return {
-    router, status, connect, disconnect, handle: (route, body) => handlers[route](body),
+    status, managed: async () => await manager() !== null, routes: Object.keys(handlers), release, keepOn, drop, adopt, connect, disconnect, handle: (route, body) => handlers[route](body),
     news: (item) => chats.get(item.botId)?.news(item),
     /** Whether there is a phone to listen to, so the background service stays. */
     listening: () => [...chats.values()].some(chat => chat.listening()),
@@ -257,10 +280,11 @@ export function createTelegram({ bots, store = createLinkStore(), tokens = creat
         } catch (error) { log(`PzzaCode agent: the Telegram chat was not handed to ${heir.name} (${error.message})`); }
       }
       if (stopped) return;
-      for (const [bot, chat] of chats) if (named(bot)) chat.begin();
+      // One that is moving to another device may be listened to there already.
+      for (const [bot, chat] of chats) if (named(bot) && !named(bot).away) chat.begin();
     },
     /** Lets the orders under way and news already waiting go out, within reason. */
-    async stop(limitMs = 3000) {
+    async stop(limitMs = STOP_MS) {
       endPairing();
       let limit;
       const late = new Promise(resolve => { limit = setTimeout(resolve, limitMs); });

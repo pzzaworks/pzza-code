@@ -46,7 +46,7 @@ test("account summaries use trusted SSH and cannot dispatch device actions", asy
   try {
     for (const endpoint of ["/usage", "/usage?fresh=1", "/spend", "/spend?fresh=1"]) {
       assert.deepEqual(await deviceAgentRequest("trusted-device", endpoint), []);
-      assert.deepEqual(requests.at(-1), { endpoint });
+      assert.deepEqual(requests.at(-1), { endpoint, limit: 2 * 1024 * 1024 });
     }
     for (const endpoint of ["/bridge/state", "/bridge/pair-grant", "/bridge/approval-status", "/bridge/approval-cancel", "/bridge/local-decision", "/bridge/dispatch", "/usage?host=other", "/spend/../file/read"]) {
       await assert.rejects(deviceAgentRequest("trusted-device", endpoint), /Invalid device agent request/);
@@ -123,7 +123,7 @@ test("agent session lists are asked only in their canonical form and never forwa
   try {
     for (const endpoint of ["/agent-sessions", "/agent-sessions?agent=claude&cwd=%2Fsrv%2Fapp&under=1&since=5&q=fix+it&limit=20&offset=40&fresh=1"]) {
       assert.deepEqual(await deviceAgentRequest("trusted-device", endpoint), { sessions: [], total: 0, agents: {}, partial: false });
-      assert.deepEqual(requests.at(-1), { endpoint });
+      assert.deepEqual(requests.at(-1), { endpoint, limit: 2 * 1024 * 1024 });
     }
     for (const endpoint of ["/agent-sessions?host=other", "/agent-sessions?agent=claude&host=other", "/agent-sessions?limit=20&agent=claude", "/agent-sessions?agent=vim",
       "/agent-sessions?cwd=relative", "/agent-sessions?q=a%0Ab", "/agent-sessions/../file/read", "/agent-sessions?token=x", "/agent-sessions?limit=999"]) {
@@ -151,11 +151,11 @@ test("a session's agents are read in their canonical form and only compact may b
   try {
     for (const endpoint of ["/session/agents/cost?session=work", "/session/agents/cost?session=work&window=2", "/session/agents/cost?session=work&window=2&fresh=1"]) {
       assert.deepEqual(await deviceAgentRequest("trusted-device", endpoint), { ok: true });
-      assert.deepEqual(requests.at(-1), { endpoint });
+      assert.deepEqual(requests.at(-1), { endpoint, limit: 2 * 1024 * 1024 });
     }
     const body = { session: "work", window: 1, pane: "%7" };
     await deviceAgentRequest("trusted-device", "/session/agents/compact", { method: "POST", body });
-    assert.deepEqual(requests.at(-1), { endpoint: "/session/agents/compact", method: "POST", body });
+    assert.deepEqual(requests.at(-1), { endpoint: "/session/agents/compact", method: "POST", body, limit: 2 * 1024 * 1024 });
     for (const endpoint of ["/session/agents/cost", "/session/agents/cost?session=work&host=other", "/session/agents/cost?window=2&session=work",
       "/session/agents/cost?session=work&fresh=0", "/session/agents/cost?session=a%0Ab", "/session/agents/cost?session=work&token=x", "/session/agents/compact"]) {
       await assert.rejects(deviceAgentRequest("trusted-device", endpoint), /Invalid device agent request/, endpoint);

@@ -5,6 +5,7 @@ import {
 import { TerminalIcon } from "../../icons/TerminalIcon";
 import { useStore } from "../../state/store";
 import { THIS_MAC, DEVICE_NAME_MAX, deviceHost, noticeDeviceFor, type Device } from "../../devices";
+import { updateDevice, useDeviceUpdates } from "../../deviceUpdates";
 import { useDeviceHub } from "../../state/deviceHub";
 import { liveStatsAllowed, useDeviceHubPrefs } from "../../state/deviceHubPrefs";
 import { STATS_HISTORY, useDeviceStats, type LiveDeviceStats } from "../../state/deviceStats";
@@ -226,7 +227,7 @@ export function DeviceSettingsPage({ deviceId, active, focus, focusKey, onClose,
     <DeviceHero device={device} active={active} info={info} onClose={onClose} onRemoved={() => onOpenSection("devices")} />
     {device.disabled ? <p className="dv-note">{device.name} is off. Turn it on to use it in sessions, sync, forwarding and remote desktop.</p> : <>
       {remote ? <AddressCard device={device} active={active} info={info} /> : null}
-      <AboutCard info={info} />
+      <AboutCard device={device} info={info} />
       <LiveStatsCard device={device} active={active} onOpenLiveStats={() => onOpenSection("live-stats")} />
       {remote ? <RemoteDesktopCard device={device} active={active} /> : null}
       {remote ? <PortsCard device={device} active={active} onClose={onClose} /> : null}
@@ -360,7 +361,24 @@ function AddressCard({ device, active, info }: { device: Device; active: boolean
   </Card>;
 }
 
-function AboutCard({ info: { result, error, loading, refresh } }: { info: DeviceInfoState }) {
+/** Which PzzaCode the device runs. The app updates it by itself; the button is for when that did not work. */
+function RunningVersion({ device }: { device: Device }) {
+  const known = useDeviceUpdates((state) => state.byHost[deviceHost(device)]);
+  if (isLocal(device)) return <>{__APP_VERSION__}</>;
+  const version = known?.version ?? "Older version";
+  const again = (label: string) => <button type="button" className="dv-link" onClick={() => void updateDevice(device)}>{label}</button>;
+  switch (known?.phase) {
+    case "current": return <>{known.version ?? "Unknown"}</>;
+    case "updating": return <>{version}<small role="status">Updating to {__APP_VERSION__}</small></>;
+    case "password": return <>{version}<small>The device asks for its password</small>{again("Update")}</>;
+    case "failed": return <>{version}<small role="alert">{known.error ?? "The update did not finish."}</small>{again("Try again")}</>;
+    case "none": return <>Not installed</>;
+    case "unreachable": return <>Unavailable</>;
+    default: return <>Checking</>;
+  }
+}
+
+function AboutCard({ device, info: { result, error, loading, refresh } }: { device: Device; info: DeviceInfoState }) {
   const info = result?.info;
   const [allAddresses, setAllAddresses] = useState(false);
   const addresses = useMemo(() => [...(info?.addresses ?? [])].sort((a, b) => Number(b.family === "IPv4") - Number(a.family === "IPv4")), [info?.addresses]);
@@ -385,6 +403,7 @@ function AboutCard({ info: { result, error, loading, refresh } }: { info: Device
       <div><dt>Uptime</dt><dd>{info ? formatUptime(info.uptimeSeconds) : value(null)}</dd></div>
       <div><dt>Load</dt><dd>{info?.cpu.loadAverage ? info.cpu.loadAverage.map((load) => load.toFixed(2)).join(" / ") : value(null)}</dd></div>
       <div><dt>Hostname</dt><dd>{value(info?.hostname)}</dd></div>
+      <div><dt>PzzaCode</dt><dd><RunningVersion device={device} /></dd></div>
       <div><dt>Connection</dt><dd>{result ? `${result.connection === "local" ? "Local" : "SSH"} · ${result.connectionMs.toFixed(0)} ms` : value(null)}</dd></div>
       <div className="is-wide"><dt>Addresses</dt><dd className="dv-addresses">
         {addresses.length ? (allAddresses ? addresses : addresses.slice(0, 3)).map((address) => <span key={`${address.interface}:${address.address}`} className="dv-address" title={`${address.interface} · ${address.family}`}><code>{address.address}</code><small>{address.interface}</small></span>) : value(null)}

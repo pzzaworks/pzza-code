@@ -56,7 +56,8 @@ export function BotsTracker() {
     }
     try { localStorage.setItem(SEEN_KEY, String(Date.now())); } catch { /* the next start then says nothing about the time between */ }
   }, [runs, loaded]);
-  const crew = useBots((state) => state.bots.length > 0);
+  // Those that live on another device need nothing of this one.
+  const crew = useBots((state) => state.bots.some((bot) => !bot.home || bot.waits !== null));
   const wanted = useBotBackground((state) => state.on) && crew;
   const alerts = useNotifications((state) => backgroundAlerts(state.preferences));
   useEffect(() => { if (HAS_BACKGROUND && loaded) void syncBotBackground(wanted, alerts); }, [loaded, wanted, alerts]);

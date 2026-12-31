@@ -13,7 +13,7 @@ async function requestOnDevice() {
   const path = await import("node:path");
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
-  const { endpoint, method, body } = JSON.parse(input);
+  const { endpoint, method, body, limit } = JSON.parse(input);
   const file = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "pzzacode", "agent-token");
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   let token;
@@ -39,7 +39,7 @@ async function requestOnDevice() {
     return;
   }
   const text = await response.text();
-  if (text.length > 2 * 1024 * 1024) throw new Error("Device response is too large");
+  if (text.length > limit) throw new Error("Device response is too large");
   process.stdout.write(text);
 }
 
@@ -50,11 +50,18 @@ export function deviceNodeCommand(script) {
   return `if command -v node >/dev/null 2>&1; then exec node -e ${shQuote(script)}; fi; for runtime in "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do if test -x "$runtime"; then exec "$runtime" -e ${shQuote(script)}; fi; done; exit 127`;
 }
 
+// The bots that live on another device (bot-homes.js). One moves with all it did.
+const BOT_READ = /^(?:\/bots\?own(?:&since=[\w%-]{1,120})?|\/telegram)$/;
+const BOT_ACTION = /^\/(?:bots\/(?:save|open|setup|remove|pause|ask|job|stop|screen|output|calendar|history|question|answer|renamed|release|adopt|keep|drop)|telegram\/(?:connect|cancel|disconnect|face|wear))$/;
+const forBots = (endpoint) => /^\/(?:bots|telegram)\b/.test(endpoint);
+const ANSWER_BYTES = 2 * 1024 * 1024, BOTS_BYTES = 16 * 1024 * 1024;
+
 // What another device's agent may be asked, in one fixed form each: reads of
 // account summaries and the account list, agent session lists, one past
 // conversation for a handoff and a session's agents, and one action,
 // compacting an agent (its own checks still decide).
 function allowedRequest(endpoint, method, body) {
+  if (forBots(endpoint)) return method === "POST" ? BOT_ACTION.test(endpoint) && !!body && typeof body === "object" && !Array.isArray(body) : method === "GET" && body === undefined && BOT_READ.test(endpoint);
   if (method === "POST") return endpoint === SESSION_AGENTS_COMPACT_PATH && JSON.stringify(compactBody(body)) === JSON.stringify(body);
   return method === "GET" && body === undefined
     && (/^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || endpoint === "/accounts" || validConversationEndpoint(endpoint) || validAgentSessionsEndpoint(endpoint) || validSessionAgentsCostEndpoint(endpoint));
@@ -62,13 +69,14 @@ function allowedRequest(endpoint, method, body) {
 
 export function deviceAgentRequest(host, endpoint, { method = "GET", body } = {}) {
   if (!SSH_TOKEN.test(host) || !allowedRequest(endpoint, method, body)) return Promise.reject(new Error("Invalid device agent request"));
+  const limit = forBots(endpoint) ? BOTS_BYTES : ANSWER_BYTES;
   const script = `(${requestOnDevice.toString()})().catch(() => { process.exitCode = 1; });`;
   const command = deviceNodeCommand(script);
   return new Promise((resolve, reject) => {
     // The shared multiplexed connection (after these options, which win)
     // saves a handshake on every poll of a device.
     const child = execFile("ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", ...SSH_MUX_OPTIONS, "--", host, command],
-      { timeout: 14000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {
+      { timeout: 14000, maxBuffer: limit * 2 }, (error, stdout) => {
         if (error) return reject(new Error("Device agent is unavailable. Check trusted SSH access, Node.js and that the app is running on the device."));
         let value;
         try { value = JSON.parse(stdout); } catch { return reject(new Error("Device returned an invalid response")); }
@@ -80,7 +88,7 @@ export function deviceAgentRequest(host, endpoint, { method = "GET", body } = {}
         resolve(value);
       });
     child.stdin?.on("error", () => {});
-    child.stdin?.end(JSON.stringify(method === "POST" ? { endpoint, method, body } : { endpoint }));
+    child.stdin?.end(JSON.stringify(method === "POST" ? { endpoint, method, body, limit } : { endpoint, limit }));
   });
 }
 

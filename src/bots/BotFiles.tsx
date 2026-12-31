@@ -15,7 +15,7 @@ function sizeWords(kb: number | null): string {
   return mb < 1000 ? `${Math.max(1, Math.round(mb))} MB` : `${(mb / 1024).toFixed(1)} GB`;
 }
 
-export function BotFiles({ id, files, text, device, onChange }: { id?: string; files: string[]; text: string; device: string; onChange: (files: string[]) => void }) {
+export function BotFiles({ id, files, text, device, stay, onChange }: { id?: string; files: string[]; text: string; device: string; /** It lives there, so its files do too. */ stay: boolean; onChange: (files: string[]) => void }) {
   const [sizes, setSizes] = useState<ReadonlyMap<string, number | null>>(new Map());
   const [named, setNamed] = useState<BotFile[]>([]);
   const chosen = files.join("\n");
@@ -54,7 +54,8 @@ export function BotFiles({ id, files, text, device, onChange }: { id?: string; f
       </div>
       <p className="bot-note">
         {offered.length ? "Its texts name the ones you can add. " : null}
-        The files stay on this device. {device} gets the newest before every job, and what the bot changed comes back after it.
+        {stay ? `They are copied to ${device} once, and the bot works on them there. What it changed comes back when it is run by this device again.`
+          : `The files stay on this device. ${device} gets the newest before every job, and what the bot changed comes back after it.`}
       </p>
     </div>
   );

@@ -18,6 +18,7 @@ import { HELP_SECTIONS, type HelpRequest } from "./panels/helpTopics";
 import "./tour/OnboardingTour.css";
 import { SettingsHub, type SettingsSection } from "./panels/SettingsHub";
 import { watchDisabledDevices } from "./deviceFallbacks";
+import { startDeviceUpdates } from "./deviceUpdates";
 import { DevicesDropdown } from "./panels/DevicesDropdown";
 import { isDeviceSection } from "./panels/settingsSections";
 import { useDeviceHub } from "./state/deviceHub";
@@ -100,6 +101,7 @@ export default function App() {
   const [sessionDialogOpen, setSessionDialogOpen] = useState(false);
   const [newWorkspaceRequest, setNewWorkspaceRequest] = useState(0);
   useEffect(() => watchDisabledDevices(), []);
+  useEffect(() => startDeviceUpdates(), []);
   const [menuError, setMenuError] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [terminalSearchOpen, setTerminalSearchOpen] = useState(false);

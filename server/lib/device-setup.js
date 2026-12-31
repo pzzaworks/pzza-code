@@ -8,6 +8,7 @@
 // is why the scripts hold no single quote, no "!" (csh history), no backslash
 // pair (fish) and no newline. Package installs use sudo and ask for the
 // password in the tile; GitHub sign-in uses gh's browser flow.
+import { APP_VERSION } from "./config.js";
 import { SSH_TOKEN } from "./shell.js";
 
 const BREW_PATH = `PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"`;
@@ -100,9 +101,10 @@ function agentInstallScript(connection) {
   // An update keeps the device's own port and role (install.sh PZZA_UPDATE).
   if (update !== undefined && (typeof update !== "boolean" || (update && (serverHost !== undefined || connection.agentPort !== undefined)))) invalid();
   // `env` sets the variables in any login shell on the device (csh has no VAR=value prefix).
+  const version = APP_VERSION ? `PZZA_VERSION=${APP_VERSION} ` : "";
   const install = update
-    ? `env PZZA_UPDATE=1 PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`
-    : `env PORT=${agentPort} PZZA_SERVER_HOST=${serverHost ?? ""} PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`;
+    ? `env ${version}PZZA_UPDATE=1 PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`
+    : `env ${version}PORT=${agentPort} PZZA_SERVER_HOST=${serverHost ?? ""} PZZA_INSTALL_RESULT=${result} sh ~/pzzacode-agent/install.sh`;
   // -t gives sudo a terminal to ask on; strict host keys as in every other ssh call.
   const ssh = ["ssh", "-t", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
     ...(port ? ["-p", String(port)] : []), ...(identity ? ["-i", identity] : []),

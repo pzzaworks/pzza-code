@@ -32,21 +32,25 @@ export interface AgentUpdateResult {
 /**
  * Installs this app's agent on a device that already has one, keeping the
  * port and role it runs with (install.sh PZZA_UPDATE), and restarts it.
+ * With `ask` off nothing opens for a password: the result then says `terminal`.
  */
-export async function updateDeviceAgent(target: string): Promise<AgentUpdateResult> {
+export async function updateDeviceAgent(target: string, { ask = true }: { ask?: boolean } = {}): Promise<AgentUpdateResult> {
   let text = "";
   let terminal = false;
+  const stop = new AbortController();
   try {
     await installAgent({ target, update: true }, (chunk) => {
       text += chunk;
       const needed = terminal ? null : NEEDS_TERMINAL.exec(text);
       if (!needed) return;
       terminal = true;
+      if (!ask) { stop.abort(); return; }
       void openAgentInstallTerminal({ target, update: true, result: needed[1] }).catch(() => undefined);
-    });
+    }, stop.signal);
   } catch (cause) {
-    return { ok: false, terminal, error: cause instanceof Error ? cause.message : String(cause) };
+    if (!stop.signal.aborted) return { ok: false, terminal, error: cause instanceof Error ? cause.message : String(cause) };
   }
+  if (stop.signal.aborted) return { ok: false, terminal, error: null };
   if (INSTALL_SUCCEEDED.test(text)) return { ok: true, terminal, error: null };
   const reason = text.split("\n").reverse().find((line) => line.startsWith("ERROR:"));
   return { ok: false, terminal, error: reason ? reason.slice("ERROR:".length).trim() : "The update did not finish." };

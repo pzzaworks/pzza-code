@@ -63,6 +63,8 @@ const LOST_MS = 15 * 60000;
 const ANSWER_CHECK_MS = 5 * 60000;
 /** How long a session opened on a new device is watched for a question before its first order. */
 const FIRST_LOOKS = 20, LOOK_MS = 2000;
+/** A job due sooner than this is done before its bot moves to another home. */
+const DUE_SOON_MS = 60000;
 /** Later than this, a scheduled run counts as missed rather than a little late. */
 const LATE_MS = 10 * 60000;
 
@@ -107,13 +109,16 @@ function readFields(value) {
   if (!name || name.length > BOT_LIMITS.name || CONTROL.test(name)) throw new BotError(`Give the bot a name of at most ${BOT_LIMITS.name} characters.`);
   const host = value.host ?? "";
   if (typeof host !== "string" || (host && !SSH_TOKEN.test(host))) throw new BotError("Choose a valid device.");
+  // A bot can live on the device it works on, which then runs it by itself (bot-homes.js).
+  const home = value.home ?? "";
+  if (home !== "" && home !== host) throw new BotError("A bot can only live on this device or on the one it works on.");
   const { cwd } = value;
   if (typeof cwd !== "string" || cwd.length > 4096 || CONTROL.test(cwd) || !(cwd.startsWith("/") || cwd === "~" || cwd.startsWith("~/"))) throw new BotError("Choose the folder the bot works in.");
   const brief = value.brief ?? "";
   if (value.memory !== "keep" && value.memory !== "fresh") throw new BotError("Choose whether the bot keeps its conversation.");
   if (value.mascot !== undefined && !isBotMascot(value.mascot)) throw new BotError("Choose one of the mascots.");
   if (value.color !== undefined && !isMascotColor(value.color)) throw new BotError("Choose one of the colors.");
-  return { name, agent: readAgent(value.agent), host, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
+  return { name, agent: readAgent(value.agent), host, home, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
 }
 
 function readPrompt(value) {
@@ -168,12 +173,13 @@ function savedBot(value) {
   try {
     if (!isObject(value) || typeof value.id !== "string" || !isTime(value.createdAt)) return null;
     // Looks that no longer exist are no reason to lose the bot; load() gives it another mascot.
-    const fields = readFields({ ...value, files: savedFiles(value.files), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
+    const fields = readFields({ ...value, home: value.home === value.host ? value.home : "", files: savedFiles(value.files), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
     return {
       id: value.id, ...fields, paused: value.paused === true, createdAt: value.createdAt,
       session: typeof value.session === "string" && value.session ? value.session : null,
       conversation: validAgentSessionId(sessionAgent(fields.agent.id), value.conversation) ? value.conversation : null,
       renew: value.renew === true, untold: value.untold === true, retell: value.retell === true, move: savedMove(value.move), left: savedLeft(value.left),
+      away: value.away === true, browser: value.browser === true,
     };
   } catch { return null; }
 }
@@ -303,8 +309,9 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   const botOf = (id) => state.bots.find(bot => bot.id === id);
   const runsOf = (id) => state.runs.filter(run => run.botId === id);
   const activeRun = (id) => state.runs.find(run => run.botId === id && ACTIVE_RUNS.has(run.state));
-  const requireBot = (id) => { const bot = botOf(id); if (!bot) throw new BotError("That bot no longer exists.", 404); return bot; };
-  const requireJob = (id) => { const job = state.jobs.find(item => item.id === id); if (!job) throw new BotError("That job no longer exists.", 404); return job; };
+  const knownBot = (id) => { const bot = botOf(id); if (!bot) throw new BotError("That bot no longer exists.", 404); return bot; };
+  const requireBot = (id) => { const bot = knownBot(id); if (bot.away) throw new BotError(`${bot.name} is moving to another device. Try again in a moment.`, 409); return bot; };
+  const requireJob = (id) => { const job = state.jobs.find(item => item.id === id); if (!job) throw new BotError("That job no longer exists.", 404); requireBot(job.botId); return job; };
 
   function changed() {
     revision++;
@@ -450,6 +457,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     for (const job of state.jobs) {
       if (!job.enabled || job.nextAt === null || job.nextAt > time) continue;
       const bot = botOf(job.botId);
+      if (bot.away) continue;
       const due = job.nextAt;
       job.nextAt = nextBotRun(job.when, time, due);
       if (job.nextAt === null) job.enabled = false;
@@ -566,7 +574,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     if (replace) name = bot.session;
     const later = !!reopen && SYSTEM_AT_START_ONLY.has(bot.agent.id);
     const system = !later && agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, bot.brief) : "";
-    const browser = bot.host !== "" && !!sessionAgent(bot.agent.id).browser && browserHere();
+    const browser = !!sessionAgent(bot.agent.id).browser && (bot.host !== "" ? browserHere() : bot.browser);
     const created = await device.create({
       name, host: bot.host, cwd: bot.cwd,
       agent: { ...bot.agent, ...(system ? { system } : {}), ...(browser ? { browser } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
@@ -792,7 +800,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   async function lookAfterPrompts() {
     const time = now();
     if (time - promptsAt < PROMPT_LOOK_MS) return;
-    const all = state.bots.filter(bot => bot.brief && bot.session && !bot.renew && !bot.move && !carries.has(bot.id) && !prompted.has(bot.id)
+    const all = state.bots.filter(bot => bot.brief && bot.session && !bot.away && !bot.renew && !bot.move && !carries.has(bot.id) && !prompted.has(bot.id)
       && agentTakesSystem(sessionAgent(bot.agent.id)) && !SYSTEM_AT_START_ONLY.has(bot.agent.id) && lastConversation(bot) && !runsOf(bot.id).some(run => run.endedAt === null));
     if (!all.length) return;
     promptsAt = time;
@@ -856,6 +864,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   function nextWork() {
     const time = now();
     const times = state.bots.flatMap(bot => {
+      if (bot.away) return [];
       const active = activeRun(bot.id);
       if (carries.has(bot.id) || settling(bot)) return [time];
       const open = active ? [active.state === "waiting" ? time + ANSWER_CHECK_MS : time] : runsOf(bot.id).some(run => run.state === "queued") ? [time] : [];
@@ -917,9 +926,77 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     return asked.options[index];
   }
 
+  // ---------------------------------------------------------------- moving out and in
+
+  /** What a bot still has to do here before it can live on another device, or null. */
+  function holdUp(bot) {
+    if (runsOf(bot.id).some(run => run.endedAt === null)) return "It is still at work.";
+    if (bot.move || carries.has(bot.id) || setups.has(bot.id)) return "It is still getting ready there.";
+    if (bot.left.length) return "Its last session is still closing.";
+    if (!bot.paused && state.jobs.some(job => job.botId === bot.id && job.enabled && job.nextAt !== null && job.nextAt - now() < DUE_SOON_MS)) return "Its next job is about to start.";
+    return null;
+  }
+
+  /**
+   * All there is of a bot, for the device it will live on. It does nothing here
+   * from then on, until `drop` (it arrived) or `keep` (it did not). Texts and
+   * schedules lose what only holds on this device: its home folder, its clock.
+   */
+  function release(id) {
+    const bot = knownBot(id);
+    const wait = bot.away ? null : holdUp(bot);
+    if (wait) throw new BotError(`${bot.name} cannot move yet. ${wait}`, 409);
+    if (!bot.away) { bot.away = true; changed(); }
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return {
+      bot: { ...bot, host: "", home: "", cwd: portablePaths(bot.cwd), brief: portablePaths(bot.brief), conversation: lastConversation(bot) ?? null, away: false, browser: bot.browser || browserHere() },
+      jobs: state.jobs.filter(job => job.botId === id).map(job => ({ ...job, prompt: portablePaths(job.prompt), when: job.when.kind === "weekly" && !job.when.zone ? { ...job.when, zone } : job.when })),
+      runs: runsOf(id), history: history.of(id),
+    };
+  }
+  function keep(id) {
+    const bot = botOf(id);
+    if (!bot?.away) return;
+    bot.away = false;
+    changed();
+  }
+  /** It lives elsewhere now: nothing of it stays here, and its session goes on. */
+  function drop(id) {
+    if (!botOf(id)?.away) return;
+    leave(id);
+    changed();
+  }
+  function leave(id) {
+    setups.delete(id);
+    talks.delete(id);
+    state.bots = state.bots.filter(item => item.id !== id);
+    state.jobs = state.jobs.filter(job => job.botId !== id);
+    state.runs = state.runs.filter(run => run.botId !== id);
+    try { history.forget(id); } catch (error) { log(`PzzaCode agent: could not clear the bot's history (${error.code ?? error.message})`); }
+  }
+  /** Takes in a bot another device released; `host` is the device it works on, "" for this one. Doing it again changes nothing. */
+  function adopt(given, host = "") {
+    const bot = isObject(given) ? savedBot(isObject(given.bot) ? { ...given.bot, host, home: "", away: false, move: null, left: [] } : null) : null;
+    if (!bot || !Array.isArray(given.jobs) || !Array.isArray(given.runs) || !Array.isArray(given.history)) throw new BotError("This bot could not be read.");
+    const here = botOf(bot.id);
+    if (here && !here.away) return;
+    const twin = state.bots.find(item => item !== here && item.name.toLowerCase() === bot.name.toLowerCase());
+    if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
+    if (!here && state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
+    if (here) leave(bot.id);
+    if (host) bot.browser = false;
+    bot.mascot ??= freeLook(state.bots, random).mascot;
+    const own = (item) => item?.botId === bot.id;
+    state.bots.push(bot);
+    state.jobs.push(...given.jobs.map(savedJob).filter(own).slice(0, BOT_LIMITS.jobs));
+    state.runs.push(...given.runs.map(savedRun).filter(run => own(run) && run.endedAt !== null));
+    try { history.take(bot.id, given.history); } catch (error) { log(`PzzaCode agent: could not keep the bot's history (${error.code ?? error.message})`); }
+    changed();
+  }
+
   // ---------------------------------------------------------------- requests
 
-  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, move, ...bot }) => ({ ...bot, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
+  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, browser: _browser, move, ...bot }) => ({ ...bot, waits: bot.home && !bot.away ? holdUp(botOf(bot.id)) : null, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
   // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
   const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, reply, before: _before, ...run }) => ({ ...run, output: tail.length > 0 || reply !== null });
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
@@ -930,14 +1007,15 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   const handlers = {
     "/bots/save": (body) => {
-      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files"]);
-      // Left out, the files it takes along stay as they are.
-      const fields = readFields({ ...body, files: body.files ?? botOf(body.id)?.files });
+      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "home"]);
+      // Left out, the files it takes along and where it lives stay as they are.
+      const before = botOf(body.id);
+      const fields = readFields({ ...body, files: body.files ?? before?.files, home: body.home ?? (before && before.host === body.host ? before.home : "") });
       const twin = state.bots.find(bot => bot.id !== body.id && bot.name.toLowerCase() === fields.name.toLowerCase());
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, left: [], move: fields.host ? { from: null } : null };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, left: [], move: fields.host ? { from: null } : null, away: false, browser: false };
         state.bots.push(bot);
         changed();
         if (bot.move) void tick();
@@ -1096,6 +1174,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if ((bot !== undefined && typeof bot !== "string") || [from, to].some(at => at !== undefined && !isTime(at)) || !Number.isInteger(skip) || skip < 0 || !Number.isInteger(limit) || limit < 1 || limit > BOT_LIMITS.historyPage) throw new BotError("Invalid bot request.");
       return history.list({ bot, from, to, skip, limit });
     },
+    /** Its session got another name from the device that shows it. */
+    "/bots/renamed": (body) => {
+      onlyKeys(body, ["from", "to"]);
+      if (typeof body.from !== "string" || typeof body.to !== "string" || !body.to) throw new BotError("Invalid bot request.");
+      sessionRenamed("", body.from, body.to);
+      return { ok: true };
+    },
     "/bots/question": async (body) => {
       onlyKeys(body, ["id"]);
       return { question: await question(body.id) };
@@ -1124,20 +1209,6 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     changed();
   }
 
-  async function router(req, res, url, json) {
-    if (url.pathname === "/bots") {
-      if (req.method !== "GET") json(res, 405, { error: "Use GET." });
-      else json(res, 200, snapshot(url.searchParams.get("since")));
-      return true;
-    }
-    if (!Object.hasOwn(handlers, url.pathname)) return false;
-    if (req.method !== "POST") { json(res, 405, { error: "Use POST." }); return true; }
-    const { readBody } = await import("./http.js");
-    try { json(res, 200, await handlers[url.pathname](await readBody(req))); }
-    catch (error) { json(res, error.status ?? 503, { error: error instanceof Error ? error.message : "This bot action is unavailable." }); }
-    return true;
-  }
-
   /** How long until the next look. */
   const pace = () => (state.runs.some(run => run.state === "queued" || run.state === "starting" || run.state === "working") ? WORKING_TICK_MS : TICK_MS);
   /** Looks again and again, each time a while after the last look ended. An order in between is begun at once. */
@@ -1150,7 +1221,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   }
 
   return {
-    router, tick, pace, start: keepLooking, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer,
+    tick, pace, start: keepLooking, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer, release, keep, drop, adopt,
+    routes: Object.keys(handlers),
     handle: (route, body) => handlers[route](body),
   };
 }
