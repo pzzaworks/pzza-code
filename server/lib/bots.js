@@ -558,6 +558,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   /** Bots whose new session is watched for the question whether to trust their folder. */
   const entering = new Set();
+  /** Bots whose agent did not take the answer in the session they have; the question is the user's then. */
+  const shut = new Set();
   /** Whether that question is on the screen and about to be answered. */
   const atDoor = (bot, lines) => entering.has(bot.id) && readFolderTrust(lines, bot.cwd) !== null;
 
@@ -582,7 +584,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
           const row = (await device.activity(bot.host).catch(() => [])).find(item => item.session === session);
           if (rowAgent(row) === bot.agent.id && row.launch?.status) return;
         } else {
-          if (tries++ >= TRUST_TRIES) return;
+          if (tries++ >= TRUST_TRIES) { shut.add(bot.id); return; }
           // Agents ignore keys in the first moment, and a frame can be half drawn.
           await settleScreen();
           if ((await read()).asked?.mark !== asked.mark || !here()) continue;
@@ -600,6 +602,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     } catch { /* its device went away; what is left on the screen is told as any question */ }
     finally { entering.delete(bot.id); }
   }
+  /** The same for a session that already stands at the question, also from before PzzaCode was started again. */
+  const goOn = (bot) => { if (bot.trusted && bot.session && !bot.renew && !entering.has(bot.id) && !shut.has(bot.id)) void letIn(bot, bot.session); };
 
   /** Starts a bot's agent in a session of its own, with its first order when that goes on the command line. */
   async function begin(bot, output, reopen, order) {
@@ -629,6 +633,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     }, { replace });
     Object.assign(bot, { session: name, renew: false, untold: false, retell: later && bot.brief !== "", conversation: reopen });
     talks.delete(bot.id);
+    shut.delete(bot.id);
     if (bot.trusted) void letIn(bot, name);
     return created;
   }
@@ -647,7 +652,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
         // An agent that takes no system prompt reads it with the first order.
         bot.untold = !reopen;
         changed();
-      }
+      } else goOn(bot);
       return { session: bot.session };
     })();
     const step = work.then(() => {}, () => {}).finally(() => { if (ticking === step) ticking = null; });
@@ -696,6 +701,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       // A question left open there would take the message, and its Enter, as the answer.
       const lines = await device.screen(bot.host, bot.session).catch(() => null);
       if (!lines) return mark(run, "queued", "Waiting for the device to answer.");
+      if (readFolderTrust(lines, bot.cwd)) goOn(bot);
       if (atDoor(bot, lines)) return;
       if (screenAsks(lines)) {
         Object.assign(run, { startedAt: now(), unsent: true, reopened: true, sawAgent: true });
@@ -1091,8 +1097,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief) bot.renew = bot.session !== null;
       if (moved && bot.session) bot.left.push({ host: bot.host, session: bot.session });
       Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {}, { trusted: body.trusted ?? (bot.trusted && !elsewhere) });
-      // One that already stands at the question goes on from there.
-      if (bot.trusted && bot.session && !bot.renew && !entering.has(bot.id) && setups.get(bot.id)?.state === "asks") void letIn(bot, bot.session);
+      if (body.trusted) { shut.delete(bot.id); goOn(bot); }
       changed();
       if (bot.move) void tick();
       return { id: bot.id };

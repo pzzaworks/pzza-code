@@ -45,6 +45,18 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.37",
+    stories: [
+      {
+        title: "Bots pick up where they were stuck", text: "A bot that was already waiting at the question about its folder now goes on by itself when you open it, save it or give it work, also after PzzaCode was updated or started again.", open: "bots",
+        picture: { kind: "crew", figures: [{ mascot: "tomato", color: "#f7768e", mood: "awake", name: "Packer", note: "Back at work" }] },
+      },
+    ],
+    small: [
+      ["shield", "When an agent does not take the answer, the question is left to you instead of being tried again"],
+    ],
+  },
+  {
     version: "0.3.36",
     stories: [
       {

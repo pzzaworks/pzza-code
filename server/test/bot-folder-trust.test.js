@@ -63,9 +63,8 @@ test("everything else is left to the user", () => {
   not([`Overwrite ${FOLDER}? Do you trust this folder? (y/n)`], "a letter");
 });
 
-function world({ screen = CLAUDE, deaf = 0 } = {}) {
-  const saved = { bots: [], jobs: [], runs: [] };
-  const state = { session: null, status: undefined, lines: [...screen], pressed: [], pasted: [], deaf };
+function world({ screen = CLAUDE, deaf = 0, saved = { bots: [], jobs: [], runs: [] }, session = null } = {}) {
+  const state = { skew: 0, session, status: undefined, lines: [...screen], pressed: [], pasted: [], deaf };
   const move = (by) => {
     const rows = state.lines, at = rows.findIndex(line => line.startsWith(" ❯ ")), next = at + by;
     if (!/^ {3}\S/.test(rows[next] ?? "")) return;
@@ -91,10 +90,10 @@ function world({ screen = CLAUDE, deaf = 0 } = {}) {
     },
     interrupt: async () => {}, conversation: async () => { throw new Error("no store"); },
   };
-  const bots = createBots({ store: { load: () => saved, save: () => {} }, device, log: () => {}, browserHere: () => true, settleScreen: async () => {}, pause: () => new Promise(resolve => setImmediate(resolve)) });
+  const bots = createBots({ store: { load: () => saved, save: () => {} }, device, now: () => Date.now() + state.skew, log: () => {}, browserHere: () => true, settleScreen: async () => {}, pause: () => new Promise(resolve => setImmediate(resolve)) });
   const add = (extra) => bots.handle("/bots/save", { name: "Nightwatch", agent: { id: "claude", mode: "default" }, cwd: FOLDER, memory: "keep", ...extra }).id;
   const quiet = async () => { for (let turn = 0; turn < 200; turn++) await new Promise(resolve => setImmediate(resolve)); };
-  return { bots, state, add, quiet };
+  return { bots, state, add, quiet, saved };
 }
 
 test("a bot goes past the question for the folder picked in the app", async () => {
@@ -134,4 +133,34 @@ test("a pick holds for that folder only", async () => {
   await bots.handle("/bots/open", { id });
   await quiet();
   assert.deepEqual(state.pressed, []);
+});
+
+test("a session that stood at the question before a restart goes on when it is opened, saved or given work", async () => {
+  const before = world();
+  const id = before.add();
+  await before.bots.handle("/bots/open", { id });
+  await before.quiet();
+  assert.deepEqual(before.state.pressed, []);
+  const again = (trusted) => { const saved = structuredClone(before.saved); saved.bots[0].trusted = trusted; return world({ saved, session: "Nightwatch" }); };
+
+  const opened = again(true);
+  await opened.bots.handle("/bots/open", { id });
+  await opened.quiet();
+  assert.deepEqual(opened.state.pressed, ["Down", "Enter"]);
+
+  const kept = again(false);
+  kept.bots.handle("/bots/save", { id, name: "Nightwatch", agent: { id: "claude", mode: "default" }, host: "", cwd: FOLDER, memory: "keep", trusted: true });
+  await kept.quiet();
+  assert.deepEqual(kept.state.pressed, ["Down", "Enter"]);
+
+  const asked = again(true);
+  asked.bots.handle("/bots/ask", { id, prompt: "Look around" });
+  for (let step = 0; step < 4; step++) { asked.state.skew += 10_000; await asked.bots.tick(); await asked.quiet(); }
+  assert.deepEqual(asked.state.pressed, ["Down", "Enter"]);
+  assert.deepEqual(asked.state.pasted, ["Look around"]);
+
+  const refused = again(false);
+  await refused.bots.handle("/bots/open", { id });
+  await refused.quiet();
+  assert.deepEqual(refused.state.pressed, []);
 });
