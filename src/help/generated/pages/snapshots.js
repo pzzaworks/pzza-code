@@ -9,7 +9,7 @@ function _createMdxContent(props) {
   if (!SnapshotDemo) _missingMdxReference("SnapshotDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(SnapshotDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["A snapshot remembers a workspace: each session's device, folder, agent and mode, the branch it was on, and the layout (tile order, sizes, titles, hidden tiles, open editors and columns). To find them, click the active workspace tab and unfold ", _jsx(_components.strong, {
+      children: ["A snapshot remembers a workspace: each session's device, folder, agent and mode, the branch it was on, and the layout (tile order, sizes, titles, hidden tiles, open editors and columns). To find them, click the open workspace's tab and unfold ", _jsx(_components.strong, {
         children: "Snapshots"
       }), ", or open ", _jsx(_components.strong, {
         children: "Settings > Workspaces"

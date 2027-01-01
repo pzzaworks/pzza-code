@@ -13,6 +13,7 @@
 // comes in waits its turn.
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { STATE_DIR } from "./config.js";
 import { SSH_TOKEN } from "./shell.js";
@@ -25,7 +26,7 @@ import { findConversation, keepsRecords } from "./bot-replies.js";
 import { wakeupSchedule, wakeupsToCome } from "./bot-wakeups.js";
 import { agentForProgram, agentTakesPrompt, agentTakesSystem, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
 import { browserOnHere } from "./agent-browser.js";
-import { bringBack, filesNamedIn, portablePaths, readBotFiles, sizesOf, takeAlong } from "./bot-files.js";
+import { bringBack, carriedFiles, filesNamedIn, portablePaths, readBotFiles, readBotReads, sizesOf, takeAlong } from "./bot-files.js";
 import { freeLook, isBotMascot, isMascotColor } from "./bot-mascots.js";
 import { isTimeZone, nextBotRun, readBotSchedule } from "./bot-schedule.js";
 import { readChoices, readFolderTrust, screenAsks } from "./agent-questions.js";
@@ -56,6 +57,8 @@ const PANE = [100, 100];
 const PROMPT_LOOK_MS = 20000, PROMPT_WAIT_MS = 5000;
 /** A session a bot left on another device is looked at this often, and closed once it was quiet for a while. */
 const LEFT_LOOK_MS = 30000, LEFT_QUIET_MS = 60000;
+/** One that cannot be closed by then stays, and no longer keeps its bot from moving on. */
+const LEFT_WAIT_MS = 10 * 60000;
 /** A session missing for this long counts as closed. */
 const GONE_MS = 12000;
 /** A device out of reach for this long ends the run. */
@@ -121,7 +124,7 @@ function readFields(value) {
   if (value.memory !== "keep" && value.memory !== "fresh") throw new BotError("Choose whether the bot keeps its conversation.");
   if (value.mascot !== undefined && !isBotMascot(value.mascot)) throw new BotError("Choose one of the mascots.");
   if (value.color !== undefined && !isMascotColor(value.color)) throw new BotError("Choose one of the colors.");
-  return { name, agent: readAgent(value.agent), host, home, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
+  return { name, agent: readAgent(value.agent), host, home, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), reads: readBotReads(value.reads), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
 }
 
 function readPrompt(value) {
@@ -132,13 +135,24 @@ function readPrompt(value) {
 }
 
 /**
+ * A bot's system prompt with the files that go with it. The agent reads those
+ * itself, so a change in one counts from the next conversation on.
+ */
+export function systemOf({ brief, reads = [], host }) {
+  if (!reads.length) return brief;
+  const files = reads.map(file => `- ${host ? file : path.join(os.homedir(), file.slice(2))}`).join("\n");
+  return `${brief ? `${brief}\n\n` : ""}These files belong to your instructions. Read them before you start, and look into a folder when a job needs it:\n${files}`;
+}
+
+/**
  * What the agent is told. One that cannot be started with a system prompt
  * reads it at the start of a new conversation instead, once. A slash command
  * goes alone, or the agent would read it as text.
  */
 export function botMessage(bot, prompt, opening) {
-  if (!bot.brief || !(bot.retell || (opening && !agentTakesSystem(sessionAgent(bot.agent.id)))) || /^[/$!]/.test(prompt)) return prompt;
-  return `Your standing instructions: ${bot.brief}\n\nYour task now: ${prompt}`;
+  const system = systemOf(bot);
+  if (!system || !(bot.retell || (opening && !agentTakesSystem(sessionAgent(bot.agent.id)))) || /^[/$!]/.test(prompt)) return prompt;
+  return `Your standing instructions: ${system}\n\nYour task now: ${prompt}`;
 }
 
 /**
@@ -176,7 +190,7 @@ function savedBot(value) {
   try {
     if (!isObject(value) || typeof value.id !== "string" || !isTime(value.createdAt)) return null;
     // Looks that no longer exist are no reason to lose the bot; load() gives it another mascot.
-    const fields = readFields({ ...value, home: value.home === value.host ? value.home : "", files: savedFiles(value.files), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
+    const fields = readFields({ ...value, home: value.home === value.host ? value.home : "", files: savedFiles(value.files), reads: savedFiles(value.reads, readBotReads), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
     return {
       id: value.id, ...fields, paused: value.paused === true, createdAt: value.createdAt,
       session: typeof value.session === "string" && value.session ? value.session : null,
@@ -187,8 +201,8 @@ function savedBot(value) {
   } catch { return null; }
 }
 /** A list that is no longer valid is no reason to lose the bot. */
-function savedFiles(value) {
-  try { return readBotFiles(value); } catch { return []; }
+function savedFiles(value, read = readBotFiles) {
+  try { return read(value); } catch { return []; }
 }
 /** A move to another device that was not finished yet, with the device it left and what it had there. */
 function savedMove(value) {
@@ -200,7 +214,7 @@ function savedMove(value) {
 /** Sessions it left open on devices it worked on before. */
 function savedLeft(value) {
   if (!Array.isArray(value)) return [];
-  return value.filter(item => isObject(item) && typeof item.session === "string" && item.session && (item.host === "" || (typeof item.host === "string" && SSH_TOKEN.test(item.host)))).map(({ host, session }) => ({ host, session }));
+  return value.filter(item => isObject(item) && typeof item.session === "string" && item.session && (item.host === "" || (typeof item.host === "string" && SSH_TOKEN.test(item.host)))).map(({ host, session, since }) => ({ host, session, since: isTime(since) ? since : Date.now() }));
 }
 
 function savedJob(value) {
@@ -371,7 +385,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- its files and its device
 
-  const takesFiles = (bot) => bot.host !== "" && bot.files.length > 0;
+  const takesFiles = (bot) => bot.host !== "" && carriedFiles(bot).length > 0;
 
   function setUp(bot, value) {
     if (value) setups.set(bot.id, value); else if (!setups.delete(bot.id)) return;
@@ -389,7 +403,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   async function fetchBack(bot, signal) {
     try {
-      await files.bringBack(bot.host, bot.id, bot.files, { signal });
+      await files.bringBack(bot.host, bot.id, carriedFiles(bot), { signal });
       if (setups.get(bot.id)?.state === "failed") setUp(bot, null);
     } catch (error) {
       if (!signal.aborted) setUp(bot, { state: "failed", note: `${error.message} What it changed comes back before its next job.` });
@@ -398,7 +412,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   async function bringAlong(bot, run, signal) {
     try {
-      await files.takeAlong(bot.host, bot.id, bot.files, { signal });
+      await files.takeAlong(bot.host, bot.id, carriedFiles(bot), { signal });
       if (run.endedAt === null) brought.add(run.id);
       if (setups.get(bot.id)?.state === "failed") setUp(bot, null);
     } catch (error) {
@@ -417,7 +431,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     try {
       setUp(bot, { state: "copying", note: null });
       if (from) await files.bringBack(from.host, bot.id, from.files, { signal }).catch(error => { if (signal.aborted) throw error; left = "Its last device did not answer, so what it changed there since its last job stayed there."; });
-      if (takesFiles(bot)) await files.takeAlong(bot.host, bot.id, bot.files, { signal });
+      if (takesFiles(bot)) await files.takeAlong(bot.host, bot.id, carriedFiles(bot), { signal });
       if (bot.host && bot.session === null) {
         setUp(bot, { state: "opening", note: null });
         await openSession(bot.id);
@@ -625,13 +639,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     for (let suffix = 2; taken.has(name); suffix++) name = `${base} ${suffix}`;
     if (replace) name = bot.session;
     const later = !!reopen && SYSTEM_AT_START_ONLY.has(bot.agent.id);
-    const system = !later && agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, bot.brief) : "";
+    const system = !later && agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, systemOf(bot)) : "";
     const browser = !!sessionAgent(bot.agent.id).browser && (bot.host !== "" ? browserHere() : bot.browser);
     const created = await device.create({
       name, host: bot.host, cwd: bot.cwd,
       agent: { ...bot.agent, ...(system ? { system } : {}), ...(browser ? { browser } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
     }, { replace });
-    Object.assign(bot, { session: name, renew: false, untold: false, retell: later && bot.brief !== "", conversation: reopen });
+    Object.assign(bot, { session: name, renew: false, untold: false, retell: later && systemOf(bot) !== "", conversation: reopen });
     talks.delete(bot.id);
     shut.delete(bot.id);
     if (bot.trusted) void letIn(bot, name);
@@ -669,7 +683,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
    */
   function lostSystem(bot, row) {
     if (row.system === true) retold.delete(bot.id);
-    if (row.system !== false || !bot.brief || retold.has(bot.id)) return false;
+    if (row.system !== false || !systemOf(bot) || retold.has(bot.id)) return false;
     inConversation(bot, row.launch?.conversation);
     retold.add(bot.id);
     if (lastConversation(bot) && !SYSTEM_AT_START_ONLY.has(bot.agent.id)) return true;
@@ -722,7 +736,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       const line = message.replace(/\s*\n\s*/g, " ");
       // On the command line when the agent takes it there; otherwise typed once its input is ready.
       // An order of several lines is always typed, since a command line would join them into one.
-      const inline = !reopen && !/\n/.test(run.prompt) && (message === run.prompt || !/\n/.test(bot.brief)) && agentTakesPrompt(definition) && sessionPromptError(line) === null;
+      const inline = !reopen && !/\n/.test(run.prompt) && (message === run.prompt || !/\n/.test(systemOf(bot))) && agentTakesPrompt(definition) && sessionPromptError(line) === null;
       const created = await begin(bot, view.output ?? [], reopen, inline ? line : null);
       if (created.agentStarted === false) return settle(run, "failed", `${definition.label} could not be started in its session.`);
       // Working only once the agent is seen: until then its command may have failed.
@@ -856,7 +870,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   async function lookAfterPrompts() {
     const time = now();
     if (time - promptsAt < PROMPT_LOOK_MS) return;
-    const all = state.bots.filter(bot => bot.brief && bot.session && !bot.away && !bot.renew && !bot.move && !carries.has(bot.id) && !prompted.has(bot.id)
+    const all = state.bots.filter(bot => systemOf(bot) && bot.session && !bot.away && !bot.renew && !bot.move && !carries.has(bot.id) && !prompted.has(bot.id)
       && agentTakesSystem(sessionAgent(bot.agent.id)) && !SYSTEM_AT_START_ONLY.has(bot.agent.id) && lastConversation(bot) && !runsOf(bot.id).some(run => run.endedAt === null));
     if (!all.length) return;
     promptsAt = time;
@@ -988,7 +1002,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   function holdUp(bot) {
     if (runsOf(bot.id).some(run => run.endedAt === null)) return "It is still at work.";
     if (bot.move || carries.has(bot.id) || setups.has(bot.id)) return "It is still getting ready there.";
-    if (bot.left.length) return "Its last session is still closing.";
+    if (bot.left.some(item => now() - item.since < LEFT_WAIT_MS)) return "Its last session is still closing.";
     if (!bot.paused && state.jobs.some(job => job.botId === bot.id && job.enabled && job.nextAt !== null && job.nextAt - now() < DUE_SOON_MS)) return "Its next job is about to start.";
     return null;
   }
@@ -1019,6 +1033,12 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   /** It lives elsewhere now: nothing of it stays here, and its session goes on. */
   function drop(id) {
     if (!botOf(id)?.away) return;
+    leave(id);
+    changed();
+  }
+  /** Undoes an `adopt` that could not be finished: the bot goes on where it was. */
+  function giveBack(id) {
+    if (!botOf(id)) return;
     leave(id);
     changed();
   }
@@ -1063,13 +1083,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   const handlers = {
     "/bots/save": (body) => {
-      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "home", "trusted"]);
+      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "reads", "home", "trusted"]);
       // Said by the app's own form, where the user picks the folder. Anyone else
-      // who makes a bot or points it somewhere else leaves the question to them.
+      // who makes a bot or points it at another folder leaves the question to them.
       if (body.trusted !== undefined && typeof body.trusted !== "boolean") throw new BotError("Invalid bot request.");
       // Left out, the files it takes along and where it lives stay as they are.
       const before = botOf(body.id);
-      const fields = readFields({ ...body, files: body.files ?? before?.files, home: body.home ?? (before && before.host === body.host ? before.home : "") });
+      const fields = readFields({ ...body, files: body.files ?? before?.files, reads: body.reads ?? before?.reads, home: body.home ?? (before && before.host === body.host ? before.home : "") });
       const twin = state.bots.find(bot => bot.id !== body.id && bot.name.toLowerCase() === fields.name.toLowerCase());
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
@@ -1083,20 +1103,21 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       const bot = requireBot(body.id);
       const moved = fields.host !== bot.host;
       if (moved && activeRun(bot.id)) throw new BotError(`${bot.name} is working. Stop it before moving it to another device.`, 409);
-      const others = fields.files.join("\n") !== bot.files.join("\n");
+      const others = carriedFiles(fields).join("\n") !== carriedFiles(bot).join("\n");
       if (moved && setups.get(bot.id)?.state === "opening") throw new BotError(`${bot.name} is just starting on its device. Try again in a moment.`, 409);
       if (moved || (others && fields.host)) {
         carries.get(bot.id)?.stop();
         setups.delete(bot.id);
-        bot.move = { from: bot.move?.from ?? (moved && takesFiles(bot) ? { host: bot.host, files: bot.files } : null) };
+        bot.move = { from: bot.move?.from ?? (moved && takesFiles(bot) ? { host: bot.host, files: carriedFiles(bot) } : null) };
         if (!fields.host && !bot.move.from) bot.move = null;
       }
-      const elsewhere = moved || fields.cwd !== bot.cwd || fields.agent.id !== bot.agent.id || fields.agent.account !== bot.agent.account;
+      const placed = moved || fields.cwd !== bot.cwd;
+      const elsewhere = placed || fields.agent.id !== bot.agent.id || fields.agent.account !== bot.agent.account;
       // A running agent keeps how it was started, so the next run starts it again;
       // a conversation belongs to its agent, account and folder.
-      if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief) bot.renew = bot.session !== null;
-      if (moved && bot.session) bot.left.push({ host: bot.host, session: bot.session });
-      Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {}, { trusted: body.trusted ?? (bot.trusted && !elsewhere) });
+      if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief || fields.reads.join("\n") !== bot.reads.join("\n")) bot.renew = bot.session !== null;
+      if (moved && bot.session) bot.left.push({ host: bot.host, session: bot.session, since: now() });
+      Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {}, { trusted: body.trusted ?? (bot.trusted && !placed) });
       if (body.trusted) { shut.delete(bot.id); goOn(bot); }
       changed();
       if (bot.move) void tick();
@@ -1281,7 +1302,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   }
 
   return {
-    tick, pace, start: keepLooking, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer, release, keep, drop, adopt,
+    tick, pace, start: keepLooking, snapshot, outputOf, sessionRenamed, nextWork, stop, question, answer, release, keep, drop, adopt, giveBack,
     routes: Object.keys(handlers),
     handle: (route, body) => handlers[route](body),
   };

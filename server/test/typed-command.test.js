@@ -23,7 +23,7 @@ for (const shell of ["/bin/zsh", "/bin/bash"]) test(`a command longer than a ter
   for (const file of [".zshrc", ".bash_profile"]) writeFileSync(path.join(home, file), "sleep 1\n");
   const env = { PATH: `${path.dirname(TMUX)}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: `${temporary}/`, SHELL: shell, TERM: "xterm-256color", LANG: "C" };
   const tmux = (...args) => execFileSync(TMUX, ["-S", socket, ...args], { env, timeout: 10000 });
-  t.after(() => { try { tmux("kill-server"); } catch { /* gone already */ } rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { try { tmux("kill-server"); } catch { /* gone already */ } rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   tmux("-f", "/dev/null", "new-session", "-d", "-s", "bot one", "-x", "80", "-y", "24", "-c", home);
   const text = `it's $HOME "quoted" \\ ${"long order ".repeat(900)}end`;
   const command = `printf %s ${shQuote(text)} > out.part && mv out.part out`;

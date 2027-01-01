@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SessionMoveError, busyProgram, moveSessionWork, validateMoveRequest } from "../lib/session-move.js";
 import { claudeProjectSlug } from "../lib/session-carry.js";
@@ -86,6 +86,8 @@ test("a branch with unpushed commits and uncommitted files moves to a device wit
   assert.deepEqual(await checkoutState(alpha, src), before, "the source checkout is untouched");
   assert.equal(await pzzaRefs(alpha, src), "", "the move ref is removed on the source");
   assert.ok(!net.calls.some((call) => call.command.includes("'full'")), "the thin bundle was enough");
+  const modes = async (folder) => Promise.all([folder, path.join(folder, "keep.txt")].map(async (file) => (await stat(file)).mode & 0o777));
+  assert.deepEqual(await modes(dest), await modes(src), "the folder and its files open to whoever a clone opens them to");
 });
 
 test("a session in a subfolder of a detached checkout without origin lands in the same subfolder", { timeout: 30000 }, async (t) => {

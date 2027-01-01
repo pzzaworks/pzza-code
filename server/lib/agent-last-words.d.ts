@@ -6,3 +6,4 @@ export function lastMessageStart(lines: readonly string[]): number;
 export function asksUser(words: string): boolean;
 export function asksYesNo(words: string): boolean;
 export function endsWithHousekeeping(lines: readonly string[]): boolean;
+export function turnSoFar(lines: readonly string[], agent: string, sent: string, max?: number): { reply: { fixed: boolean; text: string }[]; step: string | null };

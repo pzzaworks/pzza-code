@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isSessionTile, useStore, workspaceSpans } from "./store";
 import { detectedKey, useDetectedAgents, useSessionAgents } from "./sessionAgents";
-import { useRemoteFolders } from "./remoteSessions";
+import { useRemoteFolders } from "./sessionFolders";
 import { createSessionInApp } from "../sessionActions";
 import { runLocalAppCommand } from "../appControl";
 import { fetchGitStatus, fetchSessions, scanDevice } from "../serverApi";
@@ -102,7 +102,8 @@ function captureWorkspace(state: AppState, workspaceId: string): (Pick<Workspace
   const ownFolders = new Map(collectSnapshotSessions({ ...input, sessionPaths: {} }).map(entry => [`${entry.host}::${entry.session}`, entry.cwd]));
   const listedOnly = new Set(sessions.flatMap(entry => (entry.cwd && !ownFolders.get(`${entry.host}::${entry.session}`) ? [`${entry.host}::${entry.session}`] : [])));
   const columns = state.workspaceColumns[workspaceId] ?? state.defaultColumns;
-  return { sessions, listedOnly, ...(Number.isInteger(columns) && columns >= 1 && columns <= 12 ? { columns } : {}) };
+  // 0 is automatic columns.
+  return { sessions, listedOnly, ...(Number.isInteger(columns) && columns >= 0 && columns <= 12 ? { columns } : {}) };
 }
 
 // The current Git branch of each session folder, by "host\nfolder" (folders
@@ -289,30 +290,40 @@ function tileElsewhere(state: AppState, entry: SnapshotSession, workspaceId: str
 const waitsAtShell = (entry: SnapshotSession, tile: NonNullable<ReturnType<typeof tileOf>>) =>
   !runningAgent(entry.session, tile.window, tile.host) && sessionAtShell(entry.session, tile.window, tile.host);
 
-/** Sessions running on their devices without a tile here, by "host::session", with the folder each is in. */
-export type UntiledSessions = ReadonlyMap<string, string | undefined>;
-const NONE: UntiledSessions = new Map();
+/** What the devices say about a snapshot's sessions, by "host::session". */
+export interface SnapshotScan {
+  /** Running without a tile here, with the folder each is in. */
+  untiled: ReadonlyMap<string, string | undefined>;
+  /** Ended, while their tile is still here. */
+  ended: ReadonlySet<string>;
+}
+const NOTHING_KNOWN: SnapshotScan = { untiled: new Map(), ended: new Set() };
 
-// Asks the devices which of these sessions run without a tile: only a fresh
-// answer tells one that runs from one that ended. A device that does not
-// answer has none, and starting its sessions then says why it failed.
-async function findUntiled(entries: readonly SnapshotSession[]): Promise<UntiledSessions> {
+// Asks the devices which of these sessions run: only a fresh answer tells one
+// that runs from one that ended, with a tile or without. On a device that does
+// not answer a tile counts as running, and starting a session without one then
+// says why it failed.
+async function scanSnapshot(entries: readonly SnapshotSession[]): Promise<SnapshotScan> {
   const { activeDevices } = useStore.getState();
-  const wanted = entries.filter(entry => !tileOf(entry) && snapshotDevice(entry, activeDevices));
-  const found = new Map<string, string | undefined>();
+  const wanted = entries.filter(entry => snapshotDevice(entry, activeDevices));
+  const untiled = new Map<string, string | undefined>();
+  const ended = new Set<string>();
   await Promise.all([...new Set(wanted.map(entry => entry.host))].map(async host => {
-    const listed = await (host ? scanDevice(host) : fetchSessions()).catch(() => []);
+    const listed = await (host ? scanDevice(host) : fetchSessions()).catch(() => null);
+    if (!listed) return;
     for (const entry of wanted) {
-      const session = entry.host === host ? listed.find(item => item.name === entry.session) : undefined;
-      if (session) found.set(keyOf(entry), session.path);
+      if (entry.host !== host) continue;
+      const session = listed.find(item => item.name === entry.session);
+      if (!tileOf(entry)) { if (session) untiled.set(keyOf(entry), session.path); }
+      else if (!session) ended.add(keyOf(entry));
     }
   }));
-  return found;
+  return { untiled, ended };
 }
 
-/** The snapshot's sessions that run without a tile, for its preview. */
-export async function untiledSessions(id: string): Promise<UntiledSessions> {
-  return findUntiled(find(id)?.sessions ?? []);
+/** What runs of the snapshot's sessions right now, for its preview. */
+export async function scanSnapshotSessions(id: string): Promise<SnapshotScan> {
+  return scanSnapshot(find(id)?.sessions ?? []);
 }
 
 export type PreviewStatus = "start" | "running" | "move" | "open" | "resume" | "no-device";
@@ -322,15 +333,15 @@ export interface PreviewEntry { key: string; session: string; host: string; stat
 /**
  * What relaunching would do to each session, before it runs: start it, leave
  * it running, bring it here still running (from another workspace, or in a new
- * tile when it has none, see untiledSessions), start its agent again in place
+ * tile when it has none, see scanSnapshotSessions), start its agent again in place
  * (with continueChats, for a session back at its shell), or nothing for a
  * device that is gone.
  */
-export function snapshotPreview(id: string, continueChats: boolean, untiled: UntiledSessions = NONE): PreviewEntry[] {
+export function snapshotPreview(id: string, continueChats: boolean, scan: SnapshotScan = NOTHING_KNOWN): PreviewEntry[] {
   const snapshot = find(id);
   if (!snapshot) return [];
   const state = useStore.getState();
-  const { launch } = snapshotLaunchPlan(snapshot, state.tiles.filter(isSessionTile), untiled);
+  const { launch } = snapshotLaunchPlan(snapshot, state.tiles.filter(isSessionTile), scan.untiled, scan.ended);
   const missing = new Set(launch.map(keyOf));
   return snapshot.sessions.map(entry => {
     const tile = tileOf(entry);
@@ -375,9 +386,9 @@ export async function relaunchWorkspaceSnapshot(id: string, options: { continueC
   try {
     const chosen = options.only ? new Set(options.only) : null;
     const sessions = chosen ? snapshot.sessions.filter(entry => chosen.has(keyOf(entry))) : snapshot.sessions;
-    const untiled = await findUntiled(sessions);
+    const { untiled, ended } = await scanSnapshot(sessions);
     const state = useStore.getState();
-    const { launch, running } = snapshotLaunchPlan({ sessions }, state.tiles.filter(isSessionTile), untiled);
+    const { launch, running } = snapshotLaunchPlan({ sessions }, state.tiles.filter(isSessionTile), untiled, ended);
     const result: RelaunchResult = { started: [], running: [], moved: [], opened: [], resumed: [], failed: [], branches: [] };
     let workspaceId: string | undefined = snapshot.workspaceId;
     if (!state.workspaces.some(workspace => workspace.id === snapshot.workspaceId)) {

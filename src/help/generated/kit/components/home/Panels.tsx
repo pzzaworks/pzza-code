@@ -107,7 +107,8 @@ import {
   WandSparkles,
   Wrench,
   X,
-  type LucideIcon,
+  type LucideIcon, SquarePen,
+  Volume2,
 } from "lucide-react";
 import { TerminalIcon } from "./TerminalIcon";
 import { AgentMark, Brand, SessionIcon, Term, Tile, TopBar, Window, type Agent } from "./AppUI";
@@ -275,12 +276,9 @@ export function PortsMenu({ onForwardedChange }: { onForwardedChange?: (count: n
       </div>
       <section className="ports-menu-services" aria-label="Forwarded services">
         <div className="settings-row ports-status">
-          <span className="ports-route-inline">
-            {DEVBOX.name} → {THIS_MAC.name}
-          </span>
           <span className="dot dot-up" />
           <span className="small muted ports-status-text" role="status">
-            forwarding {forwarded} ports
+            {forwarded} ports from {DEVBOX.name} on localhost
           </span>
           <div className="ports-status-spacer" />
         </div>
@@ -339,7 +337,7 @@ const NOTICES: Notice[] = [
     body: "npm run build",
     category: "terminal",
     at: "2026-11-11T14:41:08",
-    shown: "11/11/2026, 2:41:08 PM",
+    shown: "1 min ago",
     read: false,
     agent: "claude",
     approval: {
@@ -357,11 +355,11 @@ const NOTICES: Notice[] = [
   {
     source: "api",
     device: THIS_MAC.name,
-    title: "api finished · 1 file changed",
-    body: "The agent stopped and its folder has uncommitted changes. Review them before you commit.",
+    title: "api finished",
+    body: "1 file changed, not committed yet. Review it before you commit.",
     category: "terminal",
     at: "2026-11-11T14:36:52",
-    shown: "11/11/2026, 2:36:52 PM",
+    shown: "5 min ago",
     read: false,
     review: true,
     agent: "claude",
@@ -373,11 +371,11 @@ const NOTICES: Notice[] = [
 const WEB_FINISHED: Notice = {
   source: "web",
   device: THIS_MAC.name,
-  title: "web finished · 2 files changed",
-  body: "The agent stopped and its folder has uncommitted changes. Review them before you commit.",
+  title: "web finished",
+  body: "2 files changed, not committed yet. Review them before you commit.",
   category: "terminal",
   at: "2026-11-11T14:42:16",
-  shown: "11/11/2026, 2:42:16 PM",
+  shown: "just now",
   read: false,
   review: true,
   agent: "claude",
@@ -428,6 +426,7 @@ function PromptStatus({ phase }: { phase: PromptPhase }) {
  */
 function NoticeRow({ item, phase = "waiting", pressed = false, entering = false }: { item: Notice; phase?: PromptPhase; pressed?: boolean; entering?: boolean }) {
   const permission = !!item.approval;
+  const source = item.source && !item.title.includes(item.source) ? item.source : undefined;
   const waiting = permission && phase !== "answered";
   const busy = phase === "sending" || phase === "sent";
   return (
@@ -441,11 +440,12 @@ function NoticeRow({ item, phase = "waiting", pressed = false, entering = false 
           </span>
           <strong>{item.title}</strong>
           {!item.read ? <span className="notification-new">New</span> : null}
+          <time dateTime={item.at}>{item.shown}</time>
         </span>
-        {item.source || item.device ? (
+        {source || item.device ? (
           <span className="notification-origin">
-            {item.source ? <span className="notification-source">{item.source}</span> : null}
-            {item.source && item.device ? (
+            {source ? <span className="notification-source">{source}</span> : null}
+            {source && item.device ? (
               <span className="notification-origin-sep" aria-hidden="true">
                 ·
               </span>
@@ -459,9 +459,6 @@ function NoticeRow({ item, phase = "waiting", pressed = false, entering = false 
           </span>
         ) : null}
         {waiting ? null : <span className="notification-body is-clamped">{item.body}</span>}
-        <small>
-          {item.category} · <time dateTime={item.at}>{item.shown}</time>
-        </small>
       </button>
       <div className="notification-row-actions">
         <button type="button" className="dismiss-btn notification-dismiss" aria-label={`Dismiss ${item.title}`}>
@@ -618,7 +615,17 @@ export function QuickChatPanel({
           <span className="muted">This Device · Claude Code</span>
         </div>
         <div className="quick-chat-actions">
-          <button type="button" className="icon-btn" title="Hide chat" aria-label="Hide chat" aria-busy={false}>
+          <button type="button" className="icon-btn" title="New chat" aria-label="New chat">
+            <span className="icon-inner">
+              <SquarePen size={16} strokeWidth={1.9} />
+            </span>
+          </button>
+          <button type="button" className="icon-btn" title="Choose the agent and device" aria-label="Choose the agent and device">
+            <span className="icon-inner">
+              <Settings size={16} strokeWidth={1.9} />
+            </span>
+          </button>
+          <button type="button" className="icon-btn" title="Hide chat, it keeps running" aria-label="Hide chat" aria-busy={false}>
             <span className="icon-inner">
               <X size={16} strokeWidth={1.9} />
             </span>
@@ -630,11 +637,6 @@ export function QuickChatPanel({
           {/* A real Claude Code session, captured at this panel's terminal size. */}
           {screen ?? <AnsiScreen id={QUICK_CHAT} />}
         </Term>
-      </div>
-      <div className="quick-chat-footer">
-        <span className="muted" role="status" aria-live="polite">
-          Connected. Hiding keeps your chat running.
-        </span>
       </div>
     </div>
   );
@@ -791,7 +793,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   action(FolderOpen, "Open Folder…", { shortcut: "⌥⌘O", keywords: "open folder project directory finder editor tree" }),
   action(Server, "Add a device", { keywords: "ssh remote machine agent install" }),
   action(MessageSquare, "Open Quick Chat", { keywords: "agent ask" }),
-  action(ListTodo, "Show tasks", { shortcut: "⇧⌘T", keywords: "sidebar board worktree agents review merge" }),
+  action(ListTodo, "Show tasks", { shortcut: "⇧⌘T", keywords: "board worktree agents review merge" }),
   action(ListPlus, "New task", { keywords: "agent worktree best of n compare prompt" }),
   action(Maximize2, "Maximize tile", { detail: "api", keywords: "full screen focus mode" }),
   action(CodeXml, "Open code editor", { detail: "api", keywords: "files code panel" }),
@@ -818,6 +820,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   action(Minus, "Decrease terminal font size", { shortcut: "⌘-", keywords: "smaller zoom text" }),
   action(Settings, "Settings: General", { shortcut: "⌘,", keywords: "preferences" }),
   action(Bell, "Settings: Notifications", { keywords: "preferences" }),
+  action(Volume2, "Settings: Sounds", { keywords: "preferences audio volume mute silence effects" }),
   action(MessageSquare, "Settings: Quick Chat", { keywords: "preferences" }),
   action(HardDrive, "Settings: All devices", { keywords: "preferences devices machines add remove" }),
   action(FolderSync, "Settings: Project sync", { keywords: "preferences devices projects repositories git clone" }),
@@ -850,7 +853,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   help(Rocket, "Overview", "Getting started", "start"),
   help(ListChecks, "Setup & tour", "Getting started", "setup"),
   help(Wrench, "Permissions & tools", "Getting started", "permissions"),
-  help(LayoutGrid, "The menu bar", "Getting started", "topbar"),
+  help(LayoutGrid, "The top bar", "Getting started", "topbar"),
   help(Plus, "New session", "Getting started", "new-session"),
   help(Bot, "Agents & modes", "Getting started", "agents"),
   help(Search, "Command palette", "Getting started", "palette"),
@@ -1459,7 +1462,7 @@ const SPACES_ALL_MS = 3600;
 
 /** A captured session tile of the workspaces scene, `span` grid tracks wide
     (Canvas.tsx gives each tile its track span). */
-function SpaceTile({ title, capture, kbd, stat, span }: { title: string; capture: CaptureId; kbd: string; stat?: "notify"; span?: number }) {
+function SpaceTile({ title, capture, kbd, stat, span }: { title: string; capture: CaptureId; kbd: string; stat?: "done"; span?: number }) {
   return (
     <Tile title={title} agent="claude" kbd={kbd} stat={stat} device={THIS_MAC} style={span ? { gridColumn: `span ${span}` } : undefined}>
       <Term>
@@ -1527,7 +1530,7 @@ export function WorkspacesShot() {
             all
               ? [
                   <SpaceTile key="api" title="api" capture="api-57" kbd="⌘1" span={2} />,
-                  <SpaceTile key="release" title="release" capture="release-57" kbd="⌘2" stat="notify" span={2} />,
+                  <SpaceTile key="release" title="release" capture="release-57" kbd="⌘2" stat="done" span={2} />,
                   <SpaceTile key="web" title="web" capture="web-57" kbd="⌘3" span={2} />,
                   <SpaceTile key="docs" title="docs" capture="docs-86" kbd="⌘4" span={3} />,
                   <SpaceTile key="guide" title="guide" capture="docs-86" kbd="⌘5" span={3} />,

@@ -1,0 +1,8 @@
+/* The windows people work in (HubModal.tsx): one compact size, so going from
+   one to another moves nothing but what is inside. */
+.modal.hub-modal { width: min(900px, calc(100vw - 32px)); height: min(640px, calc(100vh - 32px)); max-height: none; }
+.hub-modal > .modal-head { height: 42px; padding-left: 16px; }
+.hub-modal > .modal-head > .modal-title { font-size: var(--fs-md); }
+.hub-modal > .modal-head .modal-title-icon { color: var(--muted); }
+.hub-modal > .modal-body { display: flex; flex: 1; padding: 0; overflow: hidden; }
+.modal-backdrop[hidden] { display: none; }

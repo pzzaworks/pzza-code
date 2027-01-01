@@ -10,7 +10,10 @@ import { lstat, mkdir, open, readdir, readlink, realpath, rename } from "node:fs
 import nodePath from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { DEVBOX, IS_CLIENT } from "./config.js";
-import { SSH_TOKEN, deviceEnv, shQuote } from "./shell.js";
+import { SSH_MUX_OPTIONS, createTurns } from "./device-remote.js";
+import { stripEscapes } from "./plain-output.js";
+import { remoteShell } from "./remote-shell.js";
+import { SSH_TOKEN, deviceEnv } from "./shell.js";
 
 export const GIT_REVIEW_LIMITS = {
   pathLength: 4096,
@@ -35,7 +38,7 @@ export const GIT_REVIEW_LIMITS = {
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const RS = "\u001e";
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-const GH_FIELDS = "number,url,state,isDraft,statusCheckRollup";
+const GH_FIELDS = "number,url,state,isDraft,statusCheckRollup,mergeable,mergeStateStatus";
 const EXTRA_BIN = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export class GitReviewError extends Error {
@@ -137,17 +140,20 @@ export function runLocal(cmd, args, { cwd, env = localEnv(), timeoutMs = GIT_REV
 const ok = (result) => result.code === 0 && !result.timedOut && !result.missing;
 const firstLine = (buffer) => buffer.toString("utf8").split("\n")[0];
 
-export function remoteGitReviewCommand(host, script, args) {
+// `shared` is for short reads: a long transfer would slow the terminals on that connection.
+export function remoteGitReviewCommand(host, script, args, { shared = false } = {}) {
   const target = host || DEVBOX;
-  return ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", target,
-    ["sh", "-c", script, "pzza-git", ...args].map(shQuote).join(" ")]];
+  return ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes",
+    ...(shared ? SSH_MUX_OPTIONS : []), target, remoteShell(script, args)]];
 }
+
+const inTurn = createTurns();
 
 // One ssh call. Known script exit codes come back to the caller; an ssh
 // failure, timeout or overflow is a 503.
 function runRemote(host, script, args, { execImpl = execFile, timeout = GIT_REVIEW_LIMITS.remoteMs } = {}) {
-  const [cmd, sshArgs] = remoteGitReviewCommand(host, script, args);
-  return new Promise((resolve, reject) => {
+  const [cmd, sshArgs] = remoteGitReviewCommand(host, script, args, { shared: true });
+  return inTurn(host || DEVBOX, () => new Promise((resolve, reject) => {
     execImpl(cmd, sshArgs, { env: deviceEnv(host || DEVBOX), timeout, maxBuffer: GIT_REVIEW_LIMITS.remoteBuffer, encoding: "buffer" }, (error, stdout, stderr) => {
       const code = error ? error.code : 0;
       if (error && (typeof code !== "number" || code === 255 || error.killed)) { reject(unreachable()); return; }
@@ -155,7 +161,7 @@ function runRemote(host, script, args, { execImpl = execFile, timeout = GIT_REVI
       if (code === 6) { reject(outsideRepo()); return; }
       resolve({ code, stdout: Buffer.from(stdout ?? ""), stderr: Buffer.from(stderr ?? "") });
     });
-  });
+  }));
 }
 
 const isLocal = (host) => !host && !IS_CLIENT;
@@ -204,7 +210,8 @@ export function parseStatusZ(text, cut = false) {
       index += 1;
       if (from === undefined) { truncated = true; break; }
     }
-    if (x === "!") continue;
+    // Ignored, or a repository of its own inside this one: its changes are its own.
+    if (x === "!" || (x === "?" && file.endsWith("/"))) continue;
     if (files.length === GIT_REVIEW_LIMITS.files) { truncated = true; break; }
     const status = changeStatus(x, y);
     files.push(status === "renamed" ? { path: file, status, from } : { path: file, status });
@@ -221,7 +228,8 @@ function changeStatus(x, y) {
   return "modified";
 }
 
-const STATUS_ARGS = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal"];
+// Every file of a new folder, each to be read on its own.
+const STATUS_ARGS = ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"];
 
 export const REMOTE_CHANGES_SCRIPT = `${PRELUDE}printf '\\036root\\n%s\\n\\036status\\n' "$top"
 git -C "$top" ${STATUS_ARGS.join(" ")} 2>/dev/null | head -c ${GIT_REVIEW_LIMITS.statusBytes + 1}
@@ -383,18 +391,34 @@ export function branchWebUrl(remote, branch) {
 const FAILING = new Set(["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 
 // statusCheckRollup mixes CheckRun ({ status, conclusion }) and StatusContext
-// ({ state }) entries. Any failure wins, then anything still running.
+// ({ state }) entries. Any failure wins, then anything still running. A run
+// cancelled because the same check started again is no failure: the newer one
+// is listed beside it and decides.
 export function summarizeChecks(rollup) {
   if (!Array.isArray(rollup) || !rollup.length) return "none";
+  const checks = rollup.filter((check) => check && typeof check === "object");
+  const nameOf = (check) => JSON.stringify([check.workflowName ?? "", check.name ?? check.context ?? ""]);
+  const startOf = (check) => Date.parse(check.startedAt) || 0;
+  const newest = new Map();
+  for (const check of checks) newest.set(nameOf(check), Math.max(newest.get(nameOf(check)) ?? 0, startOf(check)));
   let pending = false;
-  for (const check of rollup) {
-    if (!check || typeof check !== "object") continue;
+  for (const check of checks) {
     const result = String(check.conclusion || check.state || "").toUpperCase();
+    if (result === "CANCELLED" && startOf(check) < newest.get(nameOf(check))) continue;
     if (FAILING.has(result)) return "failing";
     const status = String(check.status || "").toUpperCase();
     if ((check.status !== undefined && status !== "COMPLETED") || result === "PENDING" || result === "EXPECTED" || !result) pending = true;
   }
   return pending ? "pending" : "passing";
+}
+
+// What GitHub says about merging an open pull request: "ready" when nothing
+// holds it back (checks, reviews, branch rules), "conflicts" when it cannot be
+// merged as it is, null for anything else and while GitHub still works it out.
+function mergeVerdict({ state, isDraft, mergeable, mergeStateStatus }) {
+  if (state !== "OPEN") return null;
+  if (mergeable === "CONFLICTING" || mergeStateStatus === "DIRTY") return "conflicts";
+  return isDraft !== true && mergeable === "MERGEABLE" && (mergeStateStatus === "CLEAN" || mergeStateStatus === "HAS_HOOKS") ? "ready" : null;
 }
 
 export function parsePullRequest(text) {
@@ -404,7 +428,7 @@ export function parsePullRequest(text) {
   const { number, url, state, isDraft, statusCheckRollup } = value;
   if (!Number.isSafeInteger(number) || number <= 0 || typeof url !== "string" || !/^https:\/\/[^\s]+$/.test(url) || url.length > 2048) return null;
   if (!["OPEN", "MERGED", "CLOSED"].includes(state)) return null;
-  return { number, url, state, draft: isDraft === true, checks: summarizeChecks(statusCheckRollup) };
+  return { number, url, state, draft: isDraft === true, checks: summarizeChecks(statusCheckRollup), merge: mergeVerdict(value) };
 }
 
 // gh exits 4 when it needs `gh auth login`; any other failure (no PR for the
@@ -419,7 +443,7 @@ function remoteInfo(origin, branch, gh) {
 export const REMOTE_INFO_SCRIPT = `${PRELUDE}cd -- "$1" 2>/dev/null || exit 3
 export GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 NO_COLOR=1
 printf '\\036origin\\n%s\\n' "$(git remote get-url origin 2>/dev/null | head -c 2048)"
-printf '\\036branch\\n%s\\n' "$(git symbolic-ref --short -q HEAD 2>/dev/null | head -c 1024)"
+printf '\\036branch\\n%s\\n' "$(git symbolic-ref -q HEAD 2>/dev/null | sed 's|^refs/heads/||' | head -c 1024)"
 if command -v gh >/dev/null 2>&1; then
   if command -v timeout >/dev/null 2>&1; then out=$(timeout ${GIT_REVIEW_LIMITS.ghMs / 1000} gh pr view --json ${GH_FIELDS} 2>/dev/null </dev/null); code=$?
   else out=$(gh pr view --json ${GH_FIELDS} 2>/dev/null </dev/null); code=$?; fi
@@ -427,18 +451,21 @@ if command -v gh >/dev/null 2>&1; then
 fi
 exit 0`;
 
+// The branch of a full ref. --short would say heads/NAME when a tag has the same name.
+const branchOf = (ref) => ref.replace(/^refs\/heads\//, "");
+
 async function localRemoteInfo(path, ghCommand) {
   await localToplevel(path);
   const [origin, branch, gh] = await Promise.all([
     runLocal("git", ["-C", path, "remote", "get-url", "origin"], { maxBytes: 2048 }),
-    runLocal("git", ["-C", path, "symbolic-ref", "--short", "-q", "HEAD"], { maxBytes: 1024 }),
+    runLocal("git", ["-C", path, "symbolic-ref", "-q", "HEAD"], { maxBytes: 1024 }),
     runLocal(ghCommand, ["pr", "view", "--json", GH_FIELDS], {
       cwd: path, timeoutMs: GIT_REVIEW_LIMITS.ghMs, maxBytes: GIT_REVIEW_LIMITS.ghBytes,
       env: localEnv({ GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" }),
     }),
   ]);
   const ghResult = gh.missing ? null : { code: gh.timedOut || gh.truncated ? -1 : gh.code, output: gh.stdout.toString("utf8") };
-  return remoteInfo(ok(origin) ? firstLine(origin.stdout) : "", ok(branch) ? firstLine(branch.stdout) : "", ghResult);
+  return remoteInfo(ok(origin) ? firstLine(origin.stdout) : "", ok(branch) ? branchOf(firstLine(branch.stdout)) : "", ghResult);
 }
 
 const remoteCache = new Map();
@@ -792,7 +819,6 @@ export const CI_LOG_NAME = "ci-failure.log";
 const CI_FAILED = new Set(["failure", "timed_out", "startup_failure", "cancelled"]);
 const CI_RUN_FIELDS = "databaseId,workflowName,headSha,conclusion";
 const GH_ENV = { GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
-const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 export const validateGitCiFailuresRequest = (body) => validateFolder(body, []);
 
@@ -803,7 +829,8 @@ const logNotSaved = () => new GitReviewError("Could not save the CI logs in the 
 const cleanName = (value) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim().slice(0, 200) : "");
 
 // The failed runs of the newest commit that has runs on the branch (gh lists
-// newest first); runs of older commits are already superseded.
+// newest first); runs of older commits are already superseded, and so is a
+// cancelled run whose workflow was started again for the same commit.
 export function failedCiRuns(text) {
   let value;
   try { value = JSON.parse(text); } catch { return null; }
@@ -812,9 +839,12 @@ export function failedCiRuns(text) {
     && typeof run.headSha === "string" && SHA.test(run.headSha));
   if (!runs.length) return { sha: null, runs: [] };
   const sha = runs[0].headSha;
+  const current = runs.filter((run) => run.headSha === sha);
+  const restarted = (run) => String(run.conclusion).toLowerCase() === "cancelled"
+    && current.some((other) => other.workflowName === run.workflowName && other.databaseId > run.databaseId);
   return {
     sha,
-    runs: runs.filter((run) => run.headSha === sha && CI_FAILED.has(String(run.conclusion).toLowerCase())).slice(0, CI_LIMITS.runs)
+    runs: current.filter((run) => CI_FAILED.has(String(run.conclusion).toLowerCase()) && !restarted(run)).slice(0, CI_LIMITS.runs)
       .map((run) => ({ id: run.databaseId, workflow: cleanName(run.workflowName) || `run ${run.databaseId}` })),
   };
 }
@@ -837,7 +867,7 @@ export function createJobTail() {
   const jobs = new Map();
   let partial = "";
   const add = (raw) => {
-    const line = raw.replace(/\r/g, "").replace(/﻿/g, "").replace(ANSI, "");
+    const line = stripEscapes(raw.replace(/\r/g, "").replace(/﻿/g, ""));
     if (!line) return;
     const tab = line.indexOf("\t");
     const job = (tab < 0 ? "" : line.slice(0, tab)) || "log";
@@ -926,8 +956,8 @@ const uniqueNames = (names) => [...new Set(names.map(cleanName).filter(Boolean))
 
 async function localCiFailures(path, ghCommand) {
   const top = await localToplevel(path);
-  const branchResult = await runLocal("git", ["-C", top, "symbolic-ref", "--short", "-q", "HEAD"], { maxBytes: 1024 });
-  const branch = ok(branchResult) ? firstLine(branchResult.stdout) : "";
+  const branchResult = await runLocal("git", ["-C", top, "symbolic-ref", "-q", "HEAD"], { maxBytes: 1024 });
+  const branch = ok(branchResult) ? branchOf(firstLine(branchResult.stdout)) : "";
   if (!branch || CONTROL.test(branch)) throw notOnBranch();
   const gitDirResult = await runLocal("git", ["-C", top, "rev-parse", "--absolute-git-dir"], { maxBytes: 8192 });
   const gitDir = ok(gitDirResult) ? firstLine(gitDirResult.stdout) : "";
@@ -951,7 +981,8 @@ async function localCiFailures(path, ghCommand) {
 // $1 folder. Prints the branch and gh's run list (exit 9: no gh, 8: no branch).
 export const REMOTE_CI_RUNS_SCRIPT = String.raw`${PRELUDE}cd -- "$top" 2>/dev/null || exit 3
 export GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 NO_COLOR=1
-br=$(git symbolic-ref --short -q HEAD 2>/dev/null) || exit 8
+br=$(git symbolic-ref -q HEAD 2>/dev/null | sed 's|^refs/heads/||')
+[ -n "$br" ] || exit 8
 command -v gh >/dev/null 2>&1 || exit 9
 if command -v timeout >/dev/null 2>&1; then out=$(timeout ${GIT_REVIEW_LIMITS.ghMs / 1000} gh run list --branch="$br" --limit ${CI_LIMITS.listRuns} --json ${CI_RUN_FIELDS} 2>/dev/null </dev/null); code=$?
 else out=$(gh run list --branch="$br" --limit ${CI_LIMITS.listRuns} --json ${CI_RUN_FIELDS} 2>/dev/null </dev/null); code=$?; fi
@@ -971,7 +1002,10 @@ gh_logs() {
 }
 tail_jobs() {
   awk -v max=${CI_LIMITS.jobLines} -v width=${CI_LIMITS.lineChars} '
-  { gsub(/\r/, ""); gsub(/\357\273\277/, ""); gsub(/\033\[[0-9;]*[A-Za-z]/, "")
+  { gsub(/\r/, ""); gsub(/\357\273\277/, "")
+    gsub(/\033\[[0-?]*[\040-\057]*[@-~]/, ""); gsub(/\033\][^\007\033]*(\007|\033\\)?/, "")
+    gsub(/\033[PX^_][^\033]*\033\\/, ""); gsub(/\033\\/, "")
+    gsub(/\033[\040-\057]+[0-~]/, ""); gsub(/\033[0-Z^-~]/, "")
     if ($0 == "") next
     t = index($0, "\t")
     if (t) { job = substr($0, 1, t - 1); rest = substr($0, t + 1) } else { job = ""; rest = $0 }

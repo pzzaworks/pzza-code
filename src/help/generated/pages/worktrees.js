@@ -52,8 +52,10 @@ function _createMdxContent(props) {
       }), ". The agent only starts if those commands succeed. It is saved to ", _jsx(_components.code, {
         children: ".pzzacode/worktree.json"
       }), " in the main checkout, so commit that file to share the setup with your team."]
-    }), "\n", _jsx(_components.p, {
-      children: "If Remove is greyed out, something still holds the worktree: you cannot remove a worktree while any tile, in any workspace, is working in it, or while it has uncommitted changes or is locked. Hover the greyed out Remove button to see why, then close that tile or commit your work first."
+    }), "\n", _jsxs(_components.p, {
+      children: ["If Remove is greyed out, something still holds the worktree: you cannot remove a worktree while any session on its device is working in it, with a tile or without one, or while it has uncommitted changes or is locked. Hover the greyed out Remove button to see why, then end that session or commit your work first. Files Git ignores there, such as ", _jsx(_components.code, {
+        children: ".env"
+      }), " files and build output, are deleted with the worktree."]
     }), "\n", _jsx(Callout, {
       type: "warn",
       children: _jsxs(_components.p, {

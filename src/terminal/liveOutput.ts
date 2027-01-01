@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { submitsLine } from "./terminalKeys";
 
 // Whether a session on screen is printing on its own, read from the output
 // its terminal already receives, so a tile shows the start and end of work at
@@ -74,7 +75,7 @@ export function liveOutputReporter(host: string | undefined, session: string, wi
     input(text: string) {
       if (!entry) return;
       // Enter hands the line over: what comes after it is the program's own.
-      if (text.endsWith("\r")) { entry.ignoreUntil = 0; return; }
+      if (submitsLine(text)) { entry.ignoreUntil = 0; return; }
       entry.ignoreUntil = Date.now() + TYPING_MS;
       if (!entry.moving) entry.lastAt = 0;
     },

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Extension } from "@codemirror/state";
-import { GitCommitHorizontal } from "lucide-react";
+import { GitCommitHorizontal, WrapText } from "lucide-react";
 import { isFileTile, useStore } from "../state/store";
 import { broadcastLine, focusTileTerminal, typeIntoTile } from "../terminal/broadcast";
 import { openTerminalInFileTile } from "../openFiles";
 import { gitEditor, gitRepoFile } from "./gitEditor";
+import { toggleEditorWrap, useEditorWrap } from "./editorWrap";
 import { setInlineBlame, useInlineBlame } from "./gitLines";
 import { checkPromptSize, selectionActions, selectionPrompt, type SelectionAction, type SelectionActionsConfig, type SelectedCode } from "./selectionActions";
 import type { EditorState } from "@codemirror/state";
@@ -63,9 +64,10 @@ export function useEditorAssist({ tileId, host, path, root, reload, agentRunning
 // is global, so any wider editor (or a wider pane) can still change it.
 const TOGGLE_MIN_WIDTH = 520;
 
-/** Editor toolbar switch for inline blame on the cursor line. */
-export function InlineBlameToggle() {
+/** Editor toolbar switches: long lines, and inline blame on the cursor line. */
+export function EditorToggles({ path }: { path: string }) {
   const on = useInlineBlame();
+  const wraps = useEditorWrap(path);
   const probe = useRef<HTMLSpanElement>(null);
   const [roomy, setRoomy] = useState(false);
   useEffect(() => {
@@ -78,7 +80,18 @@ export function InlineBlameToggle() {
   return (
     <>
       <span ref={probe} hidden />
-      {roomy ? (
+      {roomy ? <>
+        <button
+          type="button"
+          className={`tile-btn ${wraps ? "tile-btn-on" : ""}`}
+          title={wraps ? "Long lines are wrapped. Click to keep each on one line." : "Wrap long lines"}
+          aria-label="Wrap long lines"
+          aria-pressed={wraps}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => toggleEditorWrap(path)}
+        >
+          <WrapText size={13} />
+        </button>
         <button
           type="button"
           className={`tile-btn ${on ? "tile-btn-on" : ""}`}
@@ -90,7 +103,7 @@ export function InlineBlameToggle() {
         >
           <GitCommitHorizontal size={13} />
         </button>
-      ) : null}
+      </> : null}
     </>
   );
 }

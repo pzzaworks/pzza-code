@@ -18,7 +18,13 @@ function _createMdxContent(props) {
         children: "⌘9"
       }), ", to make it active: the others get a light wash, and only the active tile scrolls and takes your typing. A shortcut also scrolls its tile into view, and a tile taller than the window shows its top."]
     }), "\n", _jsxs(_components.p, {
-      children: ["When an agent rings the bell or a process exits, its tile's status dot turns green, a notification is added and the workspace tab shows a count. Activating the tile clears it again. ", _jsx(Kbd, {
+      children: ["When an agent rings the bell or a process exits, its tile says ", _jsx(_components.strong, {
+        children: "Needs you"
+      }), ", ", _jsx(_components.strong, {
+        children: "Done"
+      }), " or ", _jsx(_components.strong, {
+        children: "Ended"
+      }), " in its header, a notification is added and its workspace tab counts it. Activating the tile clears it again. ", _jsx(Kbd, {
         children: "⌘ J"
       }), " jumps to the next tile waiting on you, across workspaces, and shows it if it was hidden."]
     }), "\n", _jsxs(_components.p, {

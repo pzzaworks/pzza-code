@@ -3,8 +3,8 @@
    series, and the reserved status colors only past warning and danger marks.
    Values and labels keep the text inks; only marks carry color. */
 
-.chart-tone-accent { --chart-color: var(--accent); }
-.chart-tone-secondary { --chart-color: color-mix(in oklab, var(--accent) 30%, var(--text)); }
+.chart-tone-accent { --chart-color: var(--accent-foreground, var(--accent)); }
+.chart-tone-secondary { --chart-color: color-mix(in oklab, var(--accent-foreground, var(--accent)) 30%, var(--text)); }
 /* Levels (meters, gauges, cores) share the usage bars' vivid fills. */
 .chart-tone-ok { --chart-color: var(--level-ok); }
 .chart-tone-warn { --chart-color: var(--level-warn); }
@@ -156,7 +156,7 @@
 }
 .chart-core-index {
   color: var(--muted);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }

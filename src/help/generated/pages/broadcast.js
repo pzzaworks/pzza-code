@@ -32,7 +32,7 @@ function _createMdxContent(props) {
         children: "Enter"
       }), " or ", _jsx(_components.strong, {
         children: "Send"
-      }), " and each session gets the message followed by Enter. A session waiting on an approval prompt is skipped, so your message never answers it by accident, and the composer tells you which sessions were skipped or failed."]
+      }), " and each session gets the message followed by Enter. A session waiting on an approval prompt is skipped, so your message never answers it by accident, and the composer tells you which sessions were skipped or failed. Send the same message again and it goes only to those."]
     }), "\n", _jsxs(_components.p, {
       children: ["You can also pick tiles from the command palette: ", _jsx(_components.strong, {
         children: "Broadcast to every agent"
@@ -40,7 +40,7 @@ function _createMdxContent(props) {
         children: "Broadcast to visible tiles"
       }), " select them in one go. ", _jsx(Kbd, {
         children: "Esc"
-      }), " clears the selection."]
+      }), " clears the selection; a message you had not sent is there again the next time."]
     })]
   });
 }

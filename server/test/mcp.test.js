@@ -11,7 +11,7 @@ test("MCP configurations start the server against this device's own agent", () =
   const entry = JSON.parse(configs.frameworks.claude.config).mcpServers["pzzacode-mcp"];
   assert.deepEqual(entry, { command: "node", args: ['/home/user/a"b/mcp/server.js'] });
   assert.equal(configs.frameworks.codex.config, '[mcp_servers.pzzacode-mcp]\ncommand = "node"\nargs = ["/home/user/a\\"b/mcp/server.js"]');
-  assert.deepEqual(JSON.parse(configs.frameworks.zed.config).context_servers["pzzacode-mcp"], { command: { path: "node", args: ['/home/user/a"b/mcp/server.js'] } });
+  assert.deepEqual(JSON.parse(configs.frameworks.zed.config).context_servers["pzzacode-mcp"], { command: "node", args: ['/home/user/a"b/mcp/server.js'] });
   for (const { config } of Object.values(configs.frameworks)) assert.ok(!config.includes("PZZA_AGENT_HOST"));
 });
 
@@ -46,7 +46,7 @@ test("file-based installs merge JSON configs with backups and stay idempotent", 
 
   const zed = installFileEntry("zed", "/opt/mcp/server.js", home);
   assert.equal(zed.ok, true);
-  assert.deepEqual(read(path.join(".config", "zed", "settings.json")).context_servers["pzzacode-mcp"], { command: { path: "node", args: ["/opt/mcp/server.js"] } });
+  assert.deepEqual(read(path.join(".config", "zed", "settings.json")).context_servers["pzzacode-mcp"], { command: "node", args: ["/opt/mcp/server.js"] });
 
   for (const [framework, rel, extra] of [
     ["gemini", ".gemini/settings.json", {}],
@@ -110,7 +110,7 @@ async function cliFixture(t, names) {
 
 test("CLI installs are idempotent, replace stale paths, and report a missing CLI plainly", async (t) => {
   const fx = await cliFixture(t, ["claude", "codex", "opencode"]);
-  const options = { exec: fx.exec, home: fx.home, env: fx.env, systemDirs: [] };
+  const options = { exec: fx.exec, home: fx.home, env: fx.env, systemDirs: [], accounts: () => [] };
 
   assert.equal((await mcpInstall("claude", "/old/mcp/server.js", options)).ok, true);
   // Claude already has a stale entry from a moved app: remove, then add again.
@@ -144,6 +144,60 @@ test("CLI installs are idempotent, replace stale paths, and report a missing CLI
   assert.equal(missing.missing, true);
   assert.match(missing.error, /Codex is not installed/);
   assert.doesNotMatch(missing.error, /ENOENT/);
+});
+
+test("a linked settings file stays a link, and keeps its permissions", async (t) => {
+  const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "pzza-mcp-link-"));
+  t.after(() => fs.promises.rm(home, { recursive: true, force: true }));
+  const link = path.join(home, ".cursor", "mcp.json");
+  const real = path.join(home, "dotfiles", "cursor.json");
+  for (const file of [link, real]) fs.mkdirSync(path.dirname(file));
+  fs.symlinkSync(real, link);
+  const dangling = installFileEntry("cursor", "/opt/mcp/server.js", home);
+  assert.equal(dangling.ok, false);
+  assert.match(dangling.error, /link to a missing file/);
+
+  fs.writeFileSync(real, '{"theme":"dark"}');
+  fs.chmodSync(real, 0o644);
+  assert.equal(installFileEntry("cursor", "/opt/mcp/server.js", home).ok, true);
+  assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+  assert.equal(fs.statSync(real).mode & 0o777, 0o644);
+  assert.deepEqual(JSON.parse(fs.readFileSync(real, "utf8")), { theme: "dark", mcpServers: { "pzzacode-mcp": { command: "node", args: ["/opt/mcp/server.js"] } } });
+  // The copy of the old settings stays out of the linked folder.
+  assert.deepEqual(fs.readdirSync(path.dirname(real)), ["cursor.json"]);
+});
+
+test("an empty settings file is filled in", async (t) => {
+  const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "pzza-mcp-empty-"));
+  t.after(() => fs.promises.rm(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, ".gemini"));
+  fs.writeFileSync(path.join(home, ".gemini", "settings.json"), "\n");
+  assert.equal(installFileEntry("gemini", "/opt/mcp/server.js", home).ok, true);
+});
+
+test("every account of an agent gets the server, and a failure names its account", async (t) => {
+  const { home, env } = await cliFixture(t, ["claude", "codex"]);
+  const seen = [];
+  const exec = async (cmd, args, options) => {
+    const { CLAUDE_CONFIG_DIR, CODEX_HOME } = options.env;
+    seen.push([path.basename(cmd), CLAUDE_CONFIG_DIR ?? CODEX_HOME ?? null]);
+    return CODEX_HOME ? { ok: false, output: "not writable", error: "Command failed" } : { ok: true, output: "Added", error: null };
+  };
+  const account = (provider, name) => ({ provider, dir: path.join(home, name), label: name.slice(1) });
+  const accounts = () => [account("claude", ".claude"), account("claude", ".claude-second"), account("codex", ".codex"), account("codex", ".codex-second")];
+  const options = { exec, home, env, systemDirs: [], accounts };
+
+  assert.equal((await mcpInstall("claude", "/opt/mcp/server.js", options)).ok, true);
+  assert.deepEqual(seen, [["claude", null], ["claude", path.join(home, ".claude-second")]]);
+
+  // Started from a shell of the second account: that one and the standard one.
+  seen.length = 0;
+  await mcpInstall("claude", "/opt/mcp/server.js", { ...options, env: { ...env, CLAUDE_CONFIG_DIR: path.join(home, ".claude-second") } });
+  assert.deepEqual(seen, [["claude", path.join(home, ".claude-second")], ["claude", null]]);
+
+  const failed = await mcpInstall("codex", "/opt/mcp/server.js", options);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error, "codex-second: not writable");
 });
 
 test("CLI resolution finds installs outside the inherited PATH", async (t) => {

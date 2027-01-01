@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 
 test("importing HTTP helpers preserves the active credential until explicit publication", async t => {
@@ -53,6 +54,14 @@ test("project scan streams expose CORS only to trusted app origins", async (t) =
     assert.equal(headers.get("Access-Control-Allow-Origin"), origin.includes("untrusted") ? undefined : origin);
     assert.equal(chunks.length, 2);
     assert.deepEqual(chunks.map((line) => JSON.parse(line).type), ["progress", "result"]);
+  }
+});
+
+test("a character that arrives in two pieces stays whole", async () => {
+  const { readBody } = await import("../lib/http.js");
+  const bytes = Buffer.from(JSON.stringify({ prompt: "Günaydın 🍕" }));
+  for (let at = 1; at < bytes.length; at++) {
+    assert.deepEqual(await readBody(Readable.from([bytes.subarray(0, at), bytes.subarray(at)])), { prompt: "Günaydın 🍕" }, `cut at ${at}`);
   }
 });
 

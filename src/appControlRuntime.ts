@@ -33,6 +33,8 @@ export function registerAppControlMenu(id: string, change: (open: boolean) => vo
   menus.set(id, change);
   return () => { if (menus.get(id) === change) menus.delete(id); };
 }
+/** Whether this window shows the menu now. */
+export const hasAppControlMenu = (id: string): boolean => menus.has(id);
 export function setAppControlMenu(id: string, open: boolean): void {
   const change = menus.get(id);
   if (!change) throw new Error("This menu is not available in the selected app window.");

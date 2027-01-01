@@ -124,6 +124,17 @@ fn main() {
         }
     }
     let _server = Server(socket.clone());
+    // Each case runs as an app of its own (see run_child), so it leaves a data
+    // and a log folder of its own behind.
+    struct AppFolders([std::path::PathBuf; 2]);
+    impl Drop for AppFolders {
+        fn drop(&mut self) {
+            for folder in &self.0 {
+                let _ = std::fs::remove_dir_all(folder);
+            }
+        }
+    }
+    let library = PathBuf::from(std::env::var_os("HOME").unwrap()).join("Library");
     // Shared Cargo target directories may be symlinked. Launch the actual
     // binary so macOS restart validation accepts the child executable path.
     let executable = std::env::current_exe().unwrap().canonicalize().unwrap();
@@ -151,6 +162,9 @@ fn main() {
             .stderr(Stdio::from(log))
             .spawn()
             .unwrap();
+        let _folders = AppFolders(
+            ["Application Support", "Logs"].map(|parent| library.join(parent).join(app_identifier(child.id()))),
+        );
         let start = Instant::now();
         let status = loop {
             if let Some(status) = child.try_wait().unwrap() {
@@ -241,6 +255,12 @@ fn main() {
     println!("Native shutdown evidence: {}", root.display());
 }
 
+/// The app identifier a case runs under, which names its data folder.
+#[cfg(target_os = "macos")]
+fn app_identifier(pid: u32) -> String {
+    format!("com.pzzacode.shutdown-regression-{pid}")
+}
+
 #[cfg(target_os = "macos")]
 fn run_child(model: std::path::PathBuf, mode: String) {
     use objc2::{class, msg_send, runtime::AnyObject, sel};
@@ -264,8 +284,7 @@ fn run_child(model: std::path::PathBuf, mode: String) {
     let restarts = mode.starts_with("restart-");
     let closes = Arc::new(AtomicUsize::new(0));
     let mut context = tauri::generate_context!();
-    context.config_mut().identifier =
-        format!("com.pzzacode.shutdown-regression-{}", std::process::id());
+    context.config_mut().identifier = app_identifier(std::process::id());
     context.config_mut().app.windows.clear();
     let observed = closes.clone();
     let setup_root = root.clone();

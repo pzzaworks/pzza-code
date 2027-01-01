@@ -20,6 +20,8 @@ function _createMdxContent(props) {
       }), "."]
     }), "\n", _jsx(_components.p, {
       children: "PzzaCode saves the image on the session's device and types its quoted path at the prompt, without pressing Enter, so you can add your words before you send. Agents that read images from a path, like Claude Code and Codex, open it from there. For a session on another device, the image is copied over SSH to that device first, so the path works where the agent runs."
+    }), "\n", _jsx(_components.p, {
+      children: "Text that comes with a picture of itself, such as cells from a spreadsheet, pastes as text."
     }), "\n", _jsxs(_components.p, {
       children: ["PNG, JPEG, GIF, WebP and BMP work, up to 20 MB each. The saved copies sit in a folder only you can read, under ", _jsx(_components.code, {
         children: "pzzacode/paste"

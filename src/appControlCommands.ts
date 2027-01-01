@@ -1,15 +1,17 @@
 import type { TileCodeLayout, TransparencyOptions, useStore } from "./state/store";
+import { editorOpen } from "./grid/pageAddress";
+import { closeHubs } from "./ui/hubStack";
 import { tileInWorkspace, tileWorkspaceId, wsKeyOf } from "./workspaces";
 import { findTheme } from "./theme/themes";
 import { APP_COMMANDS, validateAppCommand } from "../server/lib/app-control-schema.js";
 
 export type AppControlStore = Pick<ReturnType<typeof useStore.getState>,
-  | "tiles" | "activeId" | "activeWorkspaceId" | "connection" | "sessionWs" | "hiddenTiles" | "tileTitles" | "tileCode" | "workspaceColumns" | "defaultColumns"
+  | "tiles" | "allSessions" | "activeId" | "activeWorkspaceId" | "connection" | "sessionWs" | "hiddenTiles" | "tileTitles" | "tileCode" | "workspaceColumns" | "defaultColumns"
   | "setActive" | "setWorkspace" | "unhideTile" | "toggleTileCode" | "setTileCodeRoot" | "setTileCodePath" | "setTileCodeLayout" | "setColumns" | "openSession" | "openWindow"
   | "workspaces" | "defaultWorkspaceId" | "showAllWorkspace" | "setShowAllWorkspace" | "setWorkspaceHidden" | "addWorkspace" | "removeWorkspace" | "renameWorkspace" | "setWorkspaceIcon" | "setWorkspaceColor" | "reorderWorkspace" | "assignSession"
   | "hideTile" | "closeTile" | "reorderTile" | "setTileSpan" | "tileSpan" | "devices" | "activeDevices" | "addDevice" | "removeDevice" | "renameDevice" | "setHost" | "loadSessions"
   | "refreshing"
-  | "themeId" | "setTheme" | "fontSize" | "setFontSize" | "cursorBlink" | "setCursorBlink" | "copyOnSelect" | "setCopyOnSelect" | "terminalScrollbar" | "setTerminalScrollbar" | "idleShade" | "setIdleShade" | "osc52Clipboard" | "setOsc52Clipboard"
+  | "themeId" | "setTheme" | "fontSize" | "setFontSize" | "cursorBlink" | "setCursorBlink" | "copyOnSelect" | "setCopyOnSelect" | "optionAsMeta" | "setOptionAsMeta" | "terminalScrollbar" | "setTerminalScrollbar" | "idleShade" | "setIdleShade" | "osc52Clipboard" | "setOsc52Clipboard"
   | "semiTransparent" | "setSemiTransparent" | "grayscale" | "setGrayscale" | "animatedBackground" | "setAnimatedBackground" | "transparencyOptions" | "setTransparencyOptions" | "spacing" | "setSpacing"
 >;
 export interface AppControlContext {
@@ -42,7 +44,7 @@ export function appControlSnapshot(context: AppControlContext) {
     defaultWorkspaceId: state.defaultWorkspaceId,
     allWorkspaceShown: state.showAllWorkspace,
     devices: state.devices?.map(({ id, name, host, user, disabled }) => ({ id, name, host, user, disabled: !!disabled })) ?? [],
-    appearance: { theme: state.themeId, fontSize: state.fontSize, cursorBlink: state.cursorBlink, copyOnSelect: state.copyOnSelect, scrollbar: state.terminalScrollbar, dimIdleSessions: state.idleShade, osc52Clipboard: state.osc52Clipboard, semiTransparent: state.semiTransparent, grayscale: state.grayscale, animatedBackground: state.animatedBackground, spacing: state.spacing, ...state.transparencyOptions },
+    appearance: { theme: state.themeId, fontSize: state.fontSize, cursorBlink: state.cursorBlink, copyOnSelect: state.copyOnSelect, optionAsMeta: state.optionAsMeta, scrollbar: state.terminalScrollbar, dimIdleSessions: state.idleShade, osc52Clipboard: state.osc52Clipboard, semiTransparent: state.semiTransparent, grayscale: state.grayscale, animatedBackground: state.animatedBackground, spacing: state.spacing, ...state.transparencyOptions },
     sessionsRefreshing: state.refreshing ?? false,
     activeId: state.activeId,
     workspaceId: state.activeWorkspaceId,
@@ -61,7 +63,7 @@ export function appControlSnapshot(context: AppControlContext) {
         hidden: state.hiddenTiles.includes(tile.id),
         // Sizes are kept per workspace: this is the one the active workspace lays it out with.
         span: state.tileSpan[state.activeWorkspaceId]?.[tile.id] ?? { c: 1, r: 1 },
-        editor: { open: editor?.open ?? false, layout: editor?.layout ?? "side-by-side", path: editor?.path, root: editor?.root, unsaved: context.hasUnsavedEditor(tile.id), loadState: "not_reported" },
+        editor: { open: editorOpen(editor), layout: editor?.layout ?? "side-by-side", path: editor?.path, root: editor?.root, unsaved: context.hasUnsavedEditor(tile.id), loadState: "not_reported" },
       };
     }),
   };
@@ -89,6 +91,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
     case "set_workspace":
       if (args.workspaceId === context.allWorkspaceId && !state.showAllWorkspace) throw new Error("All is turned off. Turn it on with configure_workspace first.");
       state.setWorkspace(workspace(args.workspaceId, true));
+      closeHubs();
       return appControlSnapshot(context);
     case "create_workspace":
       state.addWorkspace(text(args.name, "name"), icon, args.color as string | undefined);
@@ -141,6 +144,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
       if (args.fontSize !== undefined) state.setFontSize(args.fontSize as number);
       if (args.cursorBlink !== undefined) state.setCursorBlink(args.cursorBlink as boolean);
       if (args.copyOnSelect !== undefined) state.setCopyOnSelect(args.copyOnSelect as boolean);
+      if (args.optionAsMeta !== undefined) state.setOptionAsMeta(args.optionAsMeta as boolean);
       if (args.scrollbar !== undefined) state.setTerminalScrollbar(args.scrollbar as boolean);
       if (args.dimIdleSessions !== undefined) state.setIdleShade(args.dimIdleSessions as boolean);
       if (args.osc52Clipboard !== undefined) state.setOsc52Clipboard(args.osc52Clipboard as boolean);
@@ -221,6 +225,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
     if (!tileInWorkspace(state, state.activeWorkspaceId, tile)) state.setWorkspace(tileWorkspaceId(state, tile));
     if (state.hiddenTiles.includes(id)) state.unhideTile(id);
     state.setActive(id);
+    closeHubs();
   };
   switch (action) {
     case "focus_tile": focus(); break;
@@ -230,12 +235,12 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
       const current = state.tileCode[id];
       const rootChanges = root !== undefined && root !== current?.root;
       const pathChanges = path !== undefined && path !== current?.path;
-      if ((!current?.open || rootChanges || pathChanges) && context.hasUnsavedEditor(id)) {
+      if ((!editorOpen(current) || rootChanges || pathChanges) && context.hasUnsavedEditor(id)) {
         throw new Error("The target editor has unsaved changes or is saving. Save or discard them in the app first.");
       }
-      if (!current?.open) state.toggleTileCode(id, root ?? (tile.kind === "file" ? undefined : tile.path ?? tile.cwd));
+      if (!editorOpen(current)) state.toggleTileCode(id, root ?? (tile.kind === "file" ? undefined : tile.path ?? state.allSessions.find((listed) => !tile.host && listed.name === (tile.session ?? tile.name))?.path ?? tile.cwd));
       if (rootChanges) state.setTileCodeRoot(id, root);
-      if (path !== undefined && (!current?.open || pathChanges || rootChanges)) state.setTileCodePath(id, path);
+      if (path !== undefined && (!editorOpen(current) || pathChanges || rootChanges)) state.setTileCodePath(id, path);
       if (nextLayout) state.setTileCodeLayout(id, nextLayout);
       focus();
       break;
@@ -243,7 +248,7 @@ export function executeAppControl(action: string, args: Record<string, unknown>,
     case "close_editor":
       // A file tile is its editor: closing it means closing the tile.
       if (tile.kind === "file") throw new Error("A file or folder tile always shows its editor. Close the tile instead.");
-      if (state.tileCode[id]?.open) {
+      if (editorOpen(state.tileCode[id])) {
         if (context.hasUnsavedEditor(id)) throw new Error("The target editor has unsaved changes or is saving. Save or discard them in the app first.");
         state.toggleTileCode(id);
       }

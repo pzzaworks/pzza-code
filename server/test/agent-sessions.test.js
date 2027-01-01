@@ -161,6 +161,21 @@ test("filters by agent, folder, time and text, pages, and counts agents without 
   assert.deepEqual(filtered.agents, { opencode: 1, codex: 1, claude: 2 });
 });
 
+test("a Codex conversation begun weeks ago and continued today is among today's", async (t) => {
+  const root = await home(t);
+  await seed(root);
+  const id = "11111111-2222-4333-8444-555555555555";
+  const file = path.join(root, ".codex", "sessions", "2026", "09", "02", `rollout-2026-09-02T08-00-00-${id}.jsonl`);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, [
+    { timestamp: "2026-09-02T08:00:00Z", type: "session_meta", payload: { id, cwd: "/Users/dev/api", timestamp: "2026-09-02T08:00:00Z", source: "cli" } },
+    { timestamp: "2026-11-14T09:00:00Z", type: "event_msg", payload: { type: "user_message", message: "Go on" } },
+  ].map((record) => `${JSON.stringify(record)}\n`).join(""));
+  await touch(file, "2026-11-14T09:00:00Z");
+  const { sessions } = await createAgentSessionsScanner().list(parseAgentSessionsQuery({ agent: "codex", since: at("2026-11-14T00:00:00Z") }));
+  assert.deepEqual(sessions.map((row) => row.id), [id]);
+});
+
 test("reads the other agents' stores in their own layouts and skips their subagents", async (t) => {
   const root = await home(t);
   const write = async (file, value, iso) => {

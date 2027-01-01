@@ -31,7 +31,9 @@ function _createMdxContent(props) {
         children: "~/.ssh/config"
       }), " show up as chips that fill the form in one click. Then press ", _jsx(_components.strong, {
         children: "Add device"
-      }), "."]
+      }), ". A port or identity file you enter is kept in PzzaCode's own SSH settings (", _jsx(_components.code, {
+        children: "~/.ssh/pzzacode/config"
+      }), ") for this device only, so your other connections to that machine stay as they are."]
     }), "\n", _jsxs(_components.p, {
       children: ["The machine can be a Mac with Apple Silicon or a Linux box. PzzaCode only uses the SSH access you already have. Over that connection it installs the PzzaCode agent on the machine, along with Node.js, tmux and any other tool the agent needs that is missing there, and then adds the device. When the install needs the machine's sudo password, a terminal opens for you to type it, and the device is added once the install finishes. Does the machine already run the agent? ", _jsx(_components.strong, {
         children: "Already set up?"

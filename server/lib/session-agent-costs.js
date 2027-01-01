@@ -70,7 +70,7 @@ export function agentState(row, facts, now) {
 }
 
 // The detected agents of the session's panes, in tmux's order.
-async function probeAgents(scope, now, probe, run) {
+export async function probeAgents(scope, now, probe = probeSessionSnapshot, run = exec) {
   const { rows, panes } = await probe(tmuxArgs([]), undefined, scope);
   const factsText = await run("tmux", tmuxArgs(["-u", "list-panes", "-s", "-t", `=${scope.session}`, "-F",
     "#{pane_pid}\t#{pane_id}\t#{window_activity}\t#{?monitor-activity,1,0}\t#{pane_active}\t#{pane_in_mode}"]));
@@ -391,7 +391,7 @@ export async function compactSessionAgent(request, { now = Date.now(), probe = p
   return { sent: false, queued: true };
 }
 
-async function readJson(req, limit = 16 * 1024) {
+export async function readJson(req, limit = 16 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {

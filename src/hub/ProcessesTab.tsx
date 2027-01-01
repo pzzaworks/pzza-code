@@ -16,8 +16,8 @@ import { useHubPoll } from "./useHubPoll";
 // on for the device; at most PAGE rows render at a time, so hundreds of
 // processes stay smooth.
 
-/** How many processes the device is asked for (busiest first). */
-const PROCESS_LIMIT = 500;
+/** Every process a device plausibly runs, so a filter or another sort order never misses an idle one. */
+const PROCESS_LIMIT = 5000;
 const PAGE = 150;
 const MIN_INTERVAL = 2500;
 
@@ -36,7 +36,7 @@ const SIGNALS: Record<ProcessSignal, { label: string; icon: RowMenuItem["icon"];
   TERM: { label: "Terminate", icon: Square, lead: name => `Ask ${name} to quit?`, note: "It can save its work and clean up first.", confirm: "Terminate" },
   INT: { label: "Interrupt", icon: CircleSlash, lead: name => `Interrupt ${name}?`, note: "The same as pressing Ctrl+C in its terminal.", confirm: "Interrupt" },
   HUP: { label: "Hang up", icon: PhoneOff, lead: name => `Send hang up to ${name}?`, note: "Many services reload their settings on hang up; others quit.", confirm: "Hang up" },
-  STOP: { label: "Stop", icon: Pause, lead: name => `Pause ${name}?`, note: "It stays paused until you continue it.", confirm: "Stop" },
+  STOP: { label: "Pause", icon: Pause, lead: name => `Pause ${name}?`, note: "It stays paused until you continue it.", confirm: "Pause" },
   CONT: { label: "Continue", icon: Play, lead: name => `Continue ${name}?`, note: "", confirm: "Continue" },
   KILL: { label: "Kill", icon: Skull, lead: name => `Force ${name} to quit?`, note: "It cannot save its work or clean up.", confirm: "Kill", danger: true },
 };

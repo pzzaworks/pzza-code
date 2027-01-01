@@ -3,11 +3,15 @@ import CodeMirror from "@uiw/react-codemirror";
 import { EditorState, StateEffect, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, lineNumbers, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { getChunks, MergeView, unifiedMergeView } from "@codemirror/merge";
+import { ChangeGroups, walkChanges } from "./ChangeGroups";
 import { lineDiff, lineDiffStats } from "./lineDiff";
 import { Columns2, FolderTree, GitCompareArrows, Loader2, MessageSquare, MessageSquarePlus, Rows2, Send, Trash2 } from "lucide-react";
 import { foldLine, reviewLinesLabel, reviewMessages, useDiffReview, useTileReview, type ReviewComment, type ReviewLines } from "./diffReview";
 import { fetchGitChanges, fetchGitDiff, type GitChangedFile, type GitChangeStatus, type GitChanges, type GitFileDiff } from "../serverApi";
+import { useDraftText } from "../state/draftText";
 import type { TileCodeView } from "../state/store";
+import { chooseWithArrows } from "../ui/menuKeyboard";
+import { followComments, keepPlace, movedLines } from "./diffPlace";
 import { useEditorLanguage } from "./editorLanguageLoader";
 import { visibleInterval } from "../visibility";
 
@@ -229,8 +233,9 @@ export function CodeChangesList({ state, selectedPath, onSelect }: {
   const { files, truncated, root } = state.changes;
   if (!files.length) return <div className="code-changes-note">No changes</div>;
   return (
-    <div className="code-changes-list">
-      {files.map((file) => {
+    // Up and Down go through the files, as in the tree.
+    <div className="code-changes-list" onKeyDown={(event) => walkChanges(event, ".code-changes-row")}>
+      <ChangeGroups files={files} isOpen={(file) => changedFilePath(root, file) === selectedPath}>{(file) => {
         const mark = STATUS_MARK[file.status];
         const { name, dir } = splitPath(file.path);
         const absolute = changedFilePath(root, file);
@@ -253,7 +258,7 @@ export function CodeChangesList({ state, selectedPath, onSelect }: {
             </span>
           </button>
         );
-      })}
+      }}</ChangeGroups>
       {truncated ? <div className="code-changes-note">Showing the first {files.length}</div> : null}
     </div>
   );
@@ -272,13 +277,57 @@ function savedDiffMode(): DiffMode {
 const COLLAPSE = { margin: 3, minSize: 4 };
 const READ_ONLY = [EditorView.editable.of(false), EditorState.readOnly.of(true)];
 
+const wholeLine = Decoration.line({ class: "cm-wholeLine" });
+
+// The lines of one side that changed from end to end.
+function wholeLines({ state }: EditorView): DecorationSet {
+  const found = getChunks(state);
+  const lines: number[] = [];
+  for (const chunk of found?.chunks ?? []) {
+    const old = found?.side === "a";
+    const from = old ? chunk.fromA : chunk.fromB;
+    const end = Math.min(old ? chunk.endA : chunk.endB, state.doc.length);
+    const changes = chunk.changes.map((change) => (old ? [from + change.fromA, from + change.toA] : [from + change.fromB, from + change.toB]));
+    if (from > state.doc.length || (old ? chunk.toA : chunk.toB) === from) continue;
+    for (let line = state.doc.lineAt(from); ; line = state.doc.line(line.number + 1)) {
+      if (changes.some(([start, stop]) => start <= line.from && stop >= line.to)) lines.push(line.from);
+      if (line.to >= end || line.number === state.doc.lines) break;
+    }
+  }
+  return Decoration.set(lines.map((at) => wholeLine.range(at)));
+}
+
+// Marking the changed words helps only where the rest of the line stayed: a
+// line that is new or gone from end to end is colored as one. The removed
+// lines of Unified are drawn outside the document, so they are marked in place.
+const calmWholeLines = ViewPlugin.fromClass(class {
+  decorations: DecorationSet;
+  constructor(view: EditorView) { this.decorations = wholeLines(view); this.markRemoved(view); }
+  update(update: ViewUpdate) {
+    if (update.docChanged || getChunks(update.state)?.chunks !== getChunks(update.startState)?.chunks) this.decorations = wholeLines(update.view);
+    if (update.docChanged || update.viewportChanged || update.geometryChanged) this.markRemoved(update.view);
+  }
+  markRemoved(view: EditorView) {
+    view.requestMeasure({
+      key: this,
+      read: () => [...view.dom.querySelectorAll(".cm-deletedLine:not(.cm-wholeLine)")].filter((line) => {
+        const removed = [...line.querySelectorAll(".cm-deletedText")].reduce((size, part) => size + (part.textContent?.length ?? 0), 0);
+        return removed > 0 && removed >= (line.textContent?.length ?? 0);
+      }),
+      write: (lines) => { for (const line of lines) line.classList.add("cm-wholeLine"); },
+    });
+  }
+}, { decorations: (plugin) => plugin.decorations });
+
 // Old on the left, new on the right, unchanged stretches folded on both sides.
-function SplitDiff({ before, after, extensions, sides }: { before: string; after: string; extensions: Extension[]; sides: { a: Extension; b: Extension } }) {
+function SplitDiff({ before, after, extensions, sides, onCreate }: { before: string; after: string; extensions: Extension[]; sides: { a: Extension; b: Extension }; onCreate(view: EditorView, scroller: HTMLElement): void }) {
   const host = useRef<HTMLDivElement>(null);
+  const created = useRef(onCreate);
+  created.current = onCreate;
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
-    const side = [lineNumbers(), ...READ_ONLY, ...extensions];
+    const side = [lineNumbers(), ...READ_ONLY, calmWholeLines, ...extensions];
     const view = new MergeView({
       a: { doc: before, extensions: [...side, sides.a] },
       b: { doc: after, extensions: [...side, sides.b] },
@@ -286,6 +335,7 @@ function SplitDiff({ before, after, extensions, sides }: { before: string; after
       collapseUnchanged: COLLAPSE,
       diffConfig: { override: lineDiff },
     });
+    created.current(view.b, parent);
     return () => view.destroy();
   }, [before, after, extensions, sides]);
   return <div className="code-diff-split" ref={host} />;
@@ -422,11 +472,23 @@ export function CodeDiffView({ state, file, theme, ask }: {
   // box opens; `boxMode` says whether Enter asks now or adds a comment.
   const [asking, setAsking] = useState<DiffLineSelection | null>(null);
   const [boxMode, setBoxMode] = useState<"ask" | "comment">("ask");
-  const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
-  useEffect(() => { setSelection(null); setAsking(null); setAskError(null); }, [mode, state.version, file.path]);
   const tileId = ask?.tileId ?? "";
+  const [note, setNote] = useDraftText(`diff-note:${tileId}`);
+  const texts = useMemo(() => (diff && !diff.binary ? { before: diff.before ?? "", after: diff.after ?? "" } : null), [diff]);
+  useEffect(() => { setSelection(null); setAsking(null); setAskError(null); }, [mode, file.path]);
+  // A newer version keeps the box you write in, about the same lines.
+  const shownTexts = useRef<{ path: string; texts: { before: string; after: string } } | null>(null);
+  useEffect(() => {
+    if (!texts) return;
+    const last = shownTexts.current;
+    shownTexts.current = { path: file.path, texts };
+    followComments(tileId, file.path, texts);
+    if (!last || last.path !== file.path || last.texts === texts) return;
+    setSelection(null);
+    setAsking((lines) => lines && movedLines(last.texts, texts, lines));
+  }, [texts, tileId, file.path]);
   const comments = useTileReview(tileId);
   const addComment = useDiffReview((s) => s.add);
   const editComment = useDiffReview((s) => s.edit);
@@ -448,7 +510,7 @@ export function CodeDiffView({ state, file, theme, ask }: {
   const extensions = useMemo(() => {
     if (!diff || diff.binary) return [];
     const merge = unifiedMergeView({ original: diff.before ?? "", mergeControls: false, collapseUnchanged: COLLAPSE, diffConfig: { override: lineDiff } });
-    return [merge, ...(language ? [language] : []), sides.b, ...(marks ? [marks.new] : [])];
+    return [merge, calmWholeLines, ...(language ? [language] : []), sides.b, ...(marks ? [marks.new] : [])];
   }, [diff, language, sides, marks]);
   const splitExtensions = useMemo(() => [theme, ...(language ? [language] : [])], [theme, language]);
   const closeAsk = () => { setAsking(null); setNote(""); setAskError(null); };
@@ -512,22 +574,18 @@ export function CodeDiffView({ state, file, theme, ask }: {
   return (
     <div className={`code-diff code-diff-${mode}`}>
       <div className="code-diff-bar">
-        <span className="code-diff-legend" aria-hidden="true">
-          <span className="code-diff-legend-del">− removed</span>
-          <span className="code-diff-legend-add">+ added</span>
-        </span>
         {ask && selection ? (
           <button type="button" className="btn btn-sm code-diff-ask-btn" disabled={!ask.available}
             title={ask.available ? `Ask the agent in this tile about ${diffLinesLabel(selection)}` : "No agent running in this tile"}
             onMouseDown={stop} onClick={() => openBox("ask")}>
-            <MessageSquare size={12} aria-hidden="true" />Ask agent
+            <MessageSquare size={12} aria-hidden="true" /><span className="code-diff-word">Ask agent</span>
           </button>
         ) : null}
         {ask && selection ? (
           <button type="button" className="btn btn-sm code-diff-ask-btn"
             title={`Add a review comment on ${diffLinesLabel(selection)}; Send review types every comment to the agent at once`}
             onMouseDown={stop} onClick={() => openBox("comment")}>
-            <MessageSquarePlus size={12} aria-hidden="true" />Add comment
+            <MessageSquarePlus size={12} aria-hidden="true" /><span className="code-diff-word">Add comment</span>
           </button>
         ) : null}
         {ask && comments.length ? (
@@ -535,19 +593,19 @@ export function CodeDiffView({ state, file, theme, ask }: {
             <button type="button" className="code-diff-review-count" aria-expanded={listOpen} aria-controls={listId}
               title={listOpen ? "Hide the pending comments" : "Show the pending comments to edit or delete them"}
               onMouseDown={stop} onClick={() => setListOpen((open) => !open)}>
-              {comments.length === 1 ? "1 comment" : `${comments.length} comments`}
+              {comments.length}<span className="code-diff-word"> {comments.length === 1 ? "comment" : "comments"}</span>
             </button>
             <span className="code-diff-review-dot" aria-hidden="true">·</span>
-            <button type="button" className="btn btn-sm code-diff-ask-btn" disabled={!ask.available || reviewing} aria-busy={reviewing || undefined}
+            <button type="button" className="btn btn-sm btn-accent code-diff-ask-btn" disabled={!ask.available || reviewing} aria-busy={reviewing || undefined}
               title={ask.available ? "Type every pending comment to the agent in this tile as one review" : "No agent running in this tile"}
               onMouseDown={stop} onClick={() => void sendReview()}>
-              {reviewing ? <Loader2 size={12} className="async-spinner" aria-hidden="true" /> : <Send size={12} aria-hidden="true" />}Send review
+              {reviewing ? <Loader2 size={12} className="async-spinner" aria-hidden="true" /> : <Send size={12} aria-hidden="true" />}<span className="code-diff-word">Send review</span>
             </button>
           </span>
         ) : null}
-        <span className="code-diff-mode" role="radiogroup" aria-label="Diff layout">
+        <span className="code-diff-mode" role="radiogroup" aria-label="Diff layout" onKeyDown={chooseWithArrows}>
           {(["unified", "split"] as const).map((value) => (
-            <button key={value} type="button" role="radio" aria-checked={mode === value} className={mode === value ? "on" : ""}
+            <button key={value} type="button" role="radio" aria-checked={mode === value} tabIndex={mode === value ? 0 : -1} className={mode === value ? "on" : ""}
               onMouseDown={(event) => event.stopPropagation()} onClick={() => choose(value)}>
               {value === "unified" ? <Rows2 size={12} aria-hidden="true" /> : <Columns2 size={12} aria-hidden="true" />}
               <span className="code-diff-mode-label">{value === "unified" ? "Unified" : "Split"}</span>
@@ -575,12 +633,12 @@ export function CodeDiffView({ state, file, theme, ask }: {
             }}
           />
           {boxMode === "comment" ? (
-            <button type="button" className="btn btn-sm code-diff-ask-btn" disabled={!note.trim()}
+            <button type="button" className="btn btn-sm btn-accent code-diff-ask-btn" disabled={!note.trim()}
               title="Add to the review (Enter)" onClick={() => void sendAsk()}>
               <MessageSquarePlus size={12} aria-hidden="true" />Add
             </button>
           ) : (
-            <button type="button" className="btn btn-sm code-diff-ask-btn" disabled={sending || !note.trim() || !ask.available}
+            <button type="button" className="btn btn-sm btn-accent code-diff-ask-btn" disabled={sending || !note.trim() || !ask.available}
               title={ask.available ? "Send to the agent (Enter)" : "No agent running in this tile"} onClick={() => void sendAsk()}>
               {sending ? <Loader2 size={12} className="async-spinner" aria-hidden="true" /> : <Send size={12} aria-hidden="true" />}Send
             </button>
@@ -599,12 +657,14 @@ export function CodeDiffView({ state, file, theme, ask }: {
       {reviewError ? <div className="code-diff-note code-diff-review-error" role="alert">{reviewError}</div> : null}
       {diff.truncated ? <div className="code-diff-note" role="status">This file is too large to compare in full; only its beginning is shown.</div> : null}
       {mode === "split" ? (
-        <SplitDiff key={state.version} before={diff.before ?? ""} after={diff.after ?? ""} extensions={splitExtensions} sides={splitSides} />
+        <SplitDiff key={state.version} before={diff.before ?? ""} after={diff.after ?? ""} extensions={splitExtensions} sides={splitSides}
+          onCreate={(view, scroller) => { if (texts) keepPlace(view, scroller, tileId, file.path, texts); }} />
       ) : (
         <CodeMirror
           key={state.version}
           className="code-diff-editor"
           value={diff.after ?? ""}
+          onCreateEditor={(view) => { if (texts) keepPlace(view, view.scrollDOM, tileId, file.path, texts); }}
           editable={false}
           readOnly
           theme={theme}

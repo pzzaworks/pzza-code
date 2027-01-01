@@ -84,10 +84,15 @@ export function readChoices(lines, option = OPTION) {
   return null;
 }
 
+// The agent's own input, back under a question that was answered: some agents
+// leave what they drew before in the history right above it.
+const INPUT = /^[\s│┃|]*[❯›>](?!\s*\d+[.)])(?:\s|$)/;
+
 export function screenAsks(lines) {
   const rows = lines.filter(line => line.trim()).slice(-24);
   const listed = (at) => [at - 1, at + 1, at + 2].some(index => OPTION.test(rows[index] ?? ""));
-  return rows.some((row, at) => CHOICE.test(row) && listed(at)) || rows.slice(-4).some(row => YES_NO.test(row) || MENU_HINT.test(row));
+  const answered = (at) => rows.some((row, index) => index > at && INPUT.test(row) && !CHOICE.test(row));
+  return rows.some((row, at) => CHOICE.test(row) && listed(at) && !answered(at)) || rows.slice(-4).some((row, at, last) => YES_NO.test(row) || (MENU_HINT.test(row) && !answered(rows.length - last.length + at)));
 }
 
 // The question many agents start with in a folder they do not know: whether to

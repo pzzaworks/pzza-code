@@ -1,7 +1,8 @@
 import { fetchGitChanges, fetchGitRemote, fetchGitStatus, type GitChanges, type GitFolderStatus } from "./serverApi";
 import { openUrl } from "./forward";
 import { HAS_TAURI } from "./tauriEnv";
-import { fileTileFolder, isFileTile, useStore } from "./state/store";
+import { fileTileFolder, isFileTile, tileFolder, useStore } from "./state/store";
+import { sessionFolders, useRemoteFolders } from "./state/sessionFolders";
 import { tileInWorkspace, tileWorkspaceId } from "./workspaces";
 import { gitFactsSentence, type GitFactsPullRequest } from "./gitFacts";
 
@@ -25,9 +26,8 @@ export function tileGitTarget(tileId: string): TileGitTarget | null {
   if (!tile) return null;
   // A file tile works in its file's folder on its own device, where its editor reads.
   if (isFileTile(tile)) return { tileId, host: tile.host ?? "", folder: fileTileFolder(tile) };
-  const listed = state.allSessions.find((session) => session.name === (tile.session ?? tile.name));
-  const folder = tile.path ?? listed?.path ?? (tile.cwd?.startsWith("/") ? tile.cwd : undefined);
-  if (!folder?.startsWith("/")) return null;
+  const folder = tileFolder(tile, sessionFolders(state.allSessions, useRemoteFolders.getState().folders));
+  if (!folder) return null;
   return { tileId, host: tile.host ?? state.connection.host ?? "", folder };
 }
 
@@ -109,7 +109,7 @@ export async function gitStatusReport(target: TileGitTarget, api: GitStatusApi =
   }
   if (!status) throw new Error("That tile's folder is not a Git repository.");
   const info = await remote;
-  const pr = info?.pr && !status.detached ? { number: info.pr.number, state: info.pr.state, draft: info.pr.draft, checks: info.pr.checks } : null;
+  const pr = info?.pr && !status.detached ? { number: info.pr.number, state: info.pr.state, draft: info.pr.draft, checks: info.pr.checks, merge: info.pr.merge } : null;
   // "No PR" is only said when gh could have found one.
   const known = pr ?? (info?.ghAvailable && !status.detached ? null : undefined);
   const summary = changeSummary(changes);

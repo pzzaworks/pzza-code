@@ -6,6 +6,7 @@
 // aborted) all stop with a message. Fixed scripts with positional arguments,
 // locally through /bin/sh and on another device over one ssh call.
 import { GitReviewError, clearGitRemoteCache, parseRemoteUrl } from "./git-review.js";
+import { stripEscapes } from "./plain-output.js";
 import { runDeviceScript, scriptSections, validateSetupFolder } from "./worktree-setup.js";
 
 export const WORKTREE_LAND_LIMITS = { infoMs: 10000, prMs: 120000, mergeMs: 120000, buffer: 64 * 1024 };
@@ -21,7 +22,8 @@ gitdir=$(cd -P -- "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P
 common=$(cd -P -- "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
 linked=0
 if [ -n "$gitdir" ] && [ -n "$common" ] && [ "$gitdir" != "$common" ]; then linked=1; fi
-branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+# The full ref, cut here: --short says heads/NAME when a tag has the same name.
+branch=$(git symbolic-ref -q HEAD 2>/dev/null | sed 's|^refs/heads/||')
 base=""
 for ref in "$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)" refs/heads/main refs/heads/master; do
   if [ -n "$ref" ] && git show-ref --verify -q "$ref" 2>/dev/null; then base=$ref; break; fi
@@ -48,7 +50,7 @@ export const WORKTREE_PR_SCRIPT = String.raw`${PRELUDE}export GH_PROMPT_DISABLED
 origin=$(git remote get-url origin 2>/dev/null </dev/null) || exit 13
 printf '\036branch\n%s\n\036base\n%s\n\036origin\n%s\n' "$branch" "$base" "$(printf '%s' "$origin" | head -c 2048)"
 limit() { if command -v timeout >/dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi; }
-if ! out=$(limit 60 git push -u origin "$branch" 2>&1 </dev/null); then
+if ! out=$(limit 60 git push -u origin "refs/heads/$branch" 2>&1 </dev/null); then
   printf '\036error\n%s\n' "$(printf '%s' "$out" | tail -c 1024)"; exit 14
 fi
 command -v gh >/dev/null 2>&1 || { printf '\036gh\nmissing\n'; exit 0; }
@@ -70,18 +72,24 @@ export const WORKTREE_MERGE_SCRIPT = String.raw`${PRELUDE}[ "$linked" = 1 ] || e
 [ -z "$(git --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null </dev/null | head -c 1)" ] || exit 16
 { [ -n "$main" ] && [ "$(git -C "$main" rev-parse --is-inside-work-tree 2>/dev/null </dev/null)" = true ]; } || exit 17
 printf '\036main\n%s\n' "$main"
-current=$(git -C "$main" symbolic-ref --short -q HEAD 2>/dev/null </dev/null)
+current=$(git -C "$main" symbolic-ref -q HEAD 2>/dev/null </dev/null | sed 's|^refs/heads/||')
 [ "$current" = "$base" ] || { printf '\036current\n%s\n' "$current"; exit 19; }
 git -C "$main" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 </dev/null && exit 20
 [ -z "$(git -C "$main" --no-optional-locks status --porcelain --untracked-files=no 2>/dev/null </dev/null | head -c 1)" ] || exit 20
 git -C "$main" merge-base --is-ancestor "refs/heads/$branch" HEAD 2>/dev/null </dev/null && exit 21
-if out=$(git -C "$main" merge --no-ff --no-edit "$branch" 2>&1 </dev/null); then
+# The message Git itself writes, without the full ref.
+message="Merge branch '$branch'"
+case $base in main|master) ;; *) message="$message into $base" ;; esac
+if out=$(git -C "$main" merge --no-ff -m "$message" "refs/heads/$branch" 2>&1 </dev/null); then
   printf '\036commit\n%s\n' "$(git -C "$main" rev-parse HEAD 2>/dev/null </dev/null)"; exit 0
 fi
 if git -C "$main" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 </dev/null; then
-  printf '\036conflicts\n%s\n' "$(git -C "$main" diff --name-only --diff-filter=U 2>/dev/null </dev/null | head -n 20)"
-  git -C "$main" merge --abort >/dev/null 2>&1 </dev/null && exit 22
-  exit 23
+  # Without a conflict, a hook or a missing identity stopped the commit.
+  conflicts=$(git -C "$main" diff --name-only --diff-filter=U 2>/dev/null </dev/null | head -n 20)
+  printf '\036conflicts\n%s\n\036error\n%s\n' "$conflicts" "$(printf '%s' "$out" | tail -c 1024)"
+  git -C "$main" merge --abort >/dev/null 2>&1 </dev/null || exit 23
+  [ -n "$conflicts" ] || exit 25
+  exit 22
 fi
 printf '\036error\n%s\n' "$(printf '%s' "$out" | tail -c 1024)"
 exit 24`;
@@ -96,7 +104,7 @@ export function validBranchName(name) {
 
 // Git output for a message: one line, no credentials from a remote URL.
 export function gitMessage(text) {
-  return String(text).replace(/(\w+:\/\/)[^\s/@]+@/g, "$1").replace(/[\u0000-\u001f\u007f]+/g, " ")
+  return stripEscapes(String(text)).replace(/(\w+:\/\/)[^\s/@]+@/g, "$1").replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\b(?:fatal|error|hint): /g, "").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
@@ -196,10 +204,12 @@ export async function mergeWorktreeBranch({ host, path, branch, base }, options 
   if (code === 20) throw fail(`The main checkout (${main}) has uncommitted changes or a merge in progress. Commit or stash them first.`);
   if (code === 21) throw fail(`Nothing to merge: ${branch} is already in ${base}.`);
   const conflicts = (found.get("conflicts") ?? "").split("\n").filter((file) => file && !CONTROL.test(file)).slice(0, 5);
+  const said = gitMessage((found.get("error") ?? "").replace(/^Not committing merge;.*$/m, "")).replace(/\.$/, "") || "unknown error";
   const where = conflicts.length ? ` in ${conflicts.join(", ")}` : "";
-  if (code === 22) throw fail(`Merging ${branch} into ${base} stopped on conflicts${where}. The merge was aborted, so ${base} is unchanged.`);
-  if (code === 23) throw fail(`Merging ${branch} into ${base} stopped on conflicts${where}, and git merge --abort failed. Resolve it in ${main}.`, 500);
-  if (code === 24) throw fail(`git refused the merge: ${gitMessage(found.get("error") ?? "") || "unknown error"}`);
+  if (code === 22) throw Object.assign(fail(`Merging ${branch} into ${base} stopped on conflicts${where}. The merge was aborted, so ${base} is unchanged.`), { conflicts });
+  if (code === 23) throw fail(`Merging ${branch} into ${base} stopped${conflicts.length ? ` on conflicts${where}` : `: ${said}`}, and git merge --abort failed. Resolve it in ${main}.`, 500);
+  if (code === 24) throw fail(`git refused the merge: ${said}`);
+  if (code === 25) throw fail(`The merge commit was refused: ${said}. The merge was aborted, so ${base} is unchanged.`);
   throw (COMMON_FAILURES[code] ?? (() => fail("Could not merge this worktree.", 502)))();
 }
 
@@ -219,7 +229,7 @@ export async function worktreeLandRouter(req, res, url, json) {
   catch (error) { json(res, 400, { error: error.message }); return true; }
   try { json(res, 200, await handle(request)); }
   catch (error) {
-    if (error instanceof GitReviewError) json(res, error.status, { error: error.message });
+    if (error instanceof GitReviewError) json(res, error.status, { error: error.message, ...(error.conflicts ? { conflicts: error.conflicts } : {}) });
     else json(res, 500, { error: "This worktree action is unavailable." });
   }
   return true;

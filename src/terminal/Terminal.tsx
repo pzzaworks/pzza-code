@@ -3,7 +3,8 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { registerTerminalLinks } from "./links";
+import { registerTerminalLinks, type TerminalLink } from "./links";
+import { openTerminalPath } from "./openPath";
 import { joinedSelection } from "./wrappedCopy";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import "@xterm/xterm/css/xterm.css";
@@ -17,17 +18,20 @@ import { installMouseSelection } from "./mouseSelection";
 import { createOutputScheduler } from "./outputScheduler";
 import { HAS_TAURI } from "../tauriEnv";
 import { openUrl } from "../forward";
-import { invoke } from "@tauri-apps/api/core";
 import { discardTerminalDrop, uploadPasteImage, uploadTerminalDrop, verifyQuickChat } from "../serverApi";
 import { createAttachmentRecovery, type AttachmentStatus } from "../state/quickChatSession";
-import { readNativeDrop, registerTerminalDropTarget, releaseNativeDrop, shellQuotePaths, validateDroppedFiles, type TerminalDrop } from "./fileDrop";
+import { closedLink, createTileReconnect, type TileLink } from "./tileReconnect";
+import { TileLinkNote } from "./TileLinkNote";
+import { TileCopyNote, TileInputError, type TileCopy } from "./TileCopyNote";
+import { pathAfter, readNativeDrop, registerTerminalDropTarget, releaseNativeDrop, shellQuotePaths, validateDroppedFiles, type TerminalDrop } from "./fileDrop";
 import { BROADCAST_APPROVAL_APPEARED, BROADCAST_PENDING_APPROVAL, PendingApprovalError, registerBroadcastTarget } from "./broadcast";
-import { registerSearchTarget } from "./terminalSearch";
+import { compileQuery, matchLines, placeAgain, registerSearchTarget, type MatchPlace, type SearchLine, type TerminalMatch } from "./terminalSearch";
+import { historyLines, rowShows, screenLines, selectOnScreen } from "./paneHistory";
 import { noteSessionInput } from "../tasks/outputActivity";
 import { liveOutputReporter } from "./liveOutput";
 import { SESSION_FOLLOWED_EVENT, sessionDisplayName, type TileStatus } from "../sessionMeta";
 import { RENAMED_OSC } from "../../server/lib/session-follow.js";
-import { registerContextMenu, clipboardPaste, readClipboardData } from "../ui/ContextMenu";
+import { registerContextMenu, clipboardPaste, copiedAsText, readClipboardData } from "../ui/ContextMenu";
 import { registerDictationTarget, useDictation } from "../state/dictation";
 import { createDictationComposition, separatedFromCaret } from "./dictationComposition";
 import { notify } from "../state/notifications";
@@ -45,12 +49,13 @@ import { paneForeground } from "./permissionForeground";
 import { createPaneModeGate, type PaneModeGate } from "./paneModeGate";
 import { PaneScrollbar, type PaneActivityListeners, type ProgramScroll } from "./PaneScrollbar";
 import { createWheelBatcher } from "./wheelBatcher";
-import { leavePaneMode, paneInMode, paneLines, type PaneTarget } from "./paneMode";
+import { pasteableText, terminalKey } from "./terminalKeys";
+import { leavePaneMode, paneHistory, paneInMode, paneLines, paneScroll, type PaneTarget } from "./paneMode";
 import { createTerminalAppController, registerTerminalAppControl, validateTerminalPaste } from "../appControlTerminal";
 import { IS_MAC } from "../shortcuts";
 import { layoutPreviewActive, onLayoutPreviewEnd } from "../grid/layoutPreview";
 import { registerTileSnapshot } from "../grid/tileDrag";
-import { ChevronDown, ChevronUp, ClipboardPaste, Copy, Eraser, TextSelect, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ClipboardPaste, Copy, CopyPlus, Eraser, TextSelect, X } from "lucide-react";
 import type { SessionAgentId } from "../../server/lib/session-agents.js";
 
 // Cmd-click (Ctrl-click off macOS) opens a link in this machine's default browser, whichever
@@ -63,13 +68,13 @@ function openTerminalLink(event: MouseEvent, uri: string): void {
   else window.open(uri, "_blank", "noopener,noreferrer");
 }
 
-// Cmd-click on a file path reveals it in Finder (a folder opens, a file is
-// selected in its folder). Only paths of sessions on this Mac exist in its
-// Finder; a remote device's paths are left as plain text clicks.
-function revealTerminalPath(event: MouseEvent, path: string, host: string | undefined, report: (message: string) => void): void {
-  if (!(IS_MAC ? event.metaKey : event.ctrlKey) || !HAS_TAURI || host) return;
+// Cmd-click on a file path opens it in the tile's editor at its line; with
+// Shift, or for a folder, Finder shows it.
+function openPathLink(event: MouseEvent, tileId: string, link: TerminalLink, host: string | undefined, report: (message: string) => void): void {
+  if (!(IS_MAC ? event.metaKey : event.ctrlKey) || !link.path) return;
   event.preventDefault();
-  void invoke<void>("reveal_path", { path }).catch((error: unknown) => report(error instanceof Error ? error.message : String(error)));
+  void openTerminalPath(tileId, host, { path: link.path, line: link.line }, event.shiftKey)
+    .catch((error: unknown) => report(error instanceof Error ? error.message : String(error)));
 }
 
 // Find-all highlight colors (#RRGGBB as the addon requires). Amber reads on
@@ -80,6 +85,19 @@ const FIND_DECORATIONS = {
   matchOverviewRuler: "#66592c",
   activeMatchColorOverviewRuler: "#a68b2e",
 };
+
+// How long one reading of a session's history serves a search, how long a
+// match may take to come on screen, and how many a find counts.
+const HISTORY_FRESH_MS = 2000;
+const REVEAL_WAIT_MS = 1200;
+// A tile that just came on screen takes its new size first, which moves the
+// rows in tmux: a match is scrolled to after that, and looked at once more.
+const SIZE_SETTLE_MS = 400;
+/** A copy to another device that is over sooner than this shows no note. */
+const COPY_NOTE_MS = 400;
+const INPUT_ERROR_MS = 12_000;
+const REVEAL_ATTEMPTS = 3;
+const FIND_MATCHES = 50_000;
 
 // Copy text to the OS clipboard. navigator.clipboard only exists in a secure
 // context (https or localhost), so on a client that opened the app over plain
@@ -109,6 +127,23 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     input.remove();
     if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
+}
+
+/** Copies text that is still being read. The web view allows a copy only at the click itself, so the clipboard is given the promise. */
+async function copyWhenRead(reading: Promise<string>): Promise<void> {
+  if (typeof ClipboardItem === "function" && navigator.clipboard?.write) {
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": reading.then((text) => new Blob([text], { type: "text/plain" })) })]);
+    return;
+  }
+  if (!await copyToClipboard(await reading)) throw new Error("Clipboard access failed.");
+}
+
+// Whether a terminal that opens as the active one may take the keyboard: not
+// from a field or dialog in use. Another terminal's input is no such field.
+function keyboardIsFree(): boolean {
+  const focused = document.activeElement;
+  return !focused?.closest("input:not(:disabled), textarea:not(:disabled), select, [contenteditable='true'], [role='dialog'], [role='alertdialog']")
+    || !!focused.closest(".xterm");
 }
 
 interface Props {
@@ -163,10 +198,19 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
   attachmentStatusRef.current = onAttachment;
   const retryRef = useRef<(() => void) | null>(null);
   const hardRefreshRef = useRef<(() => void) | null>(null);
+  // Why nothing is attached right now; null while the session is on screen.
+  const [link, setLink] = useState<TileLink | null>(null);
+  const [copying, setCopying] = useState<TileCopy | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!inputError) return;
+    const timer = setTimeout(() => setInputError(null), INPUT_ERROR_MS);
+    return () => clearTimeout(timer);
+  }, [inputError]);
+  const relinkRef = useRef<(() => void) | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  const searchRef = useRef<SearchAddon | null>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -184,44 +228,20 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
     findOpenRef.current = findOpen;
   }, [findOpen]);
 
-  const searchOptions = useCallback((incremental: boolean) => ({
-    caseSensitive: findCase,
-    incremental,
-    decorations: FIND_DECORATIONS,
-  }), [findCase]);
-
-  const runFindNext = useCallback((incremental = false) => {
-    const search = searchRef.current;
-    if (!search || !findQuery) return;
-    setFindMiss(!search.findNext(findQuery, searchOptions(incremental)));
-  }, [findQuery, searchOptions]);
-
-  const runFindPrevious = useCallback(() => {
-    const search = searchRef.current;
-    if (!search || !findQuery) return;
-    setFindMiss(!search.findPrevious(findQuery, searchOptions(false)));
-  }, [findQuery, searchOptions]);
+  // Find reaches the whole history: see `find` where the terminal is set up.
+  const findRef = useRef<((query: string, caseSensitive: boolean, step: -1 | 0 | 1) => void) | null>(null);
+  const stepFind = useCallback((step: -1 | 1) => { if (findQuery) findRef.current?.(findQuery, findCase, step); }, [findQuery, findCase]);
 
   const closeFind = useCallback(() => {
-    searchRef.current?.clearDecorations();
+    findRef.current?.("", false, 0);
     setFindOpen(false);
     setFindQuery("");
-    setFindCount(null);
-    setFindMiss(false);
     termRef.current?.focus();
   }, []);
 
   useEffect(() => {
-    const search = searchRef.current;
-    if (!findOpen || !search) return;
-    if (!findQuery) {
-      search.clearDecorations();
-      setFindCount(null);
-      setFindMiss(false);
-      return;
-    }
-    setFindMiss(!search.findNext(findQuery, searchOptions(true)));
-  }, [findOpen, findQuery, findCase, searchOptions]);
+    if (findOpen) findRef.current?.(findQuery, findCase, 0);
+  }, [findOpen, findQuery, findCase]);
   const safeFitRef = useRef<(() => void) | null>(null);
   const flushOutputRef = useRef<(() => void) | null>(null);
   const activeRef = useRef(active);
@@ -235,6 +255,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
   const surfaceOpacity = useStore((s) => s.transparencyOptions.surfaceOpacity);
   const fontSize = useStore((s) => s.fontSize);
   const cursorBlink = useStore((s) => s.cursorBlink);
+  const optionAsMeta = useStore((s) => s.optionAsMeta);
   const refreshNonce = useStore((s) => s.refreshNonce);
   const scrollbar = useStore((s) => s.terminalScrollbar);
   // The session scrollbar hears about wheels and output here, and marks the
@@ -259,6 +280,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         allowTransparency: true,
         minimumContrastRatio: terminalMinimumContrast(themeRef.current),
         macOptionClickForcesSelection: true,
+        macOptionIsMeta: useStore.getState().optionAsMeta,
         cursorBlink: useStore.getState().cursorBlink,
         // Nerd Fonts first so yazi/btop/lazydocker glyphs render (fall back to a
         // plain monospace for the text if none are installed).
@@ -272,6 +294,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         theme: terminalPalette(themeRef.current, useStore.getState().semiTransparent, useStore.getState().grayscale),
         // OSC 8 hyperlinks (agents print these) follow the same rule as plain URLs.
         linkHandler: { activate: openTerminalLink },
+        // tmux asks for the size in pixels and waits for it (see XTVERSION below).
+        windowOptions: { getWinSizePixels: true },
       });
       termRef.current = term;
 
@@ -308,7 +332,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
           for (let row = 0; row < buffer.length; row++) {
             const line = buffer.getLine(row);
             if (!line) continue;
-            const text = line.translateToString(true);
+            const text = line.translateToString(true, 0, term.cols);
             if (row > 0 && line.isWrapped && parts.length) parts[parts.length - 1] += text;
             else parts.push(text);
           }
@@ -321,6 +345,15 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       const unregisterMenu = registerContextMenu(container, () => [
         { label: "Copy text", icon: Copy, disabled: !term.hasSelection(), run: async () => {
           if (!await copyToClipboard(selectionText())) throw new Error("Clipboard access failed. Try the keyboard copy shortcut.");
+        } },
+        { label: "Copy all output", icon: CopyPlus, run: async () => {
+          history = null;
+          const reading = readHistory().then((lines) => {
+            const text = lines.map((line) => line.text.trimEnd()).join("\n").trim();
+            if (!text) throw new Error("This terminal has no output yet.");
+            return text;
+          });
+          try { await copyWhenRead(reading); } catch { await reading; throw new Error("Clipboard access failed. Select the text and use the keyboard copy shortcut."); }
         } },
         { label: "Paste text or image", icon: ClipboardPaste, run: () => clipboardPaste(term.textarea ?? container) },
         { label: "Select all", icon: TextSelect, disabled: isFullySelected(), run: () => { term.selectAll(); if (useStore.getState().copyOnSelect) copySelection(); term.focus(); } },
@@ -380,9 +413,15 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         }
         const copy = event.key.toLowerCase() === "c" && !event.altKey &&
           ((event.metaKey && !event.ctrlKey) || (event.ctrlKey && event.shiftKey));
-        if (!copy) return true;
+        if (copy) {
+          event.preventDefault();
+          copySelection();
+          return false;
+        }
+        const typed = terminalKey(event, { mac: IS_MAC, agentRunning: () => !!managedChat || !!runningAgent(name, win, host) });
+        if (typed === undefined) return true;
         event.preventDefault();
-        copySelection();
+        term.input(typed);
         return false;
       });
 
@@ -417,18 +456,24 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         return true;
       });
 
+      // tmux asks the terminal for its name (XTVERSION) and its size in pixels.
+      // Until both are answered it holds every Escape for half a second, and a
+      // key or click within that time joins the Escape as another key. xterm.js
+      // has no answer of its own for the name.
+      term.parser.registerCsiHandler({ prefix: ">", final: "q" }, (params) => {
+        if (params[0]) return false;
+        term.input("\x1bP>|PzzaCode\x1b\\", false);
+        return true;
+      });
+
       const fit = new FitAddon();
       fitRef.current = fit;
       term.loadAddon(fit);
       const search = new SearchAddon();
-      searchRef.current = search;
       term.loadAddon(search);
-      const searchResults = search.onDidChangeResults(({ resultIndex, resultCount }) => {
-        if (!disposed) setFindCount(resultIndex < 0 ? null : { index: resultIndex, total: resultCount });
-      });
-      const linkProvider = registerTerminalLinks(term, (event, text, kind) => {
-        if (kind === "path") revealTerminalPath(event, text, host, reportError);
-        else openTerminalLink(event, text);
+      const linkProvider = registerTerminalLinks(term, (event, link) => {
+        if (link.kind === "path") openPathLink(event, tileId, link, host, reportError);
+        else openTerminalLink(event, link.text);
       });
       term.loadAddon(new Unicode11Addon());
       term.unicode.activeVersion = "11";
@@ -440,7 +485,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         composition.clear();
         if (useDictation.getState().recording?.tileId === tileId) void useDictation.getState().cancel();
       };
-      const manualKey = term.onKey(cancelDictationInput);
+      let revealTurn = 0;
+      const manualKey = term.onKey(() => { revealTurn++; cancelDictationInput(); });
       container.addEventListener("beforeinput", cancelDictationInput, true);
       container.addEventListener("compositionstart", cancelDictationInput, true);
       const focusMoved = (event: FocusEvent) => {
@@ -449,7 +495,11 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         const recording = useDictation.getState().recording;
         if (document.hasFocus() && recording?.tileId === tileId && recording.phase !== "loading") cancelDictationInput();
       };
-      const windowBlur = () => composition.suspend(true);
+      const windowBlur = () => {
+        composition.suspend(true);
+        // The button may be let go outside this window, which is never heard here.
+        pointerSelecting = false;
+      };
       const windowFocus = () => composition.suspend(!activeRef.current);
       document.addEventListener("focusin", focusMoved);
       window.addEventListener("blur", windowBlur);
@@ -658,7 +708,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         const title = agent && notification.title === BELL_TITLE
           ? `${sessionAgent(agent)?.label ?? "The agent"} ${asksUser(notification.body) ? "is asking you" : "is waiting for you"}`
           : notification.title;
-        const noticeId = notify({ ...notification, title, agent, source: label || "Terminal", device, body: notification.body });
+        const noticeId = notify({ ...notification, title, agent, source: label || "Terminal", device, body: notification.body }, agent && asksUser(notification.body) ? { sound: "asks" } : undefined);
         if (notification.event === "terminal-bell") agentSignalled(tileId, noticeId);
       }, {
         attachment: true,
@@ -755,7 +805,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // Typed input resets what the signals keep, so the next erase captures again.
       const signalInput = (text: string) => {
         eraseCapturedRows = null;
-        noteSessionInput(name, text);
+        noteSessionInput(host, name, text);
         liveOutput.input(text);
         notificationSignals.input(text);
       };
@@ -901,7 +951,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
               transportSuspended = false;
               updateRendererVisibility();
               // Re-attach: tmux repaints the whole pane, then fit + repaint.
-              void attachTransport().catch((error: unknown) => transportFailed(error instanceof Error ? error.message : "Terminal attachment failed."));
+              attachAgain();
             }, resumeDelayFor(tileId, activeRef.current === true));
           }
           output.flush();
@@ -915,6 +965,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
             transportSuspended = true;
             endActive();
             onStatus?.("idle");
+            reconnect.cancel();
             detachTransport();
             // Renderer leaves with the transport: one aligned teardown instead
             // of a second repaint from a release timer.
@@ -974,7 +1025,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       };
       hardRefreshRef.current = hardRefresh;
       let visibleRefreshTimer: ReturnType<typeof setTimeout> | undefined;
-      const visibilityObserver = new IntersectionObserver(([entry]) => {
+      // Changes that came close together arrive in one call, oldest first:
+      // only the last one is how the tile stands now.
+      const visibilityObserver = new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
         tileVisible = entry.isIntersecting;
         if (entry.isIntersecting) acquireRenderer();
         updateRendererVisibility();
@@ -988,8 +1042,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // The canvas is the scroll container, so it must be the root: with the
       // viewport as root its clipping would cancel the margin.
       const nearRoot = container.closest<HTMLElement>(".canvas");
-      const nearObserver = nearRoot ? new IntersectionObserver(([entry]) => {
-        tileNear = entry.isIntersecting;
+      const nearObserver = nearRoot ? new IntersectionObserver((entries) => {
+        tileNear = entries[entries.length - 1].isIntersecting;
         updateRendererVisibility();
         scheduleSuspendCheck();
       }, { root: nearRoot, rootMargin: "100% 0px" }) : null;
@@ -1039,7 +1093,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         modeGate.reset(new Error("Terminal connection closed while sending input."));
         exited = true;
         attachmentReady = !managedChat;
-        pasteController.abort();
+        pasteController.abort(new Error("The terminal's connection closed before the files arrived. Paste or drop them again."));
         pasteController = new AbortController();
         cancelDictationInput();
         unregisterDictation?.();
@@ -1049,25 +1103,47 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         ws?.close();
         ws = null;
       };
-      const transportFailed = (message: string, code?: number) => {
+      const transportClosed = (closed: TileLink, message: string, code?: number) => {
         if (disposed) return;
         endActive();
         onStatus?.("failed");
-        if (recovery) recovery.failed(message);
-        else {
-          if (code !== undefined) notificationSignals.processExit(code);
-          detachTransport();
-          reportError(message);
-        }
+        if (recovery) { recovery.failed(message); return; }
+        detachTransport();
+        // Nothing to say while it comes back by itself, nor about a session
+        // that was ended or detached: the tile shows both.
+        if (!reconnect.closed(closed) || closed.phase === "ended" || closed.phase === "detached") return;
+        if (code !== undefined && closed.phase === "failed") notificationSignals.processExit(code);
+        else reportError(message);
       };
+      const transportFailed = (message: string) => transportClosed({ phase: "failed", message }, message);
+      const attachAgain = () => void attachTransport().catch((error: unknown) => transportFailed(error instanceof Error ? error.message : "Terminal attachment failed."));
+      const reconnect = createTileReconnect({ attach: attachAgain, onChange: (next) => { if (!disposed) setLink(next); } });
+      const wakeReconnect = () => reconnect.wake();
+      window.addEventListener("online", wakeReconnect);
+      window.addEventListener("focus", wakeReconnect);
+      relinkRef.current = reconnect.retry;
       const attachTransport = async (signal?: AbortSignal) => {
         if (disposed || signal?.aborted) return;
         exited = false;
         const epoch = ++connectionEpoch;
         modeGate.mark();
         const current = () => !disposed && !signal?.aborted && epoch === connectionEpoch;
+        let screenSeen = false;
+        let lastBytes: Uint8Array | undefined;
+        const closed = (code: number) => {
+          if (!current()) return;
+          const next = closedLink(code, lastBytes ? new TextDecoder().decode(lastBytes.subarray(-400)) : "");
+          transportClosed(next, next.phase === "lost" ? "The connection to this session was lost." : "The terminal attachment closed.", code);
+        };
         const data = (bytes: Uint8Array, consumed: () => void) => {
           if (!current()) { consumed(); return; }
+          lastBytes = bytes;
+          // tmux draws with escape sequences; an ssh error or question is plain text.
+          if (!screenSeen && bytes.includes(0x1b)) {
+            screenSeen = true;
+            notificationSignals.attached();
+            reconnect.attached();
+          }
           probePaneMode(epoch);
           gotData = true;
           attachmentReady = true;
@@ -1076,9 +1152,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         };
         if (HAS_TAURI) {
           const spawned = { cols: term.cols, rows: term.rows };
-          const id = await spawnPty({ cmd, args, cwd, ...spawned }, data, code => {
-            if (current()) transportFailed("The terminal attachment closed.", code);
-          });
+          const id = await spawnPty({ cmd, args, cwd, ...spawned }, data, closed);
           if (!current() || exited) { await killPty(id); return; }
           tauriId = id;
           // A fit that landed while the spawn was in flight (a workspace
@@ -1108,9 +1182,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         } else {
           ws = openWsPty(name, term.cols, term.rows, cwd, data, message => {
             if (!current()) return;
-            transportFailed(message);
-            if (!managedChat && !gotData && !previewDispose) previewDispose = runBrowserPreview(term);
-          }, () => { if (current()) transportFailed("The terminal attachment closed."); }, win, host, managedChat);
+            const preview = !managedChat && !gotData;
+            transportClosed(preview ? { phase: "failed", message } : { phase: "lost" }, message);
+            if (preview && !previewDispose) { reconnect.cancel(); previewDispose = runBrowserPreview(term); }
+          }, closed, win, host, managedChat);
           lastAttachAtRef.current = Date.now();
           markPainted();
         }
@@ -1181,7 +1256,9 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
           sendInput(`\x1b${term.modes.applicationCursorKeysMode ? "O" : "["}${direction < 0 ? "A" : "B"}`);
         }
       };
+      let resizedAt = -Infinity;
       const transportResize = term.onResize(() => {
+        resizedAt = performance.now();
         if (exited || disposed) return;
         clearTimeout(ptyResizeTimer);
         ptyResizeTimer = setTimeout(() => {
@@ -1199,15 +1276,16 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         });
         retryRef.current = recovery.retry;
         recovery.start();
-      } else void attachTransport().catch((error: unknown) => transportFailed(error instanceof Error ? error.message : "Terminal attachment failed."));
+      } else attachAgain();
       const cancelRecovery = () => recovery?.stop();
       window.addEventListener("pzza:quick-chat-cancel", cancelRecovery);
       let pasteQueue = Promise.resolve();
       const connected = () => !disposed && !exited && attachmentReady && (HAS_TAURI ? tauriId !== null : !!ws?.ready());
-      const insert = async (text: string, guarded: boolean, epoch = connectionEpoch) => {
+      const insert = async (value: string, guarded: boolean, epoch = connectionEpoch) => {
         if (transportSuspended) throw new Error("Terminal is paused while hidden. Reveal the tile before pasting.");
         if (!connected() || epoch !== connectionEpoch) throw new Error("Terminal is not connected to the same attachment. Retry after it connects.");
-        if (guarded) validateTerminalPaste(text, term.modes.bracketedPasteMode);
+        if (guarded) validateTerminalPaste(value, term.modes.bracketedPasteMode);
+        const text = pasteableText(value);
         if (!text) return;
         cancelDictationInput();
         const previous = lastWrite;
@@ -1215,22 +1293,60 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         if (lastWrite === previous) throw new Error("The terminal did not accept the pasted text.");
         await lastWrite;
       };
-      const performPaste = async (clipboard: DataTransfer, guarded: boolean) => {
+      // Said in the tile while it is looked at, otherwise in Notifications.
+      const failInput = (error: unknown, fallback: string) => {
+        if (disposed) return;
+        const message = error instanceof Error && error.message ? error.message : fallback;
+        if (!document.hidden && container.offsetParent) setInputError(message);
+        else reportError(message);
+      };
+      const insertPaths = (paths: string[], guarded: boolean, epoch: number) => {
+        const buffer = term.buffer.active;
+        const before = buffer.cursorX > 0 ? buffer.getLine(buffer.baseY + buffer.cursorY)?.getCell(buffer.cursorX - 1)?.getChars() ?? "" : "";
+        return insert(pathAfter(before, shellQuotePaths(paths)), guarded, epoch);
+      };
+      // A copy to another device can take a while: after a moment the tile says
+      // so and offers to stop it. Stopped by the user, it ends without an error.
+      const copyToDevice = async <T,>(what: string, signal: AbortSignal, copy: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
+        signal.throwIfAborted();
+        const controller = new AbortController();
+        let cancelled = false;
+        const abort = () => controller.abort(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+        const note: TileCopy = { what, cancel: () => { cancelled = true; controller.abort(); term.focus(); } };
+        const timer = setTimeout(() => setCopying(note), COPY_NOTE_MS);
+        try { return await copy(controller.signal); }
+        catch (error: unknown) {
+          if (cancelled) return null;
+          throw error;
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", abort);
+          setCopying((current) => (current === note ? null : current));
+        }
+      };
+      // A paste event's clipboard is empty once the event is over, so it is read
+      // right away, not when the pastes before it are through.
+      const readPaste = (clipboard: DataTransfer) => {
+        const text = clipboard.getData("text");
+        const images = copiedAsText(text, clipboard.getData("text/html")) ? [] : Array.from(clipboard.items).filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => file !== null);
+        return { text, images };
+      };
+      const performPaste = async ({ text, images }: ReturnType<typeof readPaste>, guarded: boolean) => {
         const epoch = connectionEpoch;
         const signal = pasteController.signal;
-        const images = Array.from(clipboard.items).filter(item => item.type.startsWith("image/")).map(item => item.getAsFile()).filter((file): file is File => file !== null);
-        const text = clipboard.getData("text");
         if (guarded && images.length > 4) throw new Error("Paste at most four images at once.");
-        if (!images.length) { await insert(text, guarded); return; }
+        if (!images.length) { await insert(guarded ? await typedMessage(text, false, false) : text, guarded, epoch); return; }
         for (const image of images) {
           if (!connected()) throw new Error("Terminal disconnected before the image was pasted.");
           if (image.size > 20 * 1024 * 1024) throw new Error("Images must be 20 MB or smaller.");
           const target = HAS_TAURI ? host ?? "" : host;
           signal.throwIfAborted();
-          const imagePath = await uploadPasteImage(image, target, signal);
+          const imagePath = await copyToDevice("the image", signal, (copySignal) => uploadPasteImage(image, target, copySignal));
+          if (imagePath === null) return;
           if (!imagePath.startsWith("/") || imagePath.length > 4096 || /[\x00-\x1f\x7f]/.test(imagePath)) throw new Error("The device returned an invalid image path.");
           // Paths are quoted and use the same bracketed-paste handling as text.
-          await insert(shellQuotePaths([imagePath]), guarded, epoch);
+          await insertPaths([imagePath], guarded, epoch);
         }
       };
       const enqueuePaste = (work: () => Promise<void>) => {
@@ -1245,11 +1361,15 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         return task;
       };
       const onPaste = (event: ClipboardEvent) => {
+        // The Find field lies over the terminal and takes its own paste.
+        if (event.target && event.target === findInputRef.current) return;
         const clipboard = event.clipboardData;
         if (!clipboard || (!clipboard.items.length && !clipboard.getData("text"))) return;
         event.preventDefault(); event.stopPropagation();
         cancelDictationInput();
-        void enqueuePaste(() => performPaste(clipboard, false)).catch((error: unknown) => { if (!disposed) reportError(error instanceof Error ? error.message : "Paste failed."); });
+        const pasted = readPaste(clipboard);
+        setInputError(null);
+        void enqueuePaste(() => performPaste(pasted, false)).catch((error: unknown) => failInput(error, "Paste failed."));
       };
       container.addEventListener("paste", onPaste, true);
       const performDrop = async (drop: TerminalDrop) => {
@@ -1259,31 +1379,32 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         const native = "native" in drop ? drop.native : undefined;
         // On this Mac the paths are pasted as they are, folders included.
         if (native && HAS_TAURI && !host) {
-          await insert(shellQuotePaths(native.paths), false, epoch);
+          await insertPaths(native.paths, false, epoch);
           return;
         }
         if (native?.error) throw new Error(native.error);
         const files = "files" in drop ? drop.files : await readNativeDrop(drop.native, signal);
         validateDroppedFiles(files);
         signal.throwIfAborted();
-        const uploaded = await uploadTerminalDrop(files, HAS_TAURI ? host ?? "" : host, signal);
+        const uploaded = await copyToDevice(files.length === 1 ? files[0].name : `${files.length} files`, signal, (copySignal) => uploadTerminalDrop(files, HAS_TAURI ? host ?? "" : host, copySignal));
+        if (!uploaded) return;
         try {
           signal.throwIfAborted();
-          await insert(shellQuotePaths(uploaded.paths), false, epoch);
+          await insertPaths(uploaded.paths, false, epoch);
         } catch (error: unknown) {
           try { await discardTerminalDrop(uploaded.id); }
           catch { reportError("The drop was not pasted, but its temporary copy could not be removed. Reconnect the device to clean it up."); }
           throw error;
         }
       };
-      const unregisterDrop = registerTerminalDropTarget(container, drop => {
+      const unregisterDrop = registerTerminalDropTarget(container, { refuse: (reason) => failInput(new Error(reason), "File drop failed."), accept: (drop) => {
+        setInputError(null);
         cancelDictationInput();
         if (useStore.getState().tiles.some(tile => tile.id === tileId)) useStore.getState().setActive(tileId);
         term.focus();
-        void enqueuePaste(() => performDrop(drop)).catch((error: unknown) => {
-          if (!disposed) reportError(error instanceof Error ? error.message : "File drop failed.");
-        }).finally(() => { if ("native" in drop) void releaseNativeDrop(drop.native).catch(() => {}); });
-      });
+        void enqueuePaste(() => performDrop(drop)).catch((error: unknown) => failInput(error, "File drop failed."))
+          .finally(() => { if ("native" in drop) void releaseNativeDrop(drop.native).catch(() => {}); });
+      } });
 
       // Raw key input (Enter, control keys) for this attachment only.
       const sendRaw = async (value: string) => {
@@ -1343,6 +1464,22 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         if (hasPendingPermission(tileId)) return true;
         return detectPermissionPrompt(await freshScreen()) !== null;
       };
+      // Several lines go in only where they arrive as one message. tmux takes a
+      // bracketed paste for every program and hands it on line by line to one
+      // that did not ask for it, so the device says what the program takes.
+      const typedMessage = async (message: string, submit: boolean, fold: boolean): Promise<string> => {
+        if (!/[\n\t]/.test(message)) return message;
+        const oneLineOnly = "This terminal takes one line at a time; a shell would run each line on its own.";
+        const foreground = await paneForeground(host, name, win, true).catch(() => null);
+        if (submit && message.includes("\n")) {
+          if (!foreground) throw new Error("PzzaCode could not check what runs in this terminal, so several lines were not sent.");
+          // Most shells take a bracketed paste too, and run every line of it at Enter.
+          if (foreground.shell) throw new Error(oneLineOnly);
+        }
+        if (term.modes.bracketedPasteMode && foreground?.paste !== false) return message;
+        if (fold) return message.replace(/\s*[\n\t]\s*/g, " ");
+        throw new Error(oneLineOnly);
+      };
       // Broadcast: the text goes through the guarded paste path (no control
       // characters; line breaks only in bracketed paste mode, where an agent's
       // input box takes them as one message), then Enter is sent separately so
@@ -1350,11 +1487,13 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // Enter wait on a fresh look at the screen: on an approval prompt, the
       // text would land in the prompt and Enter would take its highlighted
       // choice, usually Yes. Without `submit` the text is only pasted.
-      const unregisterBroadcast = registerBroadcastTarget(tileId, (text, { submit = true, beforeSubmit } = {}) => enqueuePaste(async () => {
-        if (/[\n\t]/.test(text) && !term.modes.bracketedPasteMode) throw new Error("This terminal takes one line at a time; a shell would run each line on its own.");
+      const unregisterBroadcast = registerBroadcastTarget(tileId, (message, { submit = true, beforeSubmit, fold = false } = {}) => enqueuePaste(async () => {
+        // The checks below take a moment: a terminal that reconnected meanwhile gets nothing.
+        const epoch = connectionEpoch;
+        const text = await typedMessage(message, submit, fold);
         validateTerminalPaste(text, term.modes.bracketedPasteMode);
         if (await approvalShowing()) throw new PendingApprovalError(BROADCAST_PENDING_APPROVAL);
-        await insert(text, false);
+        await insert(text, false, epoch);
         if (!submit) return;
         await beforeSubmit?.();
         if (await approvalShowing()) throw new PendingApprovalError(BROADCAST_APPROVAL_APPEARED);
@@ -1374,7 +1513,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       });
       const permissionScanListener = permissionWatcher ? term.onWriteParsed(() => permissionWatcher.schedule()) : null;
       permissionWatcher?.schedule();
-      const unregisterHold = registerHoldTarget(tileId, { recheck: scheduleSuspendCheck, ready: () => !transportSuspended && connected() });
+      const unregisterHold = registerHoldTarget(tileId, { recheck: scheduleSuspendCheck, ready: () => !transportSuspended && connected(), relink: reconnect.retry });
       const unsubscribeWaiting = usePermissionPrompts.subscribe((state, previous) => {
         if (!!state.pending[tileId] !== !!previous.pending[tileId]) scheduleSuspendCheck();
       });
@@ -1430,61 +1569,163 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       const unregisterControl = registerTerminalAppControl(tileId, createTerminalAppController({
         state: () => ({ connected: connected(), cols: term.cols, rows: term.rows, bufferLines: term.buffer.active.length, viewportY: term.buffer.active.viewportY, hasSelection: term.hasSelection(), bracketedPasteMode: term.modes.bracketedPasteMode }),
         lines: async () => {
-          // A suspended (hidden-detached) tile reads from its last-known
-          // buffer; it catches up from tmux on resume.
-          output.flush();
-          await new Promise<void>(resolve => term.write("", resolve));
-          const lines: string[] = [];
-          for (let row = 0; row < term.buffer.active.length; row++) {
-            const line = term.buffer.active.getLine(row);
-            if (!line) continue;
-            const text = line.translateToString(true);
-            if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
-            else lines.push(text);
-          }
-          return lines;
+          // tmux has the session's whole history; what it says now counts, not
+          // what a search read a moment ago.
+          history = null;
+          return (await readHistory()).map(line => line.text);
         },
         selection: () => selectionText(),
-        paste: text => enqueuePaste(() => insert(text, true)),
-        pasteClipboard: async () => { const data = await readClipboardData(); await enqueuePaste(() => performPaste(data, true)); },
+        paste: text => enqueuePaste(async () => {
+          const epoch = connectionEpoch;
+          await insert(await typedMessage(text, false, false), true, epoch);
+        }),
+        pasteClipboard: async () => { const pasted = readPaste(await readClipboardData()); await enqueuePaste(() => performPaste(pasted, true)); },
         sendControl: value => enqueuePaste(() => sendRaw(value)),
         copy: async () => { if (!await copyToClipboard(selectionText())) throw new Error("Select terminal text and allow clipboard access before copying."); },
         selectAll: () => term.selectAll(), clearSelection: () => term.clearSelection(), clear: () => term.clear(),
         scroll: (target, lines) => { if (target === "top") term.scrollToTop(); else if (target === "bottom") term.scrollToBottom(); else term.scrollLines(lines); },
       }));
 
-      // Search across all terminals: logical lines with their first buffer row,
-      // and a reveal that scrolls to a match, selects it and marks every match
-      // with the find decorations until the next keystroke in this terminal.
-      let revealCleanup: { dispose(): void } | null = null;
-      const unregisterSearch = registerSearchTarget(tileId, {
-        lines: async () => {
+      // The session's history, read from its device. A search asks again with
+      // every letter, so one reading serves for a moment.
+      let history: { at: number; lines: Promise<SearchLine[]> } | null = null;
+      const readHistory = (): Promise<SearchLine[]> => {
+        if (history && performance.now() - history.at < HISTORY_FRESH_MS) return history.lines;
+        const lines = paneHistory(paneTarget).then(historyLines).catch(async () => {
           output.flush();
           await new Promise<void>(resolve => term.write("", resolve));
-          const buffer = term.buffer.active;
-          const lines: { text: string; row: number }[] = [];
-          for (let row = 0; row < buffer.length; row++) {
-            const line = buffer.getLine(row);
-            if (!line) continue;
-            // A row continued by the next keeps its trailing cells so offsets
-            // in the joined line still map to columns.
-            const text = line.translateToString(!buffer.getLine(row + 1)?.isWrapped);
-            if (line.isWrapped && lines.length) lines[lines.length - 1].text += text;
-            else lines.push({ text, row });
+          return screenLines(term);
+        });
+        history = { at: performance.now(), lines };
+        return lines;
+      };
+      // Scrolls to a match, selects it and marks the others on that screen. A
+      // key, a click or the wheel in the terminal ends it (revealTurn).
+      const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+      const reveal = async (match: TerminalMatch, query: string, options: { regex?: boolean; caseSensitive: boolean }): Promise<void> => {
+        const turn = ++revealTurn;
+        const over = () => disposed || turn !== revealTurn;
+        // Scrolls until the match's row is in view; the row on screen it should be in.
+        const scrollTo = async (place: MatchPlace): Promise<number> => {
+          if (place.onScreen) return place.row - term.buffer.active.baseY;
+          let view = await paneScroll(paneTarget);
+          const top = view.history - view.position;
+          if (!over() && (place.row < top || place.row >= top + view.height)) {
+            // As the scrollbar does: a row above the bottom enters copy-mode,
+            // the bottom leaves it again.
+            const to = Math.min(view.history, Math.max(0, view.history - place.row + Math.floor(view.height / 2)));
+            const generation = modeGate.generation();
+            if (to > 0) modeGate.scrolledIn();
+            view = await paneScroll(paneTarget, to);
+            if (to === 0) modeGate.settle(generation, false);
+            for (const listener of scrollActivity) listener("wheel");
           }
-          return lines;
-        },
-        cols: () => term.cols,
-        reveal: ({ row, col, length, query, regex }) => {
-          const search = searchRef.current;
-          if (disposed || !search) return;
+          return place.row - (view.history - view.position);
+        };
+        let place: MatchPlace | null = match;
+        for (let attempt = 1; place && attempt <= REVEAL_ATTEMPTS; attempt++) {
+          let resized = false;
+          while (performance.now() - resizedAt < SIZE_SETTLE_MS || Date.now() - lastAttachAtRef.current < SIZE_SETTLE_MS) {
+            resized = true;
+            await pause(50);
+          }
+          if (over()) return;
+          // Another width wraps the lines anew, so their rows count differently.
+          if (resized) {
+            history = null;
+            place = placeAgain(match, await readHistory());
+            if (!place || over()) return;
+          }
+          const expected = await scrollTo(place);
+          // Asked for the same text again, the search would go on to the next match.
+          search.clearDecorations();
+          // The scrolled screen arrives a moment later.
+          const deadline = performance.now() + REVEAL_WAIT_MS;
+          let shown = false;
+          while (!over() && !(shown = selectOnScreen(term, expected, place, false)) && performance.now() < deadline) await pause(40);
+          if (over()) return;
+          const last = attempt === REVEAL_ATTEMPTS || !!place.onScreen;
+          if (shown || (last && selectOnScreen(term, expected, place, true))) {
+            // Incremental keeps the selected match active. A match across a
+            // wrap it does not know stays selected as it is.
+            if (!search.findNext(query, { ...options, incremental: true, decorations: FIND_DECORATIONS })) selectOnScreen(term, expected, place, true);
+            if (last) return;
+            await pause(SIZE_SETTLE_MS);
+            if (over() || rowShows(term, expected, place)) return;
+          }
+          history = null;
+          place = placeAgain(match, await readHistory());
+        }
+      };
+      // The tile's own find. Steps queue up, so quick presses all count; a
+      // newer query drops what is still waiting for an older one.
+      let findTurn = 0;
+      let findQueue = Promise.resolve();
+      let current: TerminalMatch | null = null;
+      const runFind = async (query: string, caseSensitive: boolean, step: -1 | 0 | 1, turn: number): Promise<void> => {
+        const over = () => disposed || turn !== findTurn;
+        const pattern = compileQuery(query, false);
+        if (over() || !pattern) return;
+        const lines = await readHistory();
+        const { matches } = await matchLines(tileId, lines, caseSensitive ? new RegExp(pattern.source, "g") : pattern, FIND_MATCHES);
+        if (over()) return;
+        matches.reverse();
+        setFindMiss(!matches.length);
+        if (!matches.length) {
+          current = null;
+          setFindCount(null);
+          search.clearDecorations();
+          term.clearSelection();
+          return;
+        }
+        const after = (match: MatchPlace, place: { row: number; col: number }) => match.row > place.row || (match.row === place.row && match.col > place.col);
+        let index: number;
+        if (current) {
+          const place = current;
+          if (step < 0) {
+            index = matches.findIndex(match => !after(place, match));
+            if (index < 0) index = matches.length;
+            index--;
+          } else index = matches.findIndex(match => after(match, place) || (step === 0 && match.row === place.row && match.col === place.col));
+          if (index < 0) index = step < 0 ? matches.length - 1 : 0;
+        } else {
+          // Starts at the selected text, or else with what is on screen.
+          const view = matches[0].onScreen ? null : await paneScroll(paneTarget).catch(() => null);
+          if (over()) return;
+          const selected = term.getSelectionPosition()?.start;
+          const from = (view ? view.history - view.position : 0) + (selected ? selected.y - term.buffer.active.baseY : 0);
+          index = matches.findIndex(match => match.row >= from);
+          if (index < 0) index = matches.length - 1;
+        }
+        current = matches[index];
+        setFindCount({ index, total: matches.length });
+        void reveal(current, query, { caseSensitive }).catch(() => { /* The device did not answer: the next step tries again. */ });
+      };
+      findRef.current = (query, caseSensitive, step) => {
+        if (step === 0) findTurn++;
+        if (!query) {
+          revealTurn++;
+          current = null;
+          search.clearDecorations();
+          setFindCount(null);
+          setFindMiss(false);
+          return;
+        }
+        const turn = findTurn;
+        findQueue = findQueue.then(() => runFind(query, caseSensitive, step, turn)).catch(() => {});
+      };
+      // Search across all terminals: the marks of a match it opened stay until
+      // the next keystroke in this terminal.
+      let revealCleanup: { dispose(): void } | null = null;
+      const unregisterSearch = registerSearchTarget(tileId, {
+        lines: readHistory,
+        reveal: (match, query, regex) => {
           revealCleanup?.dispose();
-          term.scrollToLine(Math.max(0, row - Math.floor(term.rows / 2)));
-          term.select(Math.min(col, Math.max(0, term.cols - 1)), row, length);
-          // Incremental keeps the selected match active when it still matches.
-          search.findNext(query, { regex, caseSensitive: false, incremental: true, decorations: FIND_DECORATIONS });
+          void reveal(match, query, { regex, caseSensitive: false }).catch((error: unknown) => {
+            if (!disposed) reportError(error instanceof Error ? error.message : "Could not scroll to that line.");
+          });
           revealCleanup = term.onData(() => {
-            if (!findOpenRef.current) searchRef.current?.clearDecorations();
+            if (!findOpenRef.current) search.clearDecorations();
             revealCleanup?.dispose();
             revealCleanup = null;
           });
@@ -1493,7 +1734,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
 
       // Focus the terminal on click so a following Cmd/Ctrl+V lands here even when
       // the tile was already active (the active effect only refocuses on change).
-      const onMouseDown = () => { cancelDictationInput(); term.focus(); };
+      const onMouseDown = () => { revealTurn++; cancelDictationInput(); term.focus(); };
       container.addEventListener("mousedown", onMouseDown, true);
 
       // Only scroll the terminal you actually clicked into. When the tile is not
@@ -1501,6 +1742,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       // preventDefault, so the grid can still scroll normally underneath.
       const onWheel = (e: WheelEvent) => {
         if (!activeRef.current) { e.stopPropagation(); return; }
+        revealTurn++;
         for (const listener of scrollActivity) listener("wheel");
       };
       container.addEventListener("wheel", onWheel, { capture: true });
@@ -1511,12 +1753,18 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       if (term.element) resizeObserver.observe(term.element);
       const unsubscribePreviewEnd = onLayoutPreviewEnd(scheduleFit);
 
+      // The effect that focuses the active tile ran before this terminal existed.
+      if (activeRef.current && keyboardIsFree()) term.focus();
+
       return () => {
         disposed = true;
         recovery?.stop();
         retryRef.current = null;
-        searchResults.dispose();
-        searchRef.current = null;
+        reconnect.cancel();
+        relinkRef.current = null;
+        window.removeEventListener("online", wakeReconnect);
+        window.removeEventListener("focus", wakeReconnect);
+        findRef.current = null;
         window.removeEventListener("pzza:quick-chat-cancel", cancelRecovery);
         inputListener.dispose();
         wheelBatcher.dispose();
@@ -1662,6 +1910,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
     }
   }, [fontSize, cursorBlink]);
 
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.macOptionIsMeta = optionAsMeta;
+  }, [optionAsMeta]);
+
   // When the grid is reshaped elsewhere (new session, workspace switch, layout
   // change), a resize can leave this kept-alive terminal with stale paint cells.
   // Re-fit, then nudge the row count so tmux does a full redraw that overwrites
@@ -1702,8 +1954,7 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
-              if (event.shiftKey) runFindPrevious();
-              else runFindNext(false);
+              stepFind(event.shiftKey ? -1 : 1);
             } else if (event.key === "Escape") {
               event.preventDefault();
               closeFind();
@@ -1720,10 +1971,10 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
         >
           <span className="term-find-aa">Aa</span>
         </button>
-        <button type="button" className="tile-btn" title="Previous match (Shift+Enter)" aria-label="Previous match" onClick={runFindPrevious}>
+        <button type="button" className="tile-btn" title="Previous match (Shift+Enter)" aria-label="Previous match" onClick={() => stepFind(-1)}>
           <ChevronUp size={13} />
         </button>
-        <button type="button" className="tile-btn" title="Next match (Enter)" aria-label="Next match" onClick={() => runFindNext(false)}>
+        <button type="button" className="tile-btn" title="Next match (Enter)" aria-label="Next match" onClick={() => stepFind(1)}>
           <ChevronDown size={13} />
         </button>
         <span className="term-find-count" role="status">
@@ -1735,6 +1986,8 @@ function TerminalView({ tileId, name, host, cmd, args, cwd, window: win, active,
       </div>
     ) : null}
     {scrollbar ? <PaneScrollbar target={{ host, session: name, window: win }} activity={scrollActivity} gate={modeGateRef} program={programScrollRef} /> : null}
+    {link ? <TileLinkNote link={link} host={host} onRetry={() => { relinkRef.current?.(); termRef.current?.focus(); }} /> : copying ? <TileCopyNote copy={copying} host={host} />
+      : inputError ? <TileInputError message={inputError} onClose={() => { setInputError(null); termRef.current?.focus(); }} /> : null}
     {veilMode !== "off" ? (
       <div
         className={veilMode === "hold" ? "term-veil-hold" : "term-veil"}

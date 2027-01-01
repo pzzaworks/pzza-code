@@ -27,6 +27,7 @@ import {
 import { WorkspaceMenu } from "./WorkspaceMenu";
 import { betweenLines, cleanY, columnGap, columnWidth, rowTop, SPACE } from "./grid";
 import { useBoxIn, WindowLayer } from "./parts";
+import { TileMenu } from "./TileMenu";
 
 /** A 2 x 2 grid, the layout four sessions get in a 1440px window (86-column captures). */
 const GRID_2X2 = {
@@ -133,7 +134,7 @@ export function TilesShot() {
               strip={{
                 session: "web",
                 branch: "notes-search",
-                dirty: true,
+                edits: { added: 53, removed: 6 },
                 ahead: 2,
                 pr: 128,
                 path: "~/fieldnotes/web",
@@ -162,15 +163,16 @@ export function TilesShot() {
 /**
  * One tile's header at 1:1 over the top of its terminal: the active
  * top-right tile of a 2 x 2 grid (725 to 1430px across the window), its
- * buttons at full strength, with dictation enabled so its mic shows. The
+ * buttons at full strength, with dictation enabled so its mic shows, and its
+ * "…" menu open. The
  * window is 850px tall, so the tile has room for exactly the 21 rows its
- * capture has, Claude Code's banner on top; the card ends after the tenth.
+ * capture has, Claude Code's banner on top; the card ends after the thirteenth, under the menu.
  */
 export function ControlsShot() {
   const margin = 8;
   const tile = { left: 725, right: 1430, top: 52 };
   const layer = useRef<HTMLDivElement>(null);
-  const cut = useRowBottom(layer, 1, 10);
+  const cut = useRowBottom(layer, 1, 13);
   const top = 6 - tile.top;
   return (
     <Shot
@@ -198,6 +200,8 @@ export function ControlsShot() {
               kbd="⌘2"
               device={THIS_MAC}
               dictation
+              moreOpen
+              className="pz-controls-tile"
               strip={{
                 session: "web",
                 branch: "main",
@@ -219,6 +223,7 @@ export function ControlsShot() {
           ]}
         />
         <WindowLayer layerRef={layer} />
+        <TileMenu tile=".pz-controls-tile" />
       </AppWindow>
     </Shot>
   );

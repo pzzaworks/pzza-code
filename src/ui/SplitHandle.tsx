@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent, type Ref } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 
 interface SplitHandleProps {
   // "x" drags left/right across a vertical divider, "y" up/down across a horizontal one.
@@ -32,6 +32,11 @@ export function SplitHandle({ axis, className, label, handleRef, step, ariaValue
   const dragging = useRef<number | null>(null);
   const lastPress = useRef<{ time: number; x: number; y: number } | null>(null);
   const resizingClass = axis === "x" ? "is-resizing-x" : "is-resizing-y";
+  // Gone mid-drag (its panel closed): the lost capture is not reported to the
+  // handle any more, so the resize cursor is taken off here.
+  useEffect(() => () => {
+    if (dragging.current !== null) document.documentElement.classList.remove(resizingClass);
+  }, [resizingClass]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;

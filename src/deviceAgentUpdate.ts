@@ -1,11 +1,13 @@
 import { THIS_MAC } from "./devices";
 import { installAgent, type DeviceSetupConnection } from "./serverApi";
-import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "./sessionActions";
+import { createSessionInApp, creationIdle, enqueueLaunch, sessionNamesInUse, uniqueSessionName } from "./sessionActions";
 
 // The line server/lib/install.js writes when sudo on the device needs a
 // password: the install continues in a terminal, as the run it names, and the
 // stream waits for it and ends as any install does.
 export const NEEDS_TERMINAL = /^==> NEEDS TERMINAL ([0-9a-f]{32})\b/m;
+/** The ssh host the device is reached by, when its port or key file needed a name of their own (server/lib/install.js). */
+export const DEVICE_HOST = /^==> DEVICE HOST ([A-Za-z0-9._][A-Za-z0-9._@-]{0,127})$/m;
 export const INSTALL_SUCCEEDED = /DONE - agent installed/;
 
 /**
@@ -15,7 +17,7 @@ export const INSTALL_SUCCEEDED = /DONE - agent installed/;
 export async function openAgentInstallTerminal(connection: DeviceSetupConnection): Promise<void> {
   await enqueueLaunch(async () => {
     await creationIdle();
-    const name = uniqueSessionName("agent-install", takenSessionNames(""));
+    const name = uniqueSessionName("agent-install", await sessionNamesInUse(""));
     return createSessionInApp({ name, deviceId: THIS_MAC.id, deviceSetup: { id: "agent-install", connection } });
   });
   window.dispatchEvent(new Event("pzza-notification-terminal"));

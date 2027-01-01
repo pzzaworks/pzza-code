@@ -80,7 +80,7 @@ export function ChangesFrame({
               codeOpen
               bodyClass="tile-body-code-side-by-side"
               style={tileStyle}
-              footer={{ session: "web", git: { branch: "main", dirty: true, ahead: 0, behind: 0 }, web: true, agent: true, path: "~/fieldnotes/web", started: "00:58" }}
+              footer={{ session: "web", git: { branch: "main", edits: { added: 8, removed: 2, fresh: 2 }, ahead: 0, behind: 0 }, web: true, agent: true, path: "~/fieldnotes/web", started: "00:58" }}
             >
               <Term>
                 <AnsiScreen id="web-57" />

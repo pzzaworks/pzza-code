@@ -1,8 +1,6 @@
-.settings-hub-backdrop[hidden] { display: none; }
-.settings-hub-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
-.modal.settings-hub { --muted: color-mix(in srgb, var(--text) 68%, var(--surface)); width: 720px; height: min(500px, 82vh); max-height: 82vh; }
+.settings-hub { --muted: var(--visibility-settings-muted); }
 /* A dialog Settings opens (Sync projects) wears the Settings head, tones and rows. */
-.modal.settings-dialog { --muted: color-mix(in srgb, var(--text) 68%, var(--surface)); width: 540px; }
+.modal.settings-dialog { --muted: var(--visibility-settings-muted); width: 540px; }
 .settings-dialog .modal-head { padding: 10px 16px; }
 .settings-dialog .modal-title { font-size: var(--fs-md); }
 /* Only the content scrolls; the buttons stay in view under it. */
@@ -18,14 +16,39 @@
 .settings-dialog .modal-title-icon { color: inherit; }
 .settings-dialog .settings-hub-content .settings-row-copy > span:first-child { font-weight: 400; }
 .sync-devices { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: var(--fs-sm); }
-.sync-devices > span { display: inline-flex; align-items: center; gap: 5px; }
+.sync-devices > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.sync-devices svg { flex: none; width: 14px; height: 14px; }
+/* What one sync does: a list to read, so nothing in it looks like a control. */
+.sync-steps { display: grid; gap: 12px; margin: 4px 0 14px; padding: 0; list-style: none; }
+.sync-steps > li { display: flex; align-items: flex-start; gap: 10px; color: var(--muted); }
+.sync-steps > li > svg { flex: none; margin-top: 2px; }
+.sync-steps > li.is-on { color: var(--text); }
+.sync-steps small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-sm); }
 /* Help's figures (.help-figure) draw other dialogs inside this one: only the
    Settings dialog's own head, or one a scene draws, takes these. */
 .settings-hub .modal-head:where(:not(.help-figure *)), :where(.help-figure) .settings-hub .modal-head { padding: 10px 16px; border-bottom: 1px solid var(--divider); }
 .settings-hub .modal-title:where(:not(.help-figure *)), :where(.help-figure) .settings-hub .modal-title { font-size: var(--fs-md); }
 .settings-hub-layout { display: flex; flex: 1; min-height: 0; }
-.settings-hub-nav { display: flex; flex-direction: column; flex: 0 0 auto; width: max-content; min-width: 178px; max-width: 240px; padding: 10px 8px; gap: 3px; overflow-y: auto; border-right: 1px solid var(--divider); background: color-mix(in srgb, var(--surface-alt) 24%, transparent); }
+.settings-hub-nav { display: flex; flex-direction: column; flex: 0 0 auto; width: max-content; min-width: 212px; max-width: 240px; padding: 12px 10px; gap: 3px; overflow-y: auto; border-right: 1px solid var(--divider); background: color-mix(in srgb, var(--surface-alt) 24%, transparent); }
 .settings-nav-group { flex-shrink: 0; }
+/* The search keeps its place while the navigation scrolls under it. */
+.settings-search { flex: 0 0 auto; margin-bottom: 6px; }
+.settings-search-field { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 9px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); color: var(--muted); }
+.settings-search-field:focus-within { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+.settings-search-field > svg { flex: 0 0 auto; }
+.settings-search-field > input[type="search"] { flex: 1; min-width: 0; width: 100px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); outline: none; }
+.settings-search-field > input[type="search"]:focus-visible { outline: none; }
+.settings-search-field > input::placeholder { color: var(--muted); }
+.settings-found { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-top: 8px; }
+.settings-found > p { margin: 6px 9px; color: var(--muted); font-size: var(--fs-md); }
+.settings-found-item { padding: 6px 9px; border-radius: var(--r-xs); cursor: pointer; }
+.settings-found-item.active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.settings-found-item > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-found-item > span { font-size: var(--fs-md); }
+.settings-found-item > small { color: var(--muted); font-size: var(--fs-sm); }
+.settings-hub-content > .settings-page-title { margin: 0 0 14px; font-size: var(--fs-display); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.settings-row-found { border-radius: var(--r-xs); animation: settings-row-found 1.8s ease-out; }
+@keyframes settings-row-found { from, 55% { background: color-mix(in srgb, var(--text) 13%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--text) 13%, transparent); } to { background: transparent; box-shadow: 0 0 0 8px transparent; } }
 .settings-nav-group:last-child { margin-top: auto; padding-top: 8px; }
 .settings-hub-link, .settings-hub-sublink { display: flex; align-items: center; width: 100%; border: 0; border-radius: var(--r-xs); text-align: left; font: inherit; cursor: pointer; background: transparent; color: var(--muted); transition: background 120ms, color 120ms; }
 .settings-hub-link { gap: 9px; padding: 7px 8px; font-size: var(--fs-md); }
@@ -70,14 +93,14 @@
 .settings-hub-content :is(.settings-row, .set-row) > :is(.btn, .switch) { flex-shrink: 0; }
 .settings-hub-content .settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .settings-hub-content .settings-row > .settings-actions { margin: 0; flex-shrink: 0; }
-/* Item lists (notification history, menu buttons, integrations, synced
+/* Item lists (menu buttons, integrations, synced
    projects, links, device sessions, saved prompts): every item is its own
    rounded surface a few pixels from the next, not a flush strip between
    divider lines. Form rows (a plain .settings-row) keep the page rhythm. */
-.settings-hub-content :is(.notification-list > .notification-row, .bar-item-list > .bar-item-row, .ws-set-list > .ws-set-row, .mcp-list > .mcp-row, .pj-card, .dv-list > .dv-list-row, .about-links > .about-resource, .prompt-list > .prompt-row) { border: 1px solid var(--hairline); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-alt) 22%, transparent); }
+.settings-hub-content :is(.bar-item-list > .bar-item-row, .ws-set-list > .ws-set-row, .mcp-list > .mcp-row, .pj-card, .dv-list > .dv-list-row, .about-links > .about-resource, .prompt-list > .prompt-row) { border: 1px solid var(--hairline); border-radius: var(--r-md); background: color-mix(in srgb, var(--surface-alt) 22%, transparent); }
 /* Items that open something answer the pointer. */
-.settings-hub-content :is(.notification-list > .notification-row, .about-links > .about-resource, .pj-card) { transition: background 120ms, border-color 120ms; }
-.settings-hub-content :is(.notification-list > .notification-row, .about-links > .about-resource):hover { border-color: var(--hairline-strong); background: color-mix(in srgb, var(--surface-alt) 45%, transparent); }
+.settings-hub-content :is(.about-links > .about-resource, .pj-card) { transition: background 120ms, border-color 120ms; }
+.settings-hub-content .about-links > .about-resource:hover { border-color: var(--hairline-strong); background: color-mix(in srgb, var(--surface-alt) 45%, transparent); }
 .settings-hub-content .pj-card:hover { border-color: var(--hairline-strong); }
 .settings-hub-content .settings-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 100px; padding: 24px 12px; margin: 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
 .settings-hub-content .settings-empty strong { font-size: var(--fs-md); color: var(--text); font-weight: 500; }
@@ -87,10 +110,10 @@
 .settings-hub-content .btn { width: auto; min-height: 30px; padding: 5px 10px; font-size: var(--fs-md); font-weight: 500; box-shadow: none; border-radius: var(--r-sm); }
 .settings-hub-content :is(input.input, .field-input, .cselect) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; padding: 6px 9px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: color-mix(in srgb, var(--surface-alt) 55%, var(--surface)); color: var(--text); font-size: var(--fs-md); box-shadow: none; }
 .settings-hub-content textarea.input { line-height: 1.6; resize: vertical; }
-.settings-hub-content .switch { width: 34px; height: 20px; flex: 0 0 34px; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); background: var(--surface-alt); box-shadow: none; }
-.settings-hub-content .switch-on { background: var(--text); border-color: var(--text); }
-.settings-hub-content .switch-knob { width: 14px; height: 14px; left: 2px; top: 2px; border-radius: 50%; background: var(--muted); box-shadow: none; transition: transform 140ms ease; }
-.settings-hub-content .switch-on .switch-knob { background: var(--surface); transform: translateX(14px); }
+:is(.settings-hub-content, .dh-head) .switch { width: 34px; height: 20px; flex: 0 0 34px; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); background: var(--surface-alt); box-shadow: none; }
+:is(.settings-hub-content, .dh-head) .switch-on { background: var(--text); border-color: var(--text); }
+:is(.settings-hub-content, .dh-head) .switch-knob { width: 14px; height: 14px; left: 2px; top: 2px; border-radius: 50%; background: var(--muted); box-shadow: none; transition: transform 140ms ease; }
+:is(.settings-hub-content, .dh-head) .switch-on .switch-knob { background: var(--surface); transform: translateX(14px); }
 .settings-hub-content .settings-disclosure { border-top: 1px solid var(--divider); margin-top: 8px; font-size: var(--fs-sm); }
 /* A disclosure that opens a section sits under that section's divider: no second line. */
 .settings-hub-content .settings-section + .settings-section > .settings-disclosure:first-child { border-top: 0; margin-top: -12px; }
@@ -123,10 +146,7 @@
 .notification-category { width: 145px; }
 .notification-history-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 0 10px; font-size: var(--fs-sm); color: var(--muted); }
 .notification-history-actions > div { display: flex; gap: 6px; }
-.settings-hub-content .notification-list { padding: 0; gap: 6px; }
-.settings-hub-content .notification-content { padding: 12px; gap: 4px; }
-.settings-hub-content .notification-title strong { color: var(--text); font-size: var(--fs-md); font-weight: 550; }
-.settings-hub-content .notification-content > span:not(.notification-title):not(.notification-origin) { font-size: var(--fs-sm); line-height: 1.5; }
+.settings-hub-content .notification-list { border-block: 1px solid var(--divider); }
 
 /* Device and repository lists share the form rhythm instead of dropdown boxes. */
 .settings-hub-content .device-list { display: block; }
@@ -195,7 +215,6 @@
 .help-tour-banner .btn { flex-shrink: 0; }
 /* One focused page: where it sits, what it does for you, a demo, the steps, tips, then previous / next. */
 .help-article { padding: 0; }
-.help-crumb { display: block; margin: 0 0 6px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .help-article-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; outline: none; }
 .help-article-head > svg { flex-shrink: 0; margin-top: 1px; color: var(--text); }
 .help-article-head h3 { margin: 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: 0.1px; }
@@ -297,9 +316,9 @@
 .settings-hub-content .doc-keys td { padding: 10px 0; }
 
 .settings-hub-content .about-page { padding: 0; text-align: left; }
-/* The identity sits on the foot of a live ASCII field banner (AsciiBackdrop). */
-.settings-hub-content .about-identity { position: relative; isolation: isolate; display: flex; align-items: flex-end; gap: 16px; min-height: 150px; padding: 20px; box-sizing: border-box; overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--r-lg); }
-.settings-hub-content .about-identity > :not(.ascii-backdrop) { position: relative; z-index: 1; }
+/* The identity stands at the foot of the page's live field (PageField). */
+.settings-hub-content .about-identity { position: static; display: flex; align-items: flex-end; gap: 16px; min-height: 136px; box-sizing: border-box; }
+.settings-hub-content .about-identity + .settings-section { border-top: 0; }
 .settings-hub-content .about-logo { width: 48px; height: 48px; margin: 0; }
 .settings-hub-content .about-page h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: var(--fs-display); font-weight: 600; margin: 0 0 3px; }
 .settings-hub-content .about-version { border: 0; padding: 0; font-size: var(--fs-sm); color: var(--muted); font-weight: 400; }
@@ -318,8 +337,9 @@
   .notification-history-actions { align-items: start; flex-direction: column; }
 }
 @media (max-width: 560px) {
-  .modal.settings-hub { max-width: calc(100vw - 16px); height: min(500px, 86vh); max-height: 86vh; }
   .settings-hub-nav { width: 142px; min-width: 0; padding-inline: 6px; }
+  .settings-search-field { gap: 5px; padding-inline: 7px; }
+  .settings-search-field > input[type="search"] { font-size: var(--fs-sm); }
   .settings-hub-link { gap: 7px; padding-inline: 6px; font-size: var(--fs-sm); }
   .settings-hub-sublink { padding-left: 29px; font-size: var(--fs-sm); }
   .settings-hub-sublink.is-nested { padding-left: 43px; }
@@ -327,8 +347,8 @@
   .settings-hub-content .about-links { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-hub-backdrop, .modal.settings-hub, .terminal-preview-cursor.blink { animation: none; }
-  .settings-hub-link, .settings-hub-sublink, .settings-nav-chevron, .settings-hub-content .switch-knob, .settings-hub-content :is(.notification-row, .about-resource, .about-resource > svg, .pj-card) { transition: none; }
+  .terminal-preview-cursor.blink { animation: none; }
+  .settings-hub-link, .settings-hub-sublink, .settings-nav-chevron, .settings-hub-content .switch-knob, .settings-hub-content :is(.about-resource, .about-resource > svg, .pj-card) { transition: none; }
 }
 
 .settings-hub-content .dictation-language-setting { display: flex; flex-direction: row; align-items: center; justify-content: space-between; text-align: left; gap: 18px; padding: 13px 0; }
@@ -360,13 +380,11 @@
 .managed-device-details { padding: 6px 10px 14px 28px; }
 .managed-session { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 11px 8px; border-top: 1px solid var(--divider); }
 .managed-session:hover { background: var(--hover); }
-:root[data-appearance="light"] .modal:is(.settings-hub, .settings-dialog) { --muted: var(--visibility-settings-muted); }
 :root[data-appearance="light"] .settings-hub-content :is(input.input, textarea.input, .field-input, .cselect) { background: var(--input); border-color: var(--hairline-strong); }
-:root[data-appearance="light"] .settings-hub-content .switch { border-color: var(--control-border); }
-:root[data-appearance="light"] .settings-hub-content .switch-on { background: var(--accent); border-color: var(--accent); }
-:root[data-appearance="light"] .settings-hub-content .switch-knob { background: var(--muted); }
-:root[data-appearance="light"] .settings-hub-content .switch-on .switch-knob { background: #ffffff; }
-:root[data-appearance="light"] .settings-hub-nav { background: var(--bg); }
+:root[data-appearance="light"] :is(.settings-hub-content, .dh-head) .switch { border-color: var(--control-border); }
+:root[data-appearance="light"] :is(.settings-hub-content, .dh-head) .switch-on { background: var(--accent); border-color: var(--accent); }
+:root[data-appearance="light"] :is(.settings-hub-content, .dh-head) .switch-knob { background: var(--muted); }
+:root[data-appearance="light"] :is(.settings-hub-content, .dh-head) .switch-on .switch-knob { background: #ffffff; }
 :root[data-appearance="light"] .settings-hub-content .btn-on { background: var(--selected); color: var(--selected-text); }
 @container (max-width: 430px) {
   .settings-hub-content .dictation-language-setting > .cselect { flex-basis: 180px; }
@@ -396,8 +414,8 @@
 .setup-settings-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .setup-settings-actions .setup-settings-state { margin-right: 4px; }
 .setup-settings-state { flex: 0 0 auto; font-size: var(--fs-sm); color: var(--muted); }
-.setup-settings-state.is-ok { color: var(--success-foreground, var(--success)); }
-.setup-settings-state.is-action { color: var(--warning); }
+.setup-settings-state.is-ok { color: color-mix(in srgb, var(--success-foreground, var(--success)) 70%, var(--text)); }
+.setup-settings-state.is-action { color: color-mix(in srgb, var(--warning-foreground, var(--warning)) 70%, var(--text)); }
 /* Menu buttons (Settings > General): a titled list per bar, one rounded row
    per item with its switch, like the setup rows. A disabled list (status bar
    off) fades and its switches rest. */
@@ -439,7 +457,7 @@
 /* Settings > Appearance: the theme list. Each option shows the theme's
    background with three of its colors; the list renders at the document root. */
 .settings-hub-content .cselect.theme-select { width: 240px; }
-.theme-swatch { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 18px; padding-bottom: 3px; overflow: hidden; border: 1px solid; border-radius: var(--r-xs); font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: 0.01em; }
+.theme-swatch { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 18px; padding-bottom: 3px; overflow: hidden; border: 1px solid; border-radius: var(--r-xs); font-size: var(--fs-xs); font-weight: 600; line-height: 1; letter-spacing: 0.01em; }
 .theme-swatch-strip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; }
 .theme-swatch-strip i { flex: 1; }
 

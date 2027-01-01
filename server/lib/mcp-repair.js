@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, shQuote } from "./shell.js";
 import { MCP_REPAIR_TARGET } from "./mcp-repair-target.js";
 
 export function runMcpRepair(host = "", apply = true) {
   if (host && !SSH_TOKEN.test(host)) return Promise.reject(new Error("Invalid device host"));
-  const args = host ? ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--", host, `python3 -c ${shQuote(MCP_REPAIR_TARGET)}`] : ["-c", MCP_REPAIR_TARGET];
+  const args = host ? ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--", host, remoteShell(`exec python3 -c ${shQuote(MCP_REPAIR_TARGET)}`)] : ["-c", MCP_REPAIR_TARGET];
   return new Promise((resolve, reject) => {
     const child = execFile(host ? "ssh" : "python3", args, { timeout: apply ? 45000 : 12000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {
       if (error) return reject(new Error("Cannot check this device. Trusted SSH access and Python 3 are required."));

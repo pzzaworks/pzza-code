@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { timeAgo } from "../ui/timeAgo";
 import {
-  ChevronDown, Copy, Folder, GitBranch, Hash, Info, Loader2, MessagesSquare, Plus, RefreshCw, Search, TriangleAlert, UserRound,
+  ChevronDown, Copy, Folder, GitBranch, Hash, Info, Loader2, MessagesSquare, Play, Plus, RefreshCw, Search, TriangleAlert, UserRound,
 } from "lucide-react";
 import { fetchAgentSessions, fetchWorktreeInfo } from "../serverApi";
 import { deviceForHost, deviceHost, deviceNameFor } from "../devices";
@@ -13,10 +14,13 @@ import {
 } from "../state/agentSessions";
 import { AgentIcon } from "../icons/AgentIcon";
 import { iconColor } from "../sessionMeta";
-import { Modal } from "../ui/Modal";
+import { PageField } from "../ui/AsciiBackdrop";
+import { HubModal } from "../ui/HubModal";
 import { ScrollMore } from "../ui/ScrollMore";
 import { IconButton } from "../ui/IconButton";
+import { Select, type Option } from "../ui/Select";
 import { copyToClipboard } from "../terminal/Terminal";
+import { shownRange, withPage } from "./agentSessionList";
 import { compactPath } from "./compactPath";
 import type { AgentSessionRow } from "../../server/lib/agent-sessions.js";
 
@@ -38,20 +42,6 @@ const SKELETON_ROWS = 7;
 
 // ------------------------------------------------------------------ format
 
-function ago(time: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - time) / 1000));
-  if (seconds < 45) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  if (days === 1) return "yesterday";
-  if (days < 30) return `${days} days ago`;
-  const date = new Date(time);
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(date.getFullYear() !== new Date(now).getFullYear() ? { year: "numeric" } : {}) });
-}
-
 function dayLabel(time: number, now: number): string {
   const day = new Date(time).toDateString();
   if (day === new Date(now).toDateString()) return "Today";
@@ -61,12 +51,6 @@ function dayLabel(time: number, now: number): string {
 }
 
 const exact = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
-}
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
@@ -94,11 +78,6 @@ interface ListQuery { cwd?: string; under: boolean; since?: number; agent?: stri
 interface ListOps { more(): void; window(direction: "older" | "newest"): void; retry(host: string): void }
 
 const rowKey = (host: string, row: AgentSessionRow) => `${host}\u0000${row.agent}\u0000${row.id}`;
-
-function mergeRows(current: readonly AgentSessionRow[], next: readonly AgentSessionRow[]): AgentSessionRow[] {
-  const seen = new Set(current.map((row) => `${row.agent}\u0000${row.id}`));
-  return [...current, ...next.filter((row) => !seen.has(`${row.agent}\u0000${row.id}`))];
-}
 
 // One list per device for the current filters: the first page on every
 // change, partial (still scanning) pages again until the scan is done, more
@@ -131,8 +110,8 @@ function useAgentSessionLists(sources: readonly Source[], query: ListQuery, refr
       fetchAgentSessions(host, { ...query, offset: base, limit, fresh: rescan }, controller.signal).then((result) => {
         if (controller.signal.aborted) return;
         update(host, (list) => ({
-          status: "ready", rows: append ? mergeRows(list.rows, result.sessions) : result.sessions,
-          total: result.total, agents: result.agents, partial: result.partial, base, loadingMore: false,
+          status: "ready", ...withPage(list, result.sessions, base, append),
+          total: result.total, agents: result.agents, partial: result.partial, loadingMore: false,
         }));
         // A cold scan is still running: ask again for everything loaded so far.
         if (result.partial) {
@@ -381,18 +360,21 @@ export function AgentSessionsPanel({ tileId, onClose }: { tileId: string | null;
       // A focused button answers Enter itself.
       if (target?.closest("button, a, [role=button]")) return;
       event.preventDefault();
+      // The rows still answer the search before this one: wait for its own.
+      if (text.trim() !== search || (selected && lists[selected.host]?.status === "loading")) return;
       void resume();
     }
   };
 
   const searchRef = useRef<HTMLInputElement>(null);
   const selectedReasons = selected ? reasons(selected) : null;
-  const scopeLabel = scope === "folder" && folder ? `in ${compactPath(folder)}` : scope === "repo" && repo ? `in ${compactPath(repo)} and below` : "everywhere";
-  const deviceLabel = multiDevice ? `on ${plural(sources.length, "device")}` : `on ${sources[0]?.name ?? "this device"}`;
+  const scopeLabel = scope === "folder" && folder ? `in ${compactPath(folder)}` : scope === "repo" && repo ? `in ${compactPath(repo)} and below` : "in every folder";
+  const deviceLabel = multiDevice ? `on ${errors.length ? `${sources.length - errors.length} of ` : ""}${plural(sources.length, "device")}` : `on ${sources[0]?.name ?? "this device"}`;
   const filtered = Boolean(search || agent || filters.time !== "all" || scope !== "everywhere");
 
-  return <Modal open onClose={onClose} title="Agent sessions" icon={MessagesSquare} size="xl" className="as-modal" pending={busy} initialFocusRef={searchRef}>
+  return <HubModal onClose={onClose} title="Agent sessions" icon={MessagesSquare} className="as-modal" pending={busy} initialFocusRef={searchRef}>
     <div className="as" onKeyDown={onKeyDown}>
+      <PageField theme="violet" seed={52} quiet />
       <div className="as-bar">
         <label className="as-search">
           <Search size={14} aria-hidden="true" />
@@ -407,41 +389,32 @@ export function AgentSessionsPanel({ tileId, onClose }: { tileId: string | null;
           />
           {text !== search.trim() || (loading && !firstLoad) ? <Loader2 size={13} className="sw-spin as-search-busy" aria-hidden="true" /> : null}
         </label>
-        <Toggle label="Where" value={scope} onChange={(value) => change({ scope: value })} options={[
-          { value: "folder", label: "This folder", disabled: !folder, title: folder ? `Conversations that ran in ${folder}` : "This tile's folder is not known" },
-          { value: "repo", label: "This repo", disabled: !folder, title: repo ? `Conversations in ${repo} and the folders below it` : "This tile's folder is not known" },
-          { value: "everywhere", label: "Everywhere", title: "Conversations in every folder" },
-        ]} />
-      </div>
-      <div className="as-bar as-bar-filters">
-        <Toggle label="Last active" value={filters.time} onChange={(value: AgentSessionsTime) => change({ time: value })} options={[
-          { value: "today", label: "Today" }, { value: "week", label: "7 days" }, { value: "month", label: "30 days" }, { value: "all", label: "All time" },
-        ]} />
-        {activeDevices.length > 1 ? <Toggle label="Device" value={deviceChoice} onChange={setDeviceChoice} options={[
-          ...activeDevices.map((device) => ({ value: device.id, label: device.name })), { value: "all", label: "All devices" },
-        ]} /> : null}
-        <span className="as-spacer" />
-        <Toggle label="Arrange" value={filters.view} onChange={(value: AgentSessionsView) => change({ view: value })} options={[
-          { value: "grouped", label: "By folder", title: "Grouped by folder, most recent first" }, { value: "timeline", label: "Timeline", title: "One list, newest first" },
-        ]} />
         <IconButton icon={RefreshCw} title="Scan again" size={14} spin={loading && refresh > 0} onClick={() => setRefresh((value) => value + 1)} />
       </div>
-      {shownFacets.length ? <div className="as-agents" role="group" aria-label="Agent">
-        <button type="button" className={`as-chip ${agent ? "" : "on"}`} aria-pressed={!agent} onClick={() => setAgent(null)}>
-          All agents<span className="as-chip-count">{facetTotal.toLocaleString()}</span>
-        </button>
-        {shownFacets.map(([id, count]) => <button key={id} type="button" className={`as-chip ${agent === id ? "on" : ""}`} aria-pressed={agent === id}
-          onClick={() => setAgent(agent === id ? null : id)} title={agent === id ? "Show every agent" : `Only ${agentLabelOf(id)}`}>
-          <span className="as-chip-icon" style={{ color: iconColor(id) }}><AgentIcon id={id} size={12} /></span>
-          {agentLabelOf(id)}<span className="as-chip-count">{count.toLocaleString()}</span>
-        </button>)}
-      </div> : null}
+      <div className="as-filters" role="group" aria-label="Filters">
+        {folder ? <Pick label="Where" value={scope} onChange={(value: AgentSessionsScope) => change({ scope: value })} options={[
+          { value: "everywhere", label: "Every folder" }, { value: "repo", label: "This repository", sub: repo ? compactPath(repo) : undefined }, { value: "folder", label: "This folder", sub: compactPath(folder) },
+        ]} /> : null}
+        {activeDevices.length > 1 ? <Pick label="Device" value={deviceChoice} onChange={setDeviceChoice} options={[
+          { value: "all", label: "All devices" }, ...activeDevices.map((device) => ({ value: device.id, label: device.name })),
+        ]} /> : null}
+        <Pick label="Agent" value={agent ?? ""} onChange={(value) => setAgent(value || null)} options={[
+          { value: "", label: "All agents", sub: plural(facetTotal, "conversation") },
+          ...shownFacets.map(([id, count]) => ({ value: id, label: agentLabelOf(id), sub: plural(count, "conversation"), icon: <span className="as-pick-icon" style={{ color: iconColor(id) }}><AgentIcon id={id} size={13} /></span> })),
+        ]} />
+        <Pick label="Last active" value={filters.time} onChange={(value: AgentSessionsTime) => change({ time: value })} options={[
+          { value: "all", label: "Any time" }, { value: "today", label: "Today" }, { value: "week", label: "Last 7 days" }, { value: "month", label: "Last 30 days" },
+        ]} />
+        <Pick label="Arrange" value={filters.view} align="end" onChange={(value: AgentSessionsView) => change({ view: value })} options={[
+          { value: "grouped", label: "By folder" }, { value: "timeline", label: "By day" },
+        ]} />
+      </div>
 
       <div className="as-status" aria-live="polite">
         <span>
           {firstLoad ? "Looking for conversations…" : <>
             <strong>{plural(total, "conversation")}</strong> {scopeLabel} {deviceLabel}
-            {base > 0 || atWindow ? <span className="as-status-range"> · showing {(base + 1).toLocaleString()}-{(base + items.length).toLocaleString()}</span> : null}
+            {base > 0 || atWindow ? <span className="as-status-range"> · showing {shownRange(base, items.length, total)}</span> : null}
           </>}
         </span>
         {partial ? <span className="as-partial" title="The device is still reading its agents' conversation files. More appear as it goes.">
@@ -465,7 +438,7 @@ export function AgentSessionsPanel({ tileId, onClose }: { tileId: string | null;
             const index = visible.indexOf(item);
             return <Row
               key={item.key} id={optionId(index)} item={item} now={now} selected={item === selected} showFolder={block.kind === "day"}
-              device={item.host ? deviceNameFor(devices, item.host) : undefined} busy={busy}
+              device={multiDevice && item.host ? deviceNameFor(devices, item.host) : undefined} busy={busy}
               reasons={item === selected && selectedReasons ? selectedReasons : reasons(item)}
               onSelect={() => setSelectedKey(item.key)}
               onResume={() => { setSelectedKey(item.key); void resume(item); }}
@@ -495,27 +468,22 @@ export function AgentSessionsPanel({ tileId, onClose }: { tileId: string | null;
           </span>
             : selectedReasons?.common ? <span className="as-reason"><Info size={13} aria-hidden="true" />{selectedReasons.common}</span>
               : <span className="as-keys" aria-hidden="true">
-                <kbd className="kbd">↑</kbd><kbd className="kbd">↓</kbd> select<span className="as-keys-gap" /><kbd className="kbd">↵</kbd> new PzzaCode session<span className="as-keys-gap" /><kbd className="kbd">esc</kbd> close
+                <kbd className="kbd">↑</kbd><kbd className="kbd">↓</kbd> select<span className="as-keys-gap" /><kbd className="kbd">↵</kbd> resume<span className="as-keys-gap" /><kbd className="kbd">esc</kbd> close
               </span>}
         </div>
       </footer>
     </div>
-  </Modal>;
+  </HubModal>;
 }
 
 // ------------------------------------------------------------------- parts
 
-interface ToggleOption<T extends string> { value: T; label: string; title?: string; disabled?: boolean }
+interface PickOption<T extends string> extends Option { value: T }
 
-// A compact choice of a few options (filters, arrangement), as pressed buttons.
-function Toggle<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly ToggleOption<T>[]; onChange(value: T): void }) {
-  return <div className="as-seg" role="group" aria-label={label}>
-    {options.map((option) => <button key={option.value} type="button" className={option.value === value ? "on" : ""} aria-pressed={option.value === value}
-      aria-disabled={option.disabled || undefined} title={option.title}
-      onClick={() => { if (!option.disabled) onChange(option.value); }}>
-      {option.label}
-    </button>)}
-  </div>;
+/** One filter: a quiet dropdown that says its choice. */
+function Pick<T extends string>({ label, value, options, onChange, align }: { label: string; value: T; options: PickOption<T>[]; onChange(value: T): void; align?: "start" | "end" }) {
+  return <Select className={`as-pick${align === "end" ? " as-pick-end" : ""}`} ariaLabel={label} title={label} align={align} value={value} options={options}
+    onChange={(next) => { const picked = options.find((option) => option.value === next); if (picked) onChange(picked.value); }} />;
 }
 
 function GroupHead({ block, now, device }: { block: Extract<Block, { kind: "group" }>; now: number; device?: string }) {
@@ -526,7 +494,7 @@ function GroupHead({ block, now, device }: { block: Extract<Block, { kind: "grou
     {block.folder ? <span className="as-group-path" title={block.folder}>{compactPath(block.folder)}</span> : null}
     {device ? <span className="as-group-device">{device}</span> : null}
     <span className="as-group-count">{block.items.length.toLocaleString()}</span>
-    <time className="as-group-time" dateTime={new Date(latest).toISOString()} title={`Last active ${exact(latest)}`}>{ago(latest, now)}</time>
+    <time className="as-group-time" dateTime={new Date(latest).toISOString()} title={`Last active ${exact(latest)}`}>{timeAgo(latest, now)}</time>
   </div>;
 }
 
@@ -545,13 +513,12 @@ function Row({ id, item, now, selected, showFolder, device, busy, reasons, onSel
   if (showFolder && row.cwd) meta.push(<span key="folder" className="as-row-folder" title={row.cwd}><Folder size={10} aria-hidden="true" />{folderName(row.cwd)}</span>);
   if (row.branch) meta.push(<code key="branch" className="as-row-branch" title={`Branch ${row.branch}`}><GitBranch size={10} aria-hidden="true" />{row.branch}</code>);
   if (row.messages) meta.push(<span key="messages">{plural(row.messages, "message")}</span>);
-  if (row.bytes) meta.push(<span key="bytes">{size(row.bytes)}</span>);
   if (row.account) meta.push(<span key="account" className="as-badge" title={`Account folder ${row.account}`}><UserRound size={10} aria-hidden="true" />{(row.account.split("/").pop() ?? row.account).replace(/^\./, "")}</span>);
   if (device) meta.push(<span key="device" className="as-badge">{device}</span>);
   if (unavailable) meta.push(<span key="view" className="as-badge as-badge-muted">Cannot resume</span>);
   return <div
     id={id} role="option" aria-selected={selected}
-    aria-label={`${title}, ${label}, ${ago(row.lastAt, now)}${row.branch ? `, branch ${row.branch}` : ""}`}
+    aria-label={`${title}, ${label}, ${timeAgo(row.lastAt, now)}${row.branch ? `, branch ${row.branch}` : ""}`}
     className={`as-row${selected ? " on" : ""}${unavailable ? " is-unavailable" : ""}`}
     onMouseDown={keepFocus} onClick={onSelect} onDoubleClick={onResume}
   >
@@ -560,11 +527,11 @@ function Row({ id, item, now, selected, showFolder, device, busy, reasons, onSel
       <span className="as-row-title" title={row.title || undefined}>{title}</span>
       <span className="as-row-meta"><span className="as-row-agent-name">{label}</span>{meta}</span>
     </span>
-    <time className="as-row-time" dateTime={new Date(row.lastAt).toISOString()} title={`Last active ${exact(row.lastAt)}\nStarted ${exact(row.startedAt)}`}>{ago(row.lastAt, now)}</time>
+    <time className="as-row-time" dateTime={new Date(row.lastAt).toISOString()} title={`Last active ${exact(row.lastAt)}\nStarted ${exact(row.startedAt)}`}>{timeAgo(row.lastAt, now)}</time>
     <span className="as-row-actions">
       <RowAction icon={Hash} label="Copy session ID" onClick={(event) => stop(event, () => onCopy("id"))} />
       <RowAction icon={Copy} label={row.resume === "last" ? `Copy resume command\nRun it in ${row.cwd}` : "Copy resume command"} reason={reasons?.common ?? null} onClick={(event) => stop(event, () => onCopy("command"))} />
-      <RowAction icon={Plus} label="Resume in a new PzzaCode session" text="New PzzaCode session" reason={reasons?.newTile ?? null} busy={busy && selected} onClick={(event) => stop(event, onResume)} />
+      <RowAction icon={Play} label="Resume in a new PzzaCode session" text="Resume" reason={reasons?.newTile ?? null} busy={busy && selected} onClick={(event) => stop(event, onResume)} />
     </span>
   </div>;
 }

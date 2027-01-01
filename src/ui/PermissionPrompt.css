@@ -57,13 +57,13 @@
 .perm-btn:hover:not(:disabled) { border-color: var(--muted); background: var(--surface-alt); }
 .perm-btn:disabled { opacity: 0.45; cursor: default; }
 .perm-btn-allow {
-  color: var(--accent-text);
-  background: var(--accent);
-  border-color: var(--accent);
+  color: var(--primary-text);
+  background: var(--primary);
+  border-color: var(--primary);
 }
 .perm-btn-allow:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 86%, var(--text));
-  background: color-mix(in srgb, var(--accent) 86%, var(--text));
+  border-color: color-mix(in srgb, var(--primary) 86%, transparent);
+  background: color-mix(in srgb, var(--primary) 86%, transparent);
 }
 .perm-btn-deny {
   color: var(--danger-foreground, var(--danger));
@@ -115,7 +115,7 @@
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 0 12px 12px;
+  padding: 0 14px 12px;
 }
 .perm-notice .perm-btn { height: 28px; }
 .perm-outcome {

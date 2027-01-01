@@ -47,7 +47,7 @@
 .devices-menu-tool > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .devices-menu-footer { display: flex; gap: 2px; padding-top: 6px; border-top: 1px solid var(--divider); }
-.devices-menu-footer > .menu-item { flex: 1 1 0; min-width: 0; padding: 0 6px; justify-content: center; gap: 7px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.devices-menu-footer > .menu-item.menu-item { flex: 1 1 0; min-width: 0; padding: 0 6px; justify-content: center; gap: 7px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .devices-menu-footer > .menu-item:hover { color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) {

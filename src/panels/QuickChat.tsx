@@ -1,11 +1,13 @@
 import { AsyncButton } from "../ui/AsyncButton";
 import { useCallback, useEffect, useRef } from "react";
-import { MessageSquare, RotateCw, TriangleAlert, X } from "lucide-react";
+import { MessageSquare, RotateCw, Settings, SquarePen, TriangleAlert, X } from "lucide-react";
 import { create } from "zustand";
 import { deviceHost, THIS_MAC, type Device } from "../devices";
 import { attachCommand } from "../connection";
 import { openQuickChat, closeQuickChat, fetchSessionActivity } from "../serverApi";
-import { rowAgent } from "../ui/LiveSessionIcon";
+import { rowAgent, useTileWorking } from "../ui/LiveSessionIcon";
+import { confirmAction } from "../ui/ConfirmDialog";
+import { QUICK_CHAT_SESSION } from "../sessionMeta";
 import { createQuickChatPreparation, type AttachmentStatus } from "../state/quickChatSession";
 import { useStore } from "../state/store";
 import { Terminal } from "../terminal/Terminal";
@@ -51,6 +53,12 @@ interface QuickChatPreferences {
   update: (change: Partial<Defaults>) => void;
 }
 
+// Grows with every profile change, so a chat still opening for the last one is noticed.
+let profileRevision = 0;
+// The close of the outgoing conversation: the next one opens once it is done,
+// since both use the same session name.
+let closing: Promise<void> = Promise.resolve();
+
 export const useQuickChatPreferences = create<QuickChatPreferences>((set, get) => ({
   defaults: readDefaults(),
   notice: "",
@@ -70,7 +78,8 @@ export const useQuickChatPreferences = create<QuickChatPreferences>((set, get) =
     // Closing is idempotent, and the chat is only cleared after it settles so
     // the relaunch cannot reuse the session being replaced.
     window.dispatchEvent(new Event("pzza:quick-chat-cancel"));
-    void (async () => {
+    profileRevision++;
+    closing = closing.then(async () => {
       const chat = useQuickChatView.getState().chat;
       const devices = useStore.getState().devices;
       const device = devices.find(item => item.id === previousDeviceId) ?? devices.find(item => item.id === nextDefaults.deviceId);
@@ -82,7 +91,7 @@ export const useQuickChatPreferences = create<QuickChatPreferences>((set, get) =
       // of reattaching to the previous session.
       prepareChat.evict();
       useQuickChatView.setState({ chat: null, error: "", attachment: null });
-    })();
+    });
   },
 }));
 
@@ -197,6 +206,47 @@ async function chosenAccount(host: string, agent: SessionAgentId): Promise<strin
 }
 
 const prepareChat = createQuickChatPreparation((host, agent) => chosenAccount(host, agent).then(account => openQuickChat(host, agent, account)));
+
+/**
+ * Ends the conversation on screen; the panel then opens the next one. Agents
+ * that keep their conversations still list the old one in Agent sessions.
+ */
+async function startNewChat(chat: Chat): Promise<void> {
+  // As with a profile change: the outgoing chat must not be attached to again.
+  window.dispatchEvent(new Event("pzza:quick-chat-cancel"));
+  useQuickChatView.setState({ busy: true, error: "" });
+  const close = closing.then(() => closeQuickChat(chat.host));
+  closing = close.catch(() => undefined);
+  try {
+    await close;
+    prepareChat.evict();
+    useQuickChatView.setState({ chat: null, attachment: null, busy: false });
+  } catch (error) {
+    // The chat goes on: attach to it again.
+    useQuickChatView.setState((state) => ({ busy: false, retryToken: state.retryToken + 1, error: error instanceof Error ? error.message : "Could not start a new chat." }));
+  }
+}
+
+/** Opens the chat of the chosen profile; one changed while its chat opens gets its own instead. */
+export async function openChosenChat(): Promise<Chat> {
+  for (;;) {
+    await closing;
+    const revision = profileRevision;
+    const choice = useQuickChatPreferences.getState().defaults;
+    const device = useStore.getState().activeDevices.find(item => item.id === choice.deviceId);
+    if (!device) throw new Error("Choose an available device to open your chat.");
+    try {
+      const result = await prepareChat(deviceHost(device), choice.agent);
+      if (revision === profileRevision) return { ...result, deviceName: device.name };
+      // Opened for the profile that was just left.
+      await closeQuickChat(result.host).catch(() => undefined);
+      prepareChat.evict();
+    } catch (error) {
+      if (revision === profileRevision) throw error;
+    }
+  }
+}
+
 // A conversation that ends sooner than this after opening is not reopened on
 // its own (the agent keeps exiting): the user opens the next one.
 const REOPEN_AFTER_MS = 30_000;
@@ -225,23 +275,17 @@ export function QuickChat({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const wasOpen = useRef(panelOpen);
 
   const launch = useCallback(async (manual = false) => {
-    const choice = useQuickChatPreferences.getState().defaults;
     if (inflight.current || chat || (reopenPaused.current && !manual)) return;
     reopenPaused.current = false;
-    const device = devices.find(item => item.id === choice.deviceId);
-    if (!device) {
-      setMessage("Choose an available device to open your chat.");
-      return;
-    }
     inflight.current = true;
     setBusy(true);
     setMessage("");
     try {
-      const result = await prepareChat(deviceHost(device), choice.agent);
+      const result = await openChosenChat();
       const id = result.host ? `${result.host}::${result.session}` : result.session;
       useStore.getState().hideTile(id);
       seenSince(result);
-      setChat({ ...result, deviceName: device.name });
+      setChat(result);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open Quick Chat. Retry or choose another device.");
     } finally { inflight.current = false; setBusy(false); }
@@ -267,6 +311,14 @@ export function QuickChat({ onOpenSettings }: { onOpenSettings?: () => void }) {
     useQuickChatView.setState({ chat: null, attachment: null, error: quick ? "Your chat ended right after it opened. Open a new chat to try again." : "" });
   }, [attachment, chat]);
 
+  const working = useTileWorking(QUICK_CHAT_SESSION, undefined, chat?.host || undefined, panelOpen && !!chat);
+  const startNew = async () => {
+    if (!chat || busy) return;
+    if (working && !await confirmAction({ title: "Start a new chat?", message: "The agent is still working in this one.", note: "It stops where it is.", confirmLabel: "New chat" })) return;
+    reopenPaused.current = false;
+    await startNewChat(chat);
+  };
+  const trouble = attachment?.phase === "retrying" || attachment?.phase === "disconnected" || attachment?.phase === "connecting";
   const command = chat ? attachCommand({ host: chat.host || null }, chat.session, undefined, undefined, chat) : null;
   return <Dropdown controlId="quick_chat" icon={MessageSquare} title="Quick Chat" width={620} keepMounted preload={Boolean(chat)} loading={busy}
     panelClassName="quick-chat-panel" tourId="quick-chat" controlledOpen={panelOpen} onOpenChange={value => useQuickChatView.setState({ open: value })} onOpen={() => {
@@ -276,7 +328,9 @@ export function QuickChat({ onOpenSettings }: { onOpenSettings?: () => void }) {
       <div className="quick-chat-header">
         <div><span className="menu-head-title">Quick Chat</span><span className="muted">{chat ? chatSummary(chat) : busy ? "Opening your chat…" : "Your conversation"}</span></div>
         <div className="quick-chat-actions">
-          <IconButton icon={X} title="Hide chat" onClick={dismiss} />
+          {chat ? <IconButton icon={SquarePen} title="New chat" loading={busy} onClick={() => void startNew()} /> : null}
+          {onOpenSettings ? <IconButton icon={Settings} title="Choose the agent and device" onClick={() => { dismiss(); onOpenSettings(); }} /> : null}
+          <IconButton icon={X} title="Hide chat, it keeps running" onClick={dismiss} />
         </div>
       </div>
       {!chat && <div className="quick-chat-empty">
@@ -291,10 +345,10 @@ export function QuickChat({ onOpenSettings }: { onOpenSettings?: () => void }) {
           cmd={command.cmd} args={command.args} active={open} managedChat={chat} retryToken={retryToken}
           onAttachment={value => useQuickChatView.setState({ attachment: value })} />
       </div>}
-      {chat && <div className="quick-chat-footer">
+      {chat && trouble && <div className="quick-chat-footer">
         <span className="muted" role="status" aria-live="polite">{attachment?.phase === "retrying"
           ? `Reconnecting (${attachment.attempt}/6)${attachment.delayMs ? ` in ${(attachment.delayMs / 1000).toFixed(1)}s` : ""}. ${attachment.message}`
-          : attachment?.phase === "disconnected" || attachment?.phase === "connecting" ? attachment.message : "Connected. Hiding keeps your chat running."}</span>
+          : attachment?.message}</span>
         {attachment?.phase === "disconnected" && <button type="button" className="btn" onClick={() => useQuickChatView.setState(state => ({ retryToken: state.retryToken + 1 }))}>Retry attachment</button>}
       </div>}
     </>}

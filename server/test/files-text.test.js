@@ -253,7 +253,7 @@ test("a remote save checks the version without any SHA-256 tool on the device", 
   // A device whose PATH holds only the basic tools the save needs.
   const bin = path.join(base, "bin");
   await mkdir(bin);
-  for (const tool of ["realpath", "readlink", "tr", "cmp", "iconv", "ls", "awk", "mktemp", "dirname", "cat", "head", "wc", "chmod", "chown", "stat", "sync", "mv", "rm"]) {
+  for (const tool of ["sh", "realpath", "readlink", "tr", "cmp", "iconv", "ls", "awk", "mktemp", "dirname", "cat", "head", "wc", "chmod", "chown", "stat", "sync", "mv", "rm"]) {
     const found = childProcess.execFileSync("sh", ["-c", `command -v ${tool} || :`], { encoding: "utf8" }).trim();
     if (found) await symlink(found, path.join(bin, tool));
   }
@@ -499,4 +499,78 @@ test("a remote save based on an older version is refused on the device and chang
   assert.deepEqual(exit, { code: 6, stdout: "" });
   assert.deepEqual(await readdir(base), ["remote.txt"]);
   assert.throws(() => remoteWriteScript(1, "'; rm -rf ~; '"), /invalid file version/);
+});
+
+test("a remote file whose text starts like a guard answer is shown as it is", async (t) => {
+  const base = await fixture(t);
+  localSsh(t);
+  for (const content of ["TOOLARGE files are skipped\n", "PZZA_DENIED is the guard's marker\n"]) {
+    const file = path.join(base, "notes.txt");
+    await writeFile(file, content);
+    assert.deepEqual(await read(file, "devbox"), { status: 200, body: { path: file, content, sha256: sha256(content) } });
+  }
+  const large = path.join(base, "large.txt");
+  await writeFile(large, "x".repeat(2097153));
+  assert.deepEqual(await read(large, "devbox"), { status: 200, body: { path: large, content: "", tooLarge: true } });
+});
+
+test("a link to a folder is listed as a folder, and a broken link stays in the list", async (t) => {
+  const base = await fixture(t);
+  await mkdir(path.join(base, "real"));
+  await mkdir(path.join(base, "empty"));
+  await writeFile(path.join(base, "a.txt"), "");
+  await symlink(path.join(base, "real"), path.join(base, "linked"));
+  await symlink(path.join(base, "a.txt"), path.join(base, "note"));
+  await symlink(path.join(base, "nowhere"), path.join(base, "broken"));
+  localSsh(t);
+  for (const host of ["", "&host=devbox"]) {
+    const list = async (folder) => (await (await fetch(`${endpoint}/fs/list?path=${encodeURIComponent(folder)}${host}`)).json()).entries;
+    const entries = await list(base);
+    assert.deepEqual(entries.filter((entry) => entry.dir).map((entry) => entry.name), ["empty", "linked", "real"], host);
+    assert.deepEqual(entries.filter((entry) => entry.link).map((entry) => entry.name), ["linked"], host);
+    assert.deepEqual(entries.filter((entry) => !entry.dir).map((entry) => entry.name), ["a.txt", "broken", "note"], host);
+    assert.deepEqual(await list(path.join(base, "empty")), []);
+    assert.deepEqual(await list(path.join(base, "linked")), []);
+  }
+});
+
+test("an unreachable device is reported as that, not as a missing or refused file", async (t) => {
+  const executed = t.mock.method(childProcess, "execFile", (command, args, ...rest) => {
+    assert.equal(command, "ssh");
+    rest.at(-1)(Object.assign(new Error(`Command failed: ssh ${args.join(" ")}`), { code: 255 }), "", "");
+  });
+  syncBuiltinESMExports();
+  t.after(() => { executed.mock.restore(); syncBuiltinESMExports(); });
+  for (const route of ["/fs/list", "/file/read", "/file/raw"]) {
+    const response = await fetch(`${endpoint}${route}?path=${encodeURIComponent("~/notes.txt")}&host=devbox`);
+    assert.equal(response.status, 502, route);
+    assert.deepEqual(await response.json(), { error: "Could not reach the device" }, route);
+  }
+});
+
+test("a remote file cut off by a lost connection is not served as complete", async (t) => {
+  const base = await fixture(t);
+  const file = path.join(base, "image.png");
+  await writeFile(file, "whole\n");
+  localSsh(t, () => "printf part; exit 255");
+  await assert.rejects(fetch(`${endpoint}/file/raw?path=${encodeURIComponent(file)}&host=devbox`).then((response) => response.text()));
+});
+
+test("closing a remote file preview ends its ssh", async (t) => {
+  const base = await fixture(t);
+  const file = path.join(base, "movie.mp4");
+  const pidFile = path.join(base, "pid");
+  await writeFile(file, "whole\n");
+  localSsh(t, () => `echo $$ > '${pidFile}'; printf part; exec sleep 20`);
+  const controller = new AbortController();
+  const response = await fetch(`${endpoint}/file/raw?path=${encodeURIComponent(file)}&host=devbox`, { signal: controller.signal });
+  await response.body.getReader().read();
+  const pid = Number(await readFile(pidFile, "utf8"));
+  t.after(() => { try { process.kill(pid); } catch { /* Ended, as it should. */ } });
+  controller.abort();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try { process.kill(pid, 0); } catch { return; }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  assert.fail("ssh still runs after the preview was closed");
 });

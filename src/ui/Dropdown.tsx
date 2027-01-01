@@ -5,6 +5,8 @@ import { IconButton } from "./IconButton";
 import { useDelayedLoading } from "./useDelayedLoading";
 import { useExclusiveMenu } from "./menuBus";
 import { registerAppControlMenu } from "../appControlRuntime";
+import { focusTileTerminal } from "../terminal/broadcast";
+import { useStore } from "../state/store";
 
 interface Props {
   icon: LucideIcon;
@@ -31,13 +33,18 @@ interface Props {
   /** Called when the trigger is pointed at or focused, before any click: time to fetch what the panel shows. */
   onWarm?: () => void;
   controlledOpen?: boolean;
+  /** The page this tool leads to is on screen. */
+  lit?: boolean;
   onOpenChange?: (open: boolean) => void;
   children: ReactNode | ((close: () => void, open: boolean) => ReactNode);
 }
 
-// A top-bar icon button that opens an anchored dropdown panel (replaces modals
-// for the top-right controls). Handles open/close, click-outside and animation.
-export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLabel, accent, width = 300, keepMounted = false, preload = false, loading = false, panelClassName = "", align = "start", compact = false, shortcut, onOpen, onWarm, controlledOpen, onOpenChange, controlId, tourId, children }: Props) {
+// A tool's button that opens an anchored dropdown panel under it. Handles
+// open/close, click-outside and animation.
+/** Sent when a panel opens while its button is folded into the narrow top bar's Tools card: the card has to open with it. */
+export const SHOW_TOOLS_EVENT = "pzza:show-tools";
+
+export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLabel, accent, width = 300, keepMounted = false, preload = false, loading = false, panelClassName = "", align = "start", compact = false, shortcut, onOpen, onWarm, controlledOpen, lit = false, onOpenChange, controlId, tourId, children }: Props) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = useCallback((value: boolean) => { setInternalOpen(value); onOpenChange?.(value); }, [onOpenChange]);
@@ -47,6 +54,26 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
   const panelRef = useRef<HTMLDivElement>(null);
   const [leftOffset, setLeftOffset] = useState(0);
   const close = useCallback(() => setOpen(false), [setOpen]);
+
+  // What had the keyboard gets it back when the panel leaves with it. Read
+  // while rendering, before a field of the panel takes the focus.
+  const before = useRef<Element | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current) before.current = document.activeElement;
+  wasOpen.current = open;
+  const escaped = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    escaped.current = false;
+    const panel = panelRef.current;
+    return () => {
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !panel?.contains(focused)) return;
+      const back = before.current;
+      if (back instanceof HTMLElement && back !== document.body && back.isConnected && !panel?.contains(back)) back.focus({ preventScroll: true });
+      else if (escaped.current) { const { activeId } = useStore.getState(); if (activeId) focusTileTerminal(activeId); }
+    };
+  }, [open]);
 
   useExclusiveMenu(title, open, close);
   useEffect(() => {
@@ -65,9 +92,10 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
   useLayoutEffect(() => {
     if (!open) { pinnedLeft.current = null; return; }
     const position = () => {
-      if (!ref.current || !panelRef.current) return;
+      // Not laid out yet (its card is still closed): a place read now would be pinned.
+      if (!ref.current?.getClientRects().length || !panelRef.current) return;
       const anchor = ref.current.getBoundingClientRect();
-      const panelWidth = panelRef.current.getBoundingClientRect().width;
+      const { width: panelWidth } = panelRef.current.getBoundingClientRect();
       const desiredLeft = pinnedLeft.current ?? (align === "end" ? anchor.right - panelWidth : anchor.left);
       const left = Math.max(12, Math.min(desiredLeft, window.innerWidth - panelWidth - 12));
       pinnedLeft.current = left;
@@ -76,6 +104,7 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
       setLeftOffset(offset);
     };
     reposition.current = position;
+    if (!ref.current?.getClientRects().length) window.dispatchEvent(new Event(SHOW_TOOLS_EVENT));
     position();
     const observer = new ResizeObserver(position);
     observer.observe(panelRef.current ?? document.body);
@@ -101,10 +130,18 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
       if (target.closest?.(".pzza-portal")) return;
       if (ref.current && !ref.current.contains(target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { escaped.current = true; setOpen(false); } };
+    // Tab past the panel's end leaves it, as a click beside it does. Read once the focus has moved.
+    const onTab = (e: KeyboardEvent) => {
+      const focused = document.activeElement;
+      if (e.key !== "Tab" || !focused || focused === document.body || focused.closest(".pzza-portal, [role='dialog']")) return;
+      if (!ref.current?.contains(focused)) setOpen(false);
+    };
+    window.addEventListener("keyup", onTab);
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keyup", onTab);
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
@@ -118,6 +155,7 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
           className={`btn ${accent ? "btn-accent" : ""} ${open ? "btn-on" : ""} dropdown-label-btn`}
           onClick={toggle}
           title={title}
+          aria-expanded={open}
           aria-keyshortcuts={shortcut?.keys}
           aria-busy={loading}
         >
@@ -132,6 +170,7 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
           onClick={toggle}
           title={badgeLabel ?? title}
           aria-label={badgeLabel ?? title}
+          aria-expanded={open}
           aria-busy={loading}
           whileTap={{ scale: 0.92 }}
           transition={{ type: "spring", stiffness: 500, damping: 24 }}
@@ -148,13 +187,14 @@ export function Dropdown({ icon: Icon, title, label, badge, cornerBadge, badgeLa
           onClick={toggle}
           title={title}
           accent={accent}
-          active={open}
+          active={open || lit}
+          expanded={open}
           loading={loading}
           allowWhileLoading
         />
       )}
       {open || (keepMounted && (visited || preload)) ? (
-        <div ref={panelRef} className={`menu menu-panel ${compact ? "menu-compact" : ""} ${panelClassName}`} style={{ width, maxWidth: "calc(100vw - 24px)", left: leftOffset, right: "auto", display: open ? undefined : "none" }}>
+        <div ref={panelRef} tabIndex={-1} className={`menu menu-panel ${compact ? "menu-compact" : ""} ${panelClassName}`} style={{ width, maxWidth: "calc(100vw - 24px)", left: leftOffset, right: "auto", display: open ? undefined : "none" }}>
           {typeof children === "function" ? children(close, open) : children}
         </div>
       ) : null}

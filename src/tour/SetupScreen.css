@@ -1,6 +1,5 @@
-/* First-launch setup fills the window with one column: the step
-   dots, the current step and its Back / Continue right under it. No sidebar,
-   no bars; built from the app's surfaces, type sizes and .btn buttons. */
+/* First-launch setup: one session window over the live field, with the step in
+   it. Built from the app's surfaces, type sizes and .btn buttons. */
 .setup-screen {
   position: fixed;
   inset: 0;
@@ -26,82 +25,42 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* Centered in the window both ways; a step taller than the window scrolls
-   from its top (auto margins never push it above the scroll edge). */
-.setup-page {
-  width: min(600px, 100%);
+/* A session window that stands alone, as the pages do (Page.css): the same
+   frame and header. A step taller than the window scrolls inside it. */
+.setup-window {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100% - 2 * var(--space)));
+  max-height: calc(100% - 2 * var(--space));
   margin: auto;
-  padding: 24px 28px;
-  box-sizing: border-box;
-}
-
-.setup-count {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 18px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-.setup-dots { display: inline-flex; gap: 4px; }
-.setup-dots span { width: 5px; height: 5px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 18%, transparent); transition: width 0.2s ease, background 0.2s ease; }
-.setup-dots span.done { background: color-mix(in srgb, var(--text) 45%, transparent); }
-.setup-dots span.on { width: 14px; background: var(--text); }
-
-.setup-page-head { margin-bottom: 22px; text-align: center; }
-.setup-head-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.setup-step-title { margin: 0; font-size: var(--fs-xl); font-weight: 650; }
-.setup-step-body { margin: 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; }
-.setup-step-content { display: flex; flex-direction: column; gap: 12px; }
-
-/* Back / Continue sit right under the step, not in a bar. On a step taller
-   than the window they stay in view at the bottom, on the page background. */
-.setup-actions {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 12px 0 16px;
+  overflow: hidden;
+  border: 1px solid var(--tile-border);
+  border-radius: var(--tile-radius);
   background: var(--opaque-bg, var(--bg));
 }
+.setup-window-head { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 30px; padding: 0 12px 0 11px; border-bottom: 1px solid var(--divider); background: var(--opaque-surface, var(--surface)); font-size: var(--fs-md); font-weight: 600; }
+.setup-logo { display: block; width: 15px; height: 15px; }
+.setup-count { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+.setup-window-body { flex: 0 1 auto; min-height: 0; padding: 28px 32px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.setup-step-title { margin: 0; font-size: var(--fs-display); font-weight: 650; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+.setup-step-body { max-width: 62ch; margin: 8px 0 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.55; text-wrap: pretty; }
+.setup-step-content { display: flex; flex-direction: column; margin-top: 20px; }
+.setup-step-content > :is(.tour-list, .tour-stack):not(:first-child) { border-top: 1px solid var(--divider); }
+
+.setup-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; padding: 14px 32px; border-top: 1px solid var(--divider); }
 .setup-spacer { flex: 1; }
 .setup-wait { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
-
-/* Welcome: logo, one line, and the steps ahead. */
-.setup-welcome { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-/* The welcome step's logo sits above its title. */
-.setup-logo { display: block; width: 48px; height: 48px; margin: 0 auto 14px; }
-.setup-lead { margin: 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.6; text-align: center; }
-.setup-plan { display: flex; flex-direction: column; gap: 12px; width: 100%; margin: 6px 0 0; padding: 14px 0 0; border-top: 1px solid var(--divider); list-style: none; }
-.setup-plan-item { display: flex; align-items: flex-start; gap: 10px; }
-.setup-plan-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  box-sizing: border-box;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-pill);
+@media (max-width: 560px) {
+  .setup-window-body { padding: 22px 20px 18px; }
+  .setup-actions { padding-inline: 20px; }
 }
-/* The title line is as tall as the icon beside it, so the two share a center. */
-.setup-plan-copy { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-md); }
-.setup-plan-copy > strong { line-height: 22px; }
-.setup-plan-copy span { color: var(--muted); line-height: 1.5; }
 
-@media (prefers-reduced-motion: reduce) {
-  .setup-dots span { transition: none; }
-}
 /* A transparent window: the app behind setup is hidden, so setup darkens the
    (more strongly) blurred desktop about as much as a session tile does over
-   the app, and the actions sit on it without a block of their own. */
+   the app, and the window over it is glass. */
 :root[data-transparency="on"] .setup-screen { background: color-mix(in srgb, var(--opaque-bg) 78%, transparent); }
-:root[data-transparency="on"] .setup-actions { position: static; background: transparent; }
+:root[data-transparency="on"] .setup-window { border-color: var(--glass-border); background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+:root[data-transparency="on"] .setup-window-head { background: transparent; }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-transparency="on"] .setup-screen { background: var(--opaque-bg); }
 }

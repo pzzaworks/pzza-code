@@ -35,6 +35,15 @@ test("final output must be consumed before normal close, using UTF-8 byte counts
   state.flow.dispose();
 });
 
+test("a dropped ssh connection closes differently from a session that ended", () => {
+  for (const [code, close] of [[255, [1011, "terminal connection lost"]], [0, []], [1, []]]) {
+    const state = setup();
+    state.flow.exit(code);
+    assert.deepEqual(state.closed, [close]);
+    state.flow.dispose();
+  }
+});
+
 test("invalid credits cannot grow the output allowance", () => {
   for (const value of [0, -1, 1.5, 100, "1"]) {
     const state = setup();

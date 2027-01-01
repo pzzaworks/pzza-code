@@ -29,7 +29,7 @@ async function loadApp(t, seed) {
   await build({
     stdin: {
       contents: `export { useStore } from "./src/state/store.ts"; export * from "./src/workspaces.ts"; export * from "./src/tilePlace.ts"; export { executeAppControl } from "./src/appControlCommands.ts";
-        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots, snapshotPreview, untiledSessions, relaunchWorkspaceSnapshot, saveWorkspaceSnapshot } from "./src/state/workspaceSnapshots.ts"; export { noteDetectedAgents } from "./src/state/sessionAgents.ts"; export { rowAgent } from "./src/ui/LiveSessionIcon.tsx"; export { useRemoteFolders } from "./src/state/remoteSessions.ts"; export { registerEditorFile } from "./src/editorChanges.ts";`,
+        export * from "./src/workspaceTransfer.ts"; export * from "./src/state/workspaceTransfer.ts"; export { useWorkspaceSnapshots, snapshotPreview, scanSnapshotSessions, relaunchWorkspaceSnapshot, saveWorkspaceSnapshot } from "./src/state/workspaceSnapshots.ts"; export { noteDetectedAgents } from "./src/state/sessionAgents.ts"; export { rowAgent } from "./src/ui/LiveSessionIcon.tsx"; export { useRemoteFolders } from "./src/state/sessionFolders.ts"; export { registerEditorFile } from "./src/editorChanges.ts";`,
       resolveDir: process.cwd(), loader: "ts",
     },
     outfile, bundle: true, format: "esm", platform: "node", logLevel: "silent", loader: { ".css": "empty", ".svg": "empty", ".png": "empty" },
@@ -206,6 +206,23 @@ test("restoring a snapshot brings sessions running in another workspace into its
   assert.deepEqual(statuses(), { a1: "running", r1: "running", b1: "running", a2: "move" });
 });
 
+test("a restore brings back the page a tile showed, and never leaves one over its editor", async (t) => {
+  const page = "http://localhost:5173/notes";
+  const session = (name, code) => ({ deviceId: "this-mac", host: "", session: name, cwd: "/tmp", code });
+  const app = await loadApp(t, {
+    ...seed,
+    "pzza.tileCode": { a2: { open: true, layout: "stacked", page } },
+    "pzza.workspaceSnapshots.v1": [
+      { id: "s1", workspaceId: "ws-b", name: "Pages", createdAt: 5, columns: 2, sessions: [session("a1", { open: true, layout: "stacked", page }), session("a2", { open: true, layout: "stacked", root: "/tmp" })] },
+    ],
+  });
+  await app.relaunchWorkspaceSnapshot("s1");
+  assert.equal(app.state().tileCode.a1.page, page);
+  assert.equal(app.state().tileCode.a1.open, true);
+  assert.equal(app.state().tileCode.a2.page, undefined);
+  assert.equal(app.state().tileCode.a2.root, "/tmp");
+});
+
 test("a session moved by a restore shows, and keeps an editor with unsaved changes open", async (t) => {
   const code = { open: true, layout: "stacked", root: "/tmp", path: "/tmp/a.txt" };
   const app = await loadApp(t, {
@@ -251,8 +268,8 @@ test("restoring opens a tile for sessions that still run without one, in the fol
   stubSessions(t, { local: [{ name: "near", path: "/near" }], remote: { "dev@box": [{ name: "far", path: "/far" }] } });
   // A list from before a session ended must not count.
   app.useStore.setState({ allSessions: [{ name: "ended", path: "/x" }] });
-  const untiled = await app.untiledSessions("s1");
-  assert.deepEqual(app.snapshotPreview("s1", true, untiled).map((item) => [item.session, item.status]), [["far", "open"], ["near", "open"], ["ended", "start"]]);
+  const scan = await app.scanSnapshotSessions("s1");
+  assert.deepEqual(app.snapshotPreview("s1", true, scan).map((item) => [item.session, item.status]), [["far", "open"], ["near", "open"], ["ended", "start"]]);
 
   const result = await app.relaunchWorkspaceSnapshot("s1", { continueChats: true, only: ["dev@box::far", "::near"] });
   assert.deepEqual({ opened: result.opened, started: result.started, resumed: result.resumed, failed: result.failed }, { opened: ["far", "near"], started: [], resumed: [], failed: [] });
@@ -260,6 +277,21 @@ test("restoring opens a tile for sessions that still run without one, in the fol
   assert.equal(workspaceOf(app, "near"), "ws-b");
   assert.equal(app.state().tiles.find((tile) => tile.id === "dev@box::far").cwd, "/far");
   assert.equal(app.state().activeWorkspaceId, "ws-b", "the active tile is on screen");
+});
+
+test("a session that ended is restored although its tile is still there, unless its device does not answer", async (t) => {
+  const entry = (session, host = "") => ({ deviceId: host === "dev@box" ? "dev-1" : host ? "dev-2" : "this-mac", host, session, cwd: "/old" });
+  const tile = (session, host) => ({ id: `${host}::${session}`, name: session, session, host });
+  const app = await loadApp(t, {
+    ...withDevbox,
+    "pzza.devices": [...withDevbox["pzza.devices"], { id: "dev-2", name: "Off", host: "off", user: "dev" }],
+    "pzza.tiles": [...seed["pzza.tiles"], tile("gone", "dev@box"), tile("runs", "dev@box"), tile("unknown", "dev@off")],
+    "pzza.sessionWs": { ...seed["pzza.sessionWs"], "dev@box::gone": "ws-b", "dev@box::runs": "ws-b", "dev@off::unknown": "ws-b" },
+    "pzza.workspaceSnapshots.v1": [{ id: "s1", workspaceId: "ws-b", name: "Evening", createdAt: 5, sessions: [entry("gone", "dev@box"), entry("runs", "dev@box"), entry("b1"), entry("unknown", "dev@off")] }],
+  });
+  stubSessions(t, { local: [], remote: { "dev@box": [{ name: "runs", path: "/runs" }] } });
+  const scan = await app.scanSnapshotSessions("s1");
+  assert.deepEqual(app.snapshotPreview("s1", false, scan).map((item) => [item.session, item.status]), [["gone", "start"], ["runs", "running"], ["b1", "start"], ["unknown", "running"]]);
 });
 
 test("a snapshot records the agent and folder of a session on another device", async (t) => {

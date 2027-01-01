@@ -29,6 +29,7 @@ const homes = createBotHomes({ bots, telegram: { routes: [], status: () => ({ bo
 const server = http.createServer(async (req, res) => {
   const json = (response, status, value) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(value)); };
   const url = new URL(req.url, "http://127.0.0.1");
+  if (quiet && ["/bots/output", "/bots/question"].includes(url.pathname)) return json(res, 503, { error: "studio does not answer right now." });
   if (await homes.router(req, res, url, json)) return;
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -38,6 +39,8 @@ const server = http.createServer(async (req, res) => {
 server.listen(0, "127.0.0.1");
 await once(server, "listening");
 process.env.PZZA_SERVER_URL = `http://127.0.0.1:${server.address().port}`;
+/** Whether the device keeps what the bots answered to itself. */
+let quiet = false;
 const { calledTool, findTools, listTools } = await import("../lib/catalog.js");
 const { readWhen } = await import("../lib/bot-tools.js");
 test.after(async () => { server.closeAllConnections(); server.close(); await bots.stop(); });
@@ -88,6 +91,10 @@ test("a waiting bot shows its question, takes the picked option, and can be stop
   const { question, state } = await call("get_bot", { bot: "Asker" });
   assert.equal(state, "waiting");
   assert.equal(question.options.length, 2);
+  // Everything else about it is still told while its device does not answer.
+  quiet = true;
+  const silent = await call("get_bot", { bot: "Asker" }).finally(() => { quiet = false; });
+  assert.deepEqual([silent.state, silent.question, silent.runs[0].prompt], ["waiting", { problem: "studio does not answer right now." }, "Install it"]);
   await assert.rejects(call("answer_bot", { bot: "Asker", mark: "another", option: 0 }), /something else/);
   await call("answer_bot", { bot: "Asker", mark: question.mark, option: 0 });
   assert.deepEqual(device.pressed, ["Enter"]);
@@ -101,6 +108,16 @@ test("a waiting bot shows its question, takes the picked option, and can be stop
   assert.deepEqual([runs.length, runs[0].bot, runs[0].prompt, runs[0].state, more], [1, "Asker", "Install it", "stopped", false]);
   assert.deepEqual((await call("bot_history", { from: "2020-01-01", to: "2020-02-01" })).runs, []);
   await assert.rejects(call("bot_history", { from: "yesterday" }), /Not a moment/);
+});
+
+test("a bot can be read while its device keeps its answers to itself", async () => {
+  quiet = true;
+  try {
+    const bot = await call("get_bot", { bot: "Asker" });
+    assert.equal(bot.name, "Asker");
+    const run = bot.runs.find(item => item.prompt === "Install it");
+    assert.deepEqual([run.state, run.reply, run.replyProblem], ["stopped", undefined, "studio does not answer right now."]);
+  } finally { quiet = false; }
 });
 
 test("a schedule is read in its time zone, and a wrong one is refused", () => {

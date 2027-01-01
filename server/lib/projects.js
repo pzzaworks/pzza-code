@@ -17,6 +17,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { DEVBOX, IS_CLIENT } from "./config.js";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, shQuote } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 
@@ -170,11 +171,13 @@ export function groupProjects(scan) {
 const GIT_HINTS = [
   [/Not possible to fast-forward/i, "diverged from origin: local commits are not on origin, push or rebase first"],
   [/refusing to merge unrelated histories/i, "origin has an unrelated history: a different repo answers behind this remote"],
-  [/Repository not found|Could not read from remote|does not appear to be a git repository/i, "origin not found: deleted, renamed or no access from this device"],
   [/needs merge|not uptodate\. Cannot merge|You have unmerged paths|unmerged files/i, "an unfinished merge or rebase is in progress, finish or abort it first"],
   [/would be overwritten by checkout/i, "untracked files here would be overwritten by the checkout"],
   [/Permission denied \(publickey\)|Authentication failed/i, "no git access from this device: ssh key or token missing"],
-  [/Could not resolve host|Network is unreachable|Connection timed out|Connection refused|Failed to connect/i, "no network access to the remote from this device"],
+  [/Could not resolve host|Network is unreachable|No route to host|(?:Connection|Operation) timed out|Connection refused|Failed to connect/i, "no network access to the remote from this device"],
+  [/Host key verification failed/i, "this device does not know the remote's host key yet: connect to it once with ssh"],
+  // Last: ssh ends every failure, whatever its reason, with "Could not read from remote repository".
+  [/Repository not found|Could not read from remote|does not appear to be a git repository/i, "origin not found: deleted, renamed or no access from this device"],
 ];
 export function explainGit(detail) {
   const text = String(detail || "");
@@ -293,13 +296,14 @@ const WORKTREE_FUNC =
   `[ "$gd" != "$common" ]; ); `;
 
 // Run a script on a device: locally for "" (or via the configured devbox when
-// this agent is a receiver), else over ssh.
+// this agent is a receiver), else over ssh. The device runs it in sh as well:
+// a login shell such as zsh stops at a pattern that matches nothing.
 function projectSshArgs(target, script) {
   return [
     "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes",
     "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C",
     "-o", "ControlPersist=120", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2",
-    target, script,
+    target, remoteShell(script),
   ];
 }
 
@@ -439,19 +443,22 @@ function scanScript(rootE) {
 // one-line call.
 const SYNC_FUNCS =
   `pz_r() { if [ -n "$4" ]; then printf 'PZZA_R\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; else printf 'PZZA_R\t%s\t%s\t%s\n' "$1" "$2" "$3"; fi; }; ` +
-  `pz_tail() { printf '%s' "$1" | grep -v '^hint:' | tail -n 3 | tr '\n' ' '; }; ` +
+  `pz_tail() { printf '%s' "$1" | LC_ALL=C grep -v -e '^hint:' -e '^$' -e '^Please make sure you have the correct access rights' -e '^and the repository exists' | tail -n 3 | LC_ALL=C tr '\n' ' ' | LC_ALL=C sed 's/ *$//'; }; ` +
   // pz_origin_issue ORIGIN OUTPUT classifies a failed ls-remote on its whole
   // output (the tail alone loses "Permission denied (publickey)" above
   // ssh's closing lines). Missing credentials come first: with prompts off,
   // https without a token says "could not read Username", ssh without a key
   // says "Permission denied (publickey)". "Repository not found" only means
-  // missing (or no access) once the device could authenticate. Sets
+  // missing (or no access) once the device could authenticate, and ssh ends
+  // with "Could not read from remote repository" when it never got there, so
+  // connection failures are told apart before it. Sets
   // pz_issue to sign-in, ssh-key, denied, missing or other, and
   // pz_issue_detail for the first two.
   `pz_origin_issue() { pz_issue_host="Git host"; case "$1" in *"://github.com/"*|*"://github.com:"*|*"@github.com:"*|*"@github.com/"*) pz_issue_host=GitHub;; esac; pz_issue_detail=; case "$2" in ` +
   `*"ermission denied (publickey"*) pz_issue=ssh-key; pz_issue_detail="$pz_issue_host SSH key needed on this device";; ` +
   `*"ould not read Username"*|*"ould not read Password"*|*"terminal prompts disabled"*|*"uthentication failed"*|*"nvalid username or password"*) pz_issue=sign-in; pz_issue_detail="$pz_issue_host sign-in needed on this device";; ` +
   `*"ermission denied"*) pz_issue=denied;; ` +
+  `*"ould not resolve"*|*"imed out"*|*"onnection refused"*|*"onnection closed"*|*"onnection reset"*|*"etwork is unreachable"*|*"o route to host"*|*"ost key verification failed"*) pz_issue=other;; ` +
   `*"ot found"*|*"does not appear"*|*"ould not read from remote"*) pz_issue=missing;; ` +
   `*) pz_issue=other;; esac; }; ` +
   // The selected baseline is deterministic. It deliberately ignores origin/HEAD
@@ -480,13 +487,13 @@ const SYNC_FUNCS =
   `if pz_busy "$d"; then if [ "$pz_busy_what" != - ]; then pz_r "$d" skipped "a terminal session is running $pz_busy_what in this folder; left alone"; return; fi; if [ -n "$(git -C "$d" status --porcelain --untracked-files=all 2>/dev/null)" ]; then pz_r "$d" skipped "uncommitted changes with a terminal session open in this folder; left alone"; return; fi; fi; ` +
   `if [ -n "$(git -C "$d" ls-files --unmerged)" ] || [ -f "$gitdir/MERGE_HEAD" ] || [ -f "$gitdir/CHERRY_PICK_HEAD" ] || [ -f "$gitdir/REVERT_HEAD" ] || [ -d "$gitdir/rebase-merge" ] || [ -d "$gitdir/rebase-apply" ]; then pz_r "$d" skipped "unfinished merge or rebase; left alone"; return; fi; ` +
   `was=$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null); before=$(git -C "$d" rev-parse HEAD 2>/dev/null); [ -n "$was" ] && [ -n "$before" ] || { pz_r "$d" skipped "could not read current checkout; left alone"; return; }; ` +
-  `if [ "$do_align" != 1 ]; then pz_r "$d" skipped "baseline alignment is off; $was left alone"; return; fi; ` +
-  `if [ "$was" = HEAD ]; then pz_r "$d" skipped "detached HEAD; selected baseline left alone"; return; fi; ` +
+  `if [ "$do_align" != 1 ]; then pz_r "$d" skipped "switching branches is off; $was left alone"; return; fi; ` +
+  `if [ "$was" = HEAD ]; then pz_r "$d" skipped "detached HEAD; left alone"; return; fi; ` +
   // The body runs up to three attempts: editors and file watchers rewriting
   // files mid-sync are retried, while deterministic states report immediately.
   `while [ "$pz_attempt" -lt 3 ]; do pz_attempt=$((pz_attempt + 1)); ` +
   `was=$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null); before=$(git -C "$d" rev-parse HEAD 2>/dev/null); [ -n "$was" ] && [ -n "$before" ] || { pz_r "$d" skipped "could not read current checkout; left alone"; return; }; ` +
-  `if [ "$was" = HEAD ]; then pz_r "$d" skipped "detached HEAD; selected baseline left alone"; return; fi; ` +
+  `if [ "$was" = HEAD ]; then pz_r "$d" skipped "detached HEAD; left alone"; return; fi; ` +
   // Park tracked and untracked work before checking whether the baseline is
   // current. A disabled stash is the caller's explicit decision to leave work
   // unresolved, never a reason to overwrite it.
@@ -505,7 +512,7 @@ const SYNC_FUNCS =
   // A clean checkout known to equal the advertised selected branch is a real
   // no-op. Dirty work has already been preserved above, so it is reported as a
   // successful informational stash instead.
-  `tracking=$(git -C "$d" rev-parse --verify --quiet "refs/remotes/origin/$pz_baseline" 2>/dev/null); if [ "$was" = "$pz_baseline" ] && [ "$before" = "$pz_remote_head" ] && [ "$tracking" = "$pz_remote_head" ]; then if [ -n "$stash_id" ]; then pz_r "$d" stashed "selected baseline $pz_baseline is current$stash_note"; else pz_r "$d" current "$pz_baseline"; fi; return; fi; ` +
+  `tracking=$(git -C "$d" rev-parse --verify --quiet "refs/remotes/origin/$pz_baseline" 2>/dev/null); if [ "$was" = "$pz_baseline" ] && [ "$before" = "$pz_remote_head" ] && [ "$tracking" = "$pz_remote_head" ]; then if [ -n "$stash_id" ]; then pz_r "$d" stashed "already on the latest $pz_baseline$stash_note"; else pz_r "$d" current "$pz_baseline"; fi; return; fi; ` +
   `if ! out=$(git -C "$d" fetch --quiet --prune origin 2>&1); then if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_r "$d" skipped "fetch keeps failing ($(pz_tail "$out")); left alone$stash_note"; return; fi; ` +
   `actual=$(git -C "$d" remote get-url origin 2>/dev/null); [ "$actual" = "$expected" ] || { pz_r "$d" skipped "origin changed during sync; left alone$stash_note"; return; }; ` +
   `pz_pick_tracking "$d" || { pz_r "$d" skipped "origin has neither development nor main branch after fetch; left alone$stash_note"; return; }; ` +
@@ -517,13 +524,13 @@ const SYNC_FUNCS =
   // are; the checked-out tip is still kept reachable before moving away.
   `target_tip=$(git -C "$d" rev-parse --verify --quiet "refs/heads/$pz_baseline" 2>/dev/null); if [ -n "$target_tip" ] && ! git -C "$d" merge-base --is-ancestor "$target_tip" "refs/remotes/origin/$pz_baseline" 2>/dev/null; then pz_ahead=$(git -C "$d" rev-list --count "refs/remotes/origin/$pz_baseline..$target_tip" 2>/dev/null) || pz_ahead=; pz_r "$d" skipped "local $pz_baseline has \${pz_ahead:-some} commit(s) not on origin; left alone (push or merge them first)$stash_note"; return; fi; ` +
   `if ! git -C "$d" merge-base --is-ancestor "$before" "refs/remotes/origin/$pz_baseline" 2>/dev/null; then pz_keep_ref "$d" "$before" source || { pz_r "$d" failed "could not verify recovery ref for current $was tip$stash_note"; return; }; fi; ` +
-  `if [ -n "$(git -C "$d" status --porcelain --untracked-files=all)" ]; then if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_r "$d" skipped "working files changed before baseline alignment; left alone$stash_note"; return; fi; ` +
+  `if [ -n "$(git -C "$d" status --porcelain --untracked-files=all)" ]; then if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_r "$d" skipped "files changed while syncing; left alone$stash_note"; return; fi; ` +
   // A merge, cherry-pick, revert or rebase started after the first check must
   // stop the alignment, never the working tree.
   `if [ -n "$(git -C "$d" ls-files --unmerged)" ] || [ -f "$gitdir/MERGE_HEAD" ] || [ -f "$gitdir/CHERRY_PICK_HEAD" ] || [ -f "$gitdir/REVERT_HEAD" ] || [ -d "$gitdir/rebase-merge" ] || [ -d "$gitdir/rebase-apply" ]; then pz_r "$d" skipped "unfinished merge or rebase; left alone$stash_note"; return; fi; ` +
-  `if ! out=$(git -C "$d" checkout --no-overwrite-ignore --quiet -B "$pz_baseline" "origin/$pz_baseline" 2>&1); then pz_checkout_err=$(pz_tail "$out"); case "$out" in *overwritten*|*"ocal changes"*|*"ntracked"*) if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_ignored_now=$(git -C "$d" ls-files --others --ignored --exclude-standard 2>/dev/null | head -n 1); if [ -n "$pz_ignored_now" ]; then pz_r "$d" skipped "checkout is blocked by local files (another program may be rewriting them, or ignored files collide with the incoming baseline); left alone$stash_note"; else pz_r "$d" skipped "working files keep changing before checkout; left alone$stash_note"; fi; return;; *"erge"*|*"ebase"*|*"herry-pick"*|*"evert"*|*"esolve your current index"*) pz_r "$d" skipped "unfinished merge or rebase; left alone$stash_note"; return;; *) pz_r "$d" failed "$pz_checkout_err$stash_note"; return;; esac; fi; ` +
-  `after=$(git -C "$d" rev-parse HEAD 2>/dev/null); if [ "$after" != "$pz_remote_head" ]; then if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_r "$d" failed "selected baseline changed during checkout$stash_note"; return; fi; ` +
-  `recovery_note="\${pz_recoveries:+; recovery refs: $pz_recoveries}"; if [ -n "$stash_id" ]; then pz_r "$d" stashed "selected baseline $pz_baseline aligned$recovery_note$stash_note"; elif [ "$was" != "$pz_baseline" ] || [ "$before" != "$after" ]; then pz_r "$d" updated "selected baseline $pz_baseline aligned to origin$recovery_note"; else pz_r "$d" current "$pz_baseline"; fi; return; done; }; ` +
+  `if ! out=$(git -C "$d" checkout --no-overwrite-ignore --quiet -B "$pz_baseline" "origin/$pz_baseline" 2>&1); then pz_checkout_err=$(pz_tail "$out"); case "$out" in *overwritten*|*"ocal changes"*|*"ntracked"*) if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_ignored_now=$(git -C "$d" ls-files --others --ignored --exclude-standard 2>/dev/null | head -n 1); if [ -n "$pz_ignored_now" ]; then pz_r "$d" skipped "checkout is blocked by local files (another program may be rewriting them, or ignored files collide with the incoming ones); left alone$stash_note"; else pz_r "$d" skipped "working files keep changing before checkout; left alone$stash_note"; fi; return;; *"erge"*|*"ebase"*|*"herry-pick"*|*"evert"*|*"esolve your current index"*) pz_r "$d" skipped "unfinished merge or rebase; left alone$stash_note"; return;; *) pz_r "$d" failed "$pz_checkout_err$stash_note"; return;; esac; fi; ` +
+  `after=$(git -C "$d" rev-parse HEAD 2>/dev/null); if [ "$after" != "$pz_remote_head" ]; then if [ "$pz_attempt" -lt 3 ]; then sleep 2; continue; fi; pz_r "$d" failed "$pz_baseline changed on the remote during checkout$stash_note"; return; fi; ` +
+  `recovery_note="\${pz_recoveries:+; recovery refs: $pz_recoveries}"; if [ -n "$stash_id" ]; then pz_r "$d" stashed "on the latest $pz_baseline$recovery_note$stash_note"; elif [ "$was" != "$pz_baseline" ] || [ "$before" != "$after" ]; then pz_r "$d" updated "on the latest $pz_baseline$recovery_note"; else pz_r "$d" current "$pz_baseline"; fi; return; done; }; ` +
   // `mkdir` is atomic, making independently requested Sync runs serialize per
   // repository without blocking unrelated checkouts. The owner PID plus traps
   // keep cancellation from wedging later Sync calls, while stale ownership is
@@ -641,6 +648,10 @@ async function copyEnv(rootE, src, dst, srcRel, rel, name, expected) {
   });
 }
 
+// Whether a clone's folder is the project's own, or the suffixed one planSync
+// gives it when another project holds that name on the device.
+const clonedAs = (rel, folder) => folder === rel || (folder.startsWith(`${rel}-`) && /^[2-9]$/.test(folder.slice(rel.length + 1)));
+
 // For every env file, the device with the newest copy is the source; every
 // other device that has (or just got) the repo and lacks that content is a
 // target. Returns { deviceId: [{ rel, name, from, status, detail }] }.
@@ -664,7 +675,7 @@ export function planEnvSync(scan, gitResults, opts = normalizeOptions(), scope =
         if (m) where.set(d.id, { rel: m.rel, envs: m.envs, device: d, sourceOnly: true });
         continue;
       }
-      const result = (gitResults.get(d.id) ?? []).find((r) => r.projectId === p.id && r.rel === (m?.rel ?? p.rel));
+      const result = (gitResults.get(d.id) ?? []).find((r) => r.projectId === p.id && (m ? r.rel === m.rel : clonedAs(p.rel, r.rel)));
       if (!result || !["cloned", "updated", "stashed", "current"].includes(result.status)) continue;
       if (m) where.set(d.id, { rel: m.rel, envs: m.envs, device: d });
       else if (result.status === "cloned") where.set(d.id, { rel: result.rel, envs: [], device: d });
@@ -994,9 +1005,10 @@ async function performSync(body, operation, { scan: scanDevices, run, copy, prob
       const results = [];
       for (const line of res.stdout.split("\n")) {
         if (!line.startsWith("PZZA_R\t")) continue;
-        const [, rel, status, detail, cause] = line.split("\t");
+        const [, rel, status, text, cause] = line.split("\t");
+        const detail = (text || "").replace(/\b(\S+) (more )?(commit|change)\(s\)/g, (_, count, more = "", noun) => `${count} ${more}${noun}${count === "1" ? "" : "s"}`);
         const step = d.plan.find((p) => p.rel === rel);
-        if (step) results.push({ projectId: step.projectId, rel, status, detail: status === "failed" ? explainGit(redact(detail || "")) : redact(detail || "") + (status === "cloned" && step.note ? step.note : ""), ...(SYNC_CAUSES.has(cause) ? { cause } : {}) });
+        if (step) results.push({ projectId: step.projectId, rel, status, detail: status === "failed" ? explainGit(redact(detail)) : redact(detail) + (status === "cloned" && step.note ? step.note : ""), ...(SYNC_CAUSES.has(cause) ? { cause } : {}) });
       }
       // A step that produced no report line (killed by the timeout, ssh dropped)
       // must not silently vanish from the summary.

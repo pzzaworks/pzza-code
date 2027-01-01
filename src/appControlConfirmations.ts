@@ -10,13 +10,15 @@ type SyncBehavior = Pick<SyncOptions, "cloneMissing" | "switchToDefault" | "stas
 /** One sync choice as the Sync projects dialog lists it: the Settings label and whether it is on. */
 export interface SyncStep {
   title: string;
+  /** What it means for the files on a device, in one short sentence. */
+  detail: string;
   on: boolean;
 }
 
 // The labels the Sync preferences page uses, so the dialogs read like Settings.
 const SYNC_TITLES = {
   cloneMissing: "Clone missing projects",
-  switchToDefault: "Align to the selected remote baseline",
+  switchToDefault: "Switch to the latest development or main",
   stashDirty: "Stash uncommitted changes",
   syncEnvs: "Sync env files",
 } as const;
@@ -24,19 +26,19 @@ const SYNC_TITLES = {
 /** What one sync does, choice by choice. */
 export function syncSteps(options: SyncBehavior): SyncStep[] {
   return [
-    { title: SYNC_TITLES.cloneMissing, on: options.cloneMissing },
-    { title: SYNC_TITLES.switchToDefault, on: options.switchToDefault },
+    { title: SYNC_TITLES.cloneMissing, detail: "A project on one device is cloned onto the others", on: options.cloneMissing },
+    { title: SYNC_TITLES.switchToDefault, detail: "Uses development where the remote has it, otherwise main", on: options.switchToDefault },
     // The device stashes only to align a checkout (pz_update_inner in server/lib/projects.js).
-    { title: SYNC_TITLES.stashDirty, on: options.stashDirty && options.switchToDefault },
-    { title: SYNC_TITLES.syncEnvs, on: options.syncEnvs },
+    { title: SYNC_TITLES.stashDirty, detail: "Your edits wait in the stash of their own project", on: options.stashDirty && options.switchToDefault },
+    { title: SYNC_TITLES.syncEnvs, detail: "The newest copy wins; replaced files are backed up", on: options.syncEnvs },
   ];
 }
 
 /** What every sync leaves as it is, whatever the choices (see SYNC_FUNCS in server/lib/projects.js). */
 export function syncSkips(options: Pick<SyncOptions, "switchToDefault">): string {
   return options.switchToDefault
-    ? "Skips busy checkouts, open ones with edits, worktrees, unfinished merges and unpushed main or development."
-    : "Skips busy checkouts, open ones with edits, worktrees and unfinished merges or rebases.";
+    ? "Left alone: projects a program is working in, edited ones with a session open, worktrees, unfinished merges, and a main or development with commits you have not pushed."
+    : "Left alone: projects a program is working in, edited ones with a session open, worktrees, and unfinished merges or rebases.";
 }
 
 const listNames = (names: readonly string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");

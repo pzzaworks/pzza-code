@@ -9,12 +9,14 @@ import path from "node:path";
 import net from "node:net";
 import { build } from "esbuild";
 import pty from "node-pty";
-import { PANE_HISTORY_ROWS, PaneModeRequestError, paneLines, paneLinesCommand, paneLinesRequest, paneMode, paneModeCommand, paneModeRequest, paneTarget } from "../lib/pane-mode.js";
+import { PANE_HISTORY_ROWS, PaneModeRequestError, SEARCH_HISTORY_ROWS, paneHistory, paneHistoryCommand, paneLines, paneLinesCommand, paneLinesRequest, paneMode, paneModeCommand, paneModeRequest, paneTarget } from "../lib/pane-mode.js";
 
 const run = (command, args, options = {}) => promisify(execFile)(command, args, { timeout: 5000, ...options });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const gateModule = await build({ entryPoints: [new URL("../../src/terminal/paneModeGate.ts", import.meta.url).pathname], bundle: true, format: "esm", write: false });
 const { createPaneModeGate } = await import(`data:text/javascript;base64,${Buffer.from(gateModule.outputFiles[0].text).toString("base64")}`);
+const searchModule = await build({ stdin: { contents: 'export * from "./paneHistory.ts"; export { compileQuery, matchLines, placeAgain } from "./terminalSearch.ts";', resolveDir: new URL("../../src/terminal", import.meta.url).pathname }, bundle: true, format: "esm", write: false });
+const { SEARCH_HISTORY_ROWS: APP_HISTORY_ROWS, compileQuery, historyLines, matchLines, placeAgain, screenLines, selectOnScreen } = await import(`data:text/javascript;base64,${Buffer.from(searchModule.outputFiles[0].text).toString("base64")}`);
 
 function socketEnvironment(t, socket) {
   const previous = process.env.PZZA_TMUX_SOCKET;
@@ -54,11 +56,12 @@ async function paneServer(t) {
   await tmux("send-keys", "-t", "=work:", "-l", "i=0; while [ $i -lt 60 ]; do echo line$i; i=$((i+1)); done");
   await tmux("send-keys", "-t", "=work:", "Enter");
   await waitForLine("line59");
-  const attach = async () => {
+  // `answers` are what this client's terminal says to tmux's questions.
+  const attach = async (answers = []) => {
     const env = { ...process.env, TERM: "xterm-256color" };
     delete env.TMUX;
     const client = pty.spawn("tmux", ["-N", "-S", socket, "attach", "-t", "=work"], { name: "xterm-256color", cols: 80, rows: 24, env });
-    client.onData(() => {});
+    client.onData((data) => { for (const [question, answer] of answers) if (data.includes(question)) client.write(answer); });
     clients.push(client);
     const end = Date.now() + 5000;
     while (!(await tmux("list-clients", "-F", "#{client_name}")).stdout.trim()) {
@@ -70,6 +73,24 @@ async function paneServer(t) {
   const inMode = async () => (await tmux("display-message", "-p", "-t", "=work:", "#{pane_in_mode}")).stdout.trim() === "1";
   return { root, socket, tmux, attach, inMode, screen, waitForLine };
 }
+
+test("a tile's answers let tmux pass an Escape on at once, apart from what follows it", async (t) => {
+  const { root, tmux, attach } = await paneServer(t);
+  const log = path.join(root, "keys");
+  const keys = "process.stdin.setRawMode(true); process.stdin.on('data', (data) => require('fs').appendFileSync(process.argv[1], Date.now() + ' ' + JSON.stringify(String(data)) + '\\n')); console.log('reading')";
+  await tmux("respawn-pane", "-k", "-t", "=work:", process.execPath, "-e", keys, log);
+  const client = await attach([["\x1b[c", "\x1b[?1;2c"], ["\x1b[>c", "\x1b[>0;276;0c"], ["\x1b[>q", "\x1bP>|PzzaCode\x1b\\"], ["\x1b[?2026$p", "\x1b[?2026;0$y"],
+    ["\x1b]10;?", "\x1b]10;rgb:bfbf/bdbd/b6b6\x1b\\"], ["\x1b]11;?", "\x1b]11;rgb:0b0b/0e0e/1414\x1b\\"], ["\x1b[14t", "\x1b[4;480;640t"]]);
+  await pause(1500);
+  const at = Date.now();
+  client.write("\x1b");
+  await pause(200);
+  client.write("x");
+  await pause(700);
+  const got = (await readFile(log, "utf8")).trim().split("\n").map((line) => [Number(line.slice(0, line.indexOf(" "))) - at, JSON.parse(line.slice(line.indexOf(" ") + 1))]);
+  assert.deepEqual(got.map(([, key]) => key), ["\x1b", "x"]);
+  assert.ok(got[0][0] < 150, `${got[0][0]} ms`);
+});
 
 // What a wheel-up over the pane sends with mouse reporting on.
 const WHEEL_UP = "\x1b[<64;10;5M";
@@ -247,6 +268,87 @@ test("pane line requests are validated strictly and capture a bounded history wi
   for (const body of invalid) assert.throws(() => paneLinesRequest(body), PaneModeRequestError, JSON.stringify(body));
   assert.equal(paneLinesCommand("it's $(touch x)", 3, "devbox"), `tmux -u capture-pane -p -S -${PANE_HISTORY_ROWS} -t '=it'\\''s $(touch x):3'`);
   assert.doesNotMatch(paneLinesCommand("work", undefined, "devbox"), / -J/);
+});
+
+test("a search finds a line far above the screen, in the row it stands in", { timeout: 20000 }, async (t) => {
+  const pane = await paneServer(t);
+  socketEnvironment(t, pane.socket);
+  const width = Number((await pane.tmux("display-message", "-p", "-t", "=work:", "#{pane_width}")).stdout);
+  // A long line over several rows, one whose wide character does not fit at
+  // the end of a row, and one that ends in a row of blanks.
+  const long = `${"x".repeat(width * 2)} deep-target`;
+  const wide = `${"y".repeat(width - 1)}日本 wide-target`;
+  const blank = `${"z".repeat(width)}${" ".repeat(5)}`;
+  const file = path.join(pane.root, "fill");
+  await writeFile(file, `${long}\n${wide}\n${blank}\n\nafter-target\n${Array.from({ length: 300 }, (_, index) => `row${index}`).join("\n")}\n`);
+  await pane.tmux("send-keys", "-t", "=work:", "-l", `clear; cat '${file}'`);
+  await pane.tmux("send-keys", "-t", "=work:", "Enter");
+  await pane.waitForLine("row299");
+  const lines = historyLines((await paneHistory({ name: "work", host: "" })).text);
+  const find = async (query) => (await matchLines("work", lines, compileQuery(query, false), 10)).matches;
+  const rows = (await pane.tmux("capture-pane", "-p", "-S", "-", "-t", "=work:")).stdout.split("\n");
+  for (const query of ["deep-target", "wide-target", "after-target", "row150"]) {
+    const [match, ...more] = await find(query);
+    assert.deepEqual(more, [], query);
+    assert.equal(rows[match.row].slice(match.col, match.col + match.length), query, query);
+    assert.equal(match.rowText.trimEnd(), rows[match.row], query);
+  }
+  assert.ok((await find("deep-target"))[0].text.startsWith("xxx"), "the line comes back whole");
+  // With more matches than fit, the newest are kept, newest first.
+  const many = await matchLines("work", lines, compileQuery("row", false), 3);
+  assert.deepEqual([many.capped, ...many.matches.map((match) => match.text)], [true, "row299", "row298", "row297"]);
+  const twice = await matchLines("work", [{ text: "a b a", row: 0, starts: [0] }], compileQuery("a", false), 1);
+  assert.deepEqual(twice.matches.map((match) => match.col), [4]);
+  await assert.rejects(paneHistory({ name: "missing", host: "" }));
+  // Both sides agree on how far back is read, and the name stays one word.
+  assert.equal(APP_HISTORY_ROWS, SEARCH_HISTORY_ROWS);
+  assert.match(paneHistoryCommand("it's $(touch x)", 3, "devbox"), /^tmux -u display-message -p -t '=it'\\''s \$\(touch x\):3' /);
+});
+
+test("a match is found again after the terminal changed its width", async () => {
+  const at = (width) => {
+    let row = 0;
+    return ["same", "a long line with the target in it", "same", "end"].map((text) => {
+      const starts = Array.from({ length: Math.ceil(text.length / width) }, (_, index) => index * width);
+      const line = { text, row, starts };
+      row += starts.length;
+      return line;
+    });
+  };
+  const [target] = (await matchLines("work", at(80), compileQuery("target", false), 5)).matches;
+  assert.deepEqual([target.row, target.col], [1, 21]);
+  assert.deepEqual(placeAgain(target, at(10)), { row: 3, rowText: " target in", col: 1, length: 6 });
+  const same = (await matchLines("work", at(80), compileQuery("same", false), 5)).matches;
+  assert.deepEqual(same.map((match) => placeAgain(match, at(10)).row), [5, 0], "of two lines that say the same, the nearest");
+  assert.equal(placeAgain({ ...target, text: "gone" }, at(10)), null);
+});
+
+test("a history longer than what is read still counts its rows from the oldest", () => {
+  const kept = Array.from({ length: SEARCH_HISTORY_ROWS + 2 }, (_, index) => `line${index}`);
+  const lines = historyLines([`${SEARCH_HISTORY_ROWS + 500}\t2`, ...kept, ...kept].join("\n"));
+  assert.equal(lines.length, kept.length);
+  assert.deepEqual(lines[0], { text: "line0", row: 500, starts: [0] });
+  assert.equal(lines.at(-1).row, SEARCH_HISTORY_ROWS + 501);
+  assert.throws(() => historyLines("no server running"));
+});
+
+test("a match is selected where the screen shows it, past wide characters and not in what a narrower terminal left behind", () => {
+  // Rows as the terminal keeps them: one cell a column, wide characters two.
+  const cells = (text) => [...text].flatMap((character) => (/[\u3000-\u9fff]/.test(character) ? [[character, 2], ["", 0]] : [[character, 1]]));
+  const row = (text, isWrapped = false) => {
+    const all = cells(text);
+    return { isWrapped, getCell: (x) => all[x] && { getChars: () => all[x][0], getWidth: () => all[x][1] },
+      translateToString: (trim, from = 0, to = all.length) => { const shown = all.slice(from, to).map(([character]) => character).join(""); return trim ? shown.trimEnd() : shown; } };
+  };
+  const term = (rows, cols) => { const picked = []; return { picked, cols, rows: rows.length, select: (...args) => picked.push(args), buffer: { active: { baseY: 0, length: rows.length, getLine: (at) => rows[at] } } }; };
+  const narrow = term([row("short     hidden-target"), row("one two thr"), row("ee", true)], 10);
+  assert.deepEqual(screenLines(narrow).map((line) => line.text), ["short", "one two thee"]);
+  const screen = term([row("other"), row("日本 target"), row("target")], 20);
+  assert.equal(selectOnScreen(screen, 1, { rowText: "日本 target", col: 3, length: 6 }, false), true);
+  assert.deepEqual(screen.picked.pop(), [5, 1, 6]);
+  assert.equal(selectOnScreen(screen, 0, { rowText: "target", col: 0, length: 6 }, false), false);
+  assert.equal(selectOnScreen(screen, 3, { rowText: "target", col: 0, length: 6 }, true), true);
+  assert.deepEqual(screen.picked.pop(), [0, 2, 6]);
 });
 
 test("pane lines hold the bounded history right above the visible rows", { timeout: 20000 }, async (t) => {

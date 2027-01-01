@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
@@ -20,6 +20,7 @@ import {
 import { AsciiBackdrop } from "../ui/AsciiBackdrop";
 import { ConfirmationHost } from "../ui/ConfirmDialog";
 import { ContextMenu } from "../ui/ContextMenu";
+import { moveInMenu, useMenuFocus } from "../ui/menuKeyboard";
 import { Modal } from "../ui/Modal";
 import { Tooltip } from "../ui/Tooltip";
 import { useWorkspaceIconSet, workspaceIcon } from "../workspaceIcons";
@@ -177,6 +178,8 @@ function useFullscreen(): boolean {
 
 function ReattachMenu({ tileId, onMove }: { tileId: string; onMove: (workspaceId: string) => void }) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useMenuFocus(anchor !== null, menu);
   const workspaces = useStore((state) => state.workspaces);
   const current = useStore((state) => {
     const tile = sessionTileById(state.tiles, tileId);
@@ -212,7 +215,8 @@ function ReattachMenu({ tileId, onMove }: { tileId: string; onMove: (workspaceId
     </button>
     {anchor ? createPortal(
       <div className="layout-pop-backdrop pzza-portal" onMouseDown={() => setAnchor(null)}>
-        <div className="menu layout-pop tile-window-reattach" role="menu" style={{ right: window.innerWidth - anchor.right, top: anchor.bottom + 6 }} onMouseDown={(event) => event.stopPropagation()}>
+        <div ref={menu} className="menu layout-pop tile-window-reattach" role="menu" aria-label="Reattach to" tabIndex={-1} style={{ right: window.innerWidth - anchor.right, top: anchor.bottom + 6 }}
+          onMouseDown={(event) => event.stopPropagation()} onKeyDown={moveInMenu}>
           <div className="menu-head-title">Reattach to</div>
           {workspaces.map((workspace) => {
             const Icon = workspaceIcon(workspace.icon);
@@ -253,7 +257,7 @@ function TileWindow({ tileId }: { tileId: string }) {
       ? <div className="tile-window-empty" data-tauri-drag-region>{synced ? "This session is no longer open." : null}</div>
       : <main className="canvas tile-window-canvas">
         {/* The grid's empty state (and its New Session) never shows here: without its tile the window shows the line above. */}
-        <Canvas onNewSession={() => {}} windowTile={{ tileId, actions: <ReattachMenu tileId={tileId} onMove={setMoveTo} /> }} />
+        <Canvas windowTile={{ tileId, actions: <ReattachMenu tileId={tileId} onMove={setMoveTo} /> }} />
       </main>}
     <Modal open={!!moveTarget} onClose={() => setMoveTo(null)} title="Move session" size="sm">
       {moveTarget ? <>

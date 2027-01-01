@@ -67,7 +67,7 @@ export function sessionDisplayName(
 // active: producing output right now (blinking green, legacy activity signal)
 // notify: unread terminal notification (solid green)
 // failed: the pty exited (red)
-export type TileStatus = "idle" | "active" | "notify" | "failed";
+export type TileStatus = "idle" | "active" | "failed";
 
 // Full-screen programs that redraw constantly: their output says nothing
 // about work being done.

@@ -206,12 +206,20 @@ function remoteExpr(p) {
   return shQuote(p);
 }
 
+// Sets $p for a path in "$e" that does not exist, which the tools of macOS do
+// not resolve: its nearest folder that does, resolved, and the rest as written.
+// readlink gives that folder its name on the disk, so .SSH stays .ssh for
+// SENSITIVE_CASE. Under a file or a dangling link $p stays empty: refused.
+const RESOLVE_MISSING =
+  `[ -n "$p" ] || { d=$e; t=; while [ -n "$d" ] && [ ! -e "$d" ] && [ ! -L "$d" ]; do case "\${d##*/}" in ""|.) ;; *) t="/\${d##*/}$t";; esac; d=\${d%/*}; done; ` +
+  `[ ! -d "\${d:-/}" ] || { d=$(readlink -f -- "\${d:-/}" 2>/dev/null) && [ -n "$d" ] && p="\${d%/}$t"; }; }; `;
+
 // Shell prelude: sets $p to the resolved path if it is inside $HOME, else prints
 // a marker and exits, so every remote command after it can trust "$p".
 export function remoteGuard(p, { listOnly = false } = {}) {
-  const e = remoteExpr(p);
   return (
-    `h=$(cd ~ && pwd -P); p=$(realpath -m -- ${e} 2>/dev/null || readlink -f -- ${e} 2>/dev/null); ` +
+    `h=$(cd ~ && pwd -P); e=${remoteExpr(p)}; p=$(realpath -m -- "$e" 2>/dev/null || readlink -f -- "$e" 2>/dev/null); ` +
+    RESOLVE_MISSING +
     `case "$p" in "$h"|"$h"/*) ;; *) echo PZZA_DENIED; exit 3;; esac; ` +
     `r="\${p#"$h"/}"; ` +
     (listOnly ? "" : SENSITIVE_CASE)

@@ -58,7 +58,9 @@ function _createMdxContent(props) {
       id: "start-several-at-once-from-tasks",
       children: "Start several at once from Tasks"
     }), "\n", _jsx(TaskModesDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Open Tasks from the menu bar (", _jsx(Kbd, {
+      children: ["Open ", _jsx(_components.strong, {
+        children: "Tasks"
+      }), " in the top bar (", _jsx(Kbd, {
         children: "⇧⌘T"
       }), "), press ", _jsx(_components.strong, {
         children: "New task"
@@ -83,8 +85,10 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.p, {
       children: "With five agents running, the hard part is noticing which one stopped."
     }), "\n", _jsxs(_components.ul, {
-      children: ["\n", _jsx(_components.li, {
-        children: "A tile's status dot turns green when its session is waiting on you."
+      children: ["\n", _jsxs(_components.li, {
+        children: ["A tile gets a frame and the words ", _jsx(_components.strong, {
+          children: "Needs you"
+        }), " when its session is waiting on you."]
       }), "\n", _jsxs(_components.li, {
         children: ["An approval prompt in a hidden tile or another workspace shows up in ", _jsx(_components.a, {
           href: "/docs/notifications",

@@ -86,8 +86,7 @@ const isExtraKey = (key: string): key is ExtraKey => Object.prototype.hasOwnProp
 export function editorLanguageKey(path: string): EditorLanguageKey | null {
   const name = (path.replace(/\/+$/, "").split("/").pop() ?? "").toLowerCase();
   if (!name) return null;
-  const named = FILE_NAMES[name];
-  if (named) return named;
+  if (Object.hasOwn(FILE_NAMES, name)) return FILE_NAMES[name];
   if (/^(docker|container)file[.-]/.test(name)) return "dockerfile";
   if (/^\.env(\..+)?$/.test(name)) return "properties";
   if (/^(makefile|gnumakefile)[.-]/.test(name)) return "sh";
@@ -95,8 +94,7 @@ export function editorLanguageKey(path: string): EditorLanguageKey | null {
   const dot = name.lastIndexOf(".");
   if (dot <= 0 && !name.startsWith(".")) return null;
   const ext = name.slice(dot + 1);
-  const alias = EXTENSIONS[ext];
-  if (alias) return alias;
+  if (Object.hasOwn(EXTENSIONS, ext)) return EXTENSIONS[ext];
   if (hasLangKey(ext)) return ext;
   return null;
 }

@@ -278,7 +278,7 @@ mark() { printf '\\036%s\\n' "$1"; }
 cd -P -- "$1" 2>/dev/null || exit 3
 if top=$(git rev-parse --show-toplevel 2>/dev/null); then
   mark top; printf '%s\\n' "$top"
-  mark branch; git symbolic-ref --short -q HEAD 2>/dev/null
+  mark branch; git symbolic-ref -q HEAD 2>/dev/null | sed 's|^refs/heads/||'
   mark last; git log -1 --format='%h %s' 2>/dev/null | head -c 400
   if up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
     mark upstream; printf '%s\\n' "$up"

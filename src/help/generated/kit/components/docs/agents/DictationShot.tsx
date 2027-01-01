@@ -10,7 +10,7 @@
  * it by hand; any click or keystroke in the scene ends the loop.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, EyeOff, FileCode, FolderGit2, FolderInput, History, Maximize2, Mic, PictureInPicture2, Square, X } from "lucide-react";
+import { Ellipsis, FileCode, FolderGit2, Globe, History, Maximize2, Mic, Square, X } from "lucide-react";
 import { AgentMark, Brand, Term, TileStrip, TopBar, Window } from "../../home/AppUI";
 import { AnsiScreen } from "../../home/ansi";
 import { Shot } from "../../home/Chrome";
@@ -119,10 +119,11 @@ function DictationTile() {
     } else setPhase("idle");
   };
 
-  // Header actions in the app's order and groups: input | Git | session | view | close.
+  // Header actions in the app's order and groups: input | Git | view | close.
   const actions: { id: string; group: string; button: ReactNode }[] = [
     { id: "mic", group: "input", button: <DictationButton phase={phase} level={level} voice={level > 0.1} onClick={click} /> },
     { id: "code", group: "input", button: <HeadButton title="Code editor"><FileCode size={13} /></HeadButton> },
+    { id: "page", group: "input", button: <HeadButton title="Show page"><Globe size={13} /></HeadButton> },
     {
       id: "worktrees",
       group: "git",
@@ -141,11 +142,8 @@ function DictationTile() {
         </HeadButton>
       ),
     },
-    { id: "move", group: "session", button: <HeadButton title="Move to a workspace or device, or hand over to another agent or account"><FolderInput size={13} /></HeadButton> },
-    { id: "detach", group: "session", button: <HeadButton title="Detach into its own window"><PictureInPicture2 size={13} /></HeadButton> },
-    { id: "duplicate", group: "session", button: <HeadButton title="Duplicate session"><Copy size={13} /></HeadButton> },
     { id: "fullscreen", group: "view", button: <HeadButton title="Maximize (double-click the header)" label="Maximize"><Maximize2 size={13} /></HeadButton> },
-    { id: "hide", group: "view", button: <HeadButton title="Hide (keeps running)"><EyeOff size={13} /></HeadButton> },
+    { id: "more", group: "view", button: <HeadButton title="More" label="More actions"><Ellipsis size={14} /></HeadButton> },
     { id: "close", group: "close", button: <HeadButton title="Terminate" danger><X size={14} /></HeadButton> },
   ];
 

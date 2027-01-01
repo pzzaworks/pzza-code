@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Trash2 } from "lucide-react";
 import { isSessionTile, useStore } from "../../state/store";
 import { deviceHost, type Device } from "../../devices";
+import { useDeviceHub } from "../../state/deviceHub";
 import { killSession, scanDevice } from "../../serverApi";
 import type { RemoteSession } from "../../connection";
-import { sessionAge, sessionDisplayName } from "../../sessionMeta";
+import { QUICK_CHAT_SESSION, sessionAge, sessionDisplayName } from "../../sessionMeta";
+import { ALL_WORKSPACE_ID, tileWorkspaceId } from "../../workspaces";
 import { visibleInterval } from "../../visibility";
 import { confirmEditorDiscard } from "../../editorChanges";
 import { confirmAction } from "../../ui/ConfirmDialog";
@@ -12,14 +14,14 @@ import { IconButton } from "../../ui/IconButton";
 import { LiveSessionIcon } from "../../ui/LiveSessionIcon";
 import { Select } from "../../ui/Select";
 
-// Every tmux session on one device, even ones this app never opened: add one
-// to a workspace, move it, or end it. Scanned while the page shows it, and
+// Every tmux session on one device, even ones this app never opened: open one,
+// choose its workspace, or end it. Scanned while the page shows it, and
 // again whenever the app's sessions change on that device.
 
 interface ScanState { loading: boolean; sessions: RemoteSession[]; error: string | null }
 
-// The app's own window-view sessions stay out of the list.
-const visible = (sessions: readonly RemoteSession[]) => sessions.filter((session) => !session.name.startsWith("pzza-v-"));
+// The app's own sessions stay out of the list: its window views and Quick Chat, which has its own window.
+const visible = (sessions: readonly RemoteSession[]) => sessions.filter((session) => !session.name.startsWith("pzza-v-") && session.name !== QUICK_CHAT_SESSION);
 
 export function useDeviceSessions(device: Device, active: boolean) {
   const host = deviceHost(device);
@@ -48,7 +50,14 @@ export function useDeviceSessions(device: Device, active: boolean) {
   return { ...scan, rescan: run };
 }
 
-export function DeviceSessions({ device, active }: { device: Device; active: boolean }) {
+export function DeviceSessions({ device, active, title, limit, onAll }: {
+  device: Device;
+  active: boolean;
+  title?: string;
+  /** Lists only this many, the newest first, with a way to all of them. */
+  limit?: number;
+  onAll?: () => void;
+}) {
   const host = deviceHost(device);
   const { loading, sessions, error, rescan } = useDeviceSessions(device, active);
   const tiles = useStore((s) => s.tiles);
@@ -59,13 +68,27 @@ export function DeviceSessions({ device, active }: { device: Device; active: boo
   const openSession = useStore((s) => s.openSession);
   const assignSession = useStore((s) => s.assignSession);
   const closeTile = useStore((s) => s.closeTile);
+  const revealTile = useStore((s) => s.revealTile);
+  const activeWorkspaceId = useStore((s) => s.activeWorkspaceId);
+  const defaultWorkspaceId = useStore((s) => s.defaultWorkspaceId);
   const [ending, setEnding] = useState<string | null>(null);
   const [endError, setEndError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   // Relative times ("3m") only tick while the window is visible.
   useEffect(() => (active ? visibleInterval(() => setNow(Date.now()), 30_000) : undefined), [active]);
 
-  const options = [{ value: "", label: "Add to workspace..." }, ...workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name }))];
+  const shown = limit ? [...sessions].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).slice(0, limit) : sessions;
+  const options = workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name }));
+  // Brings the session in front: its tile where it is, or a new one in the workspace on screen.
+  const show = (session: string, tileId: string, isOpen: boolean) => {
+    if (!isOpen) {
+      assignSession(tileId, activeWorkspaceId === ALL_WORKSPACE_ID ? defaultWorkspaceId : activeWorkspaceId);
+      openSession(session, undefined, host);
+    }
+    revealTile(tileId);
+    useDeviceHub.getState().closeHub();
+    window.dispatchEvent(new Event("pzza-notification-terminal"));
+  };
   const end = async (session: string) => {
     if (ending) return;
     const tileId = host ? `${host}::${session}` : session;
@@ -93,6 +116,7 @@ export function DeviceSessions({ device, active }: { device: Device; active: boo
 
   return <>
     <div className="dv-card-tools">
+      {title ? <h3>{title}</h3> : null}
       <span className="dv-muted">{loading ? "Scanning…" : error ? "Could not scan" : `${sessions.length} session${sessions.length === 1 ? "" : "s"}`}</span>
       <IconButton icon={RefreshCw} size={13} title={`Scan ${device.name} again`} loading={loading} onClick={rescan} />
     </div>
@@ -100,9 +124,10 @@ export function DeviceSessions({ device, active }: { device: Device; active: boo
     {endError ? <p className="dv-error" role="alert">{endError}</p> : null}
     {!loading && !error && sessions.length === 0 ? <p className="dv-empty">No tmux sessions on this device.</p> : null}
     {sessions.length ? <ul className="dv-list">
-      {sessions.map((session) => {
+      {shown.map((session) => {
         const tileId = host ? `${host}::${session.name}` : session.name;
-        const isOpen = tiles.some((tile) => tile.id === tileId);
+        const tile = tiles.find((item) => item.id === tileId);
+        const isOpen = !!tile;
         return <li key={session.name} className="dv-list-row">
           <span className="dv-list-icon"><LiveSessionIcon session={session.name} host={host} size={13} /></span>
           <span className="dv-list-main">
@@ -112,12 +137,14 @@ export function DeviceSessions({ device, active }: { device: Device; active: boo
             </span>
           </span>
           <span className="dv-list-select">
-            <Select value={sessionWs[tileId] ?? ""} options={options} placeholder={isOpen ? "Move..." : "Add..."}
-              onChange={(workspaceId) => { if (!workspaceId) return; openSession(session.name, undefined, host); assignSession(tileId, workspaceId); }} />
+            <Select value={tile ? tileWorkspaceId({ sessionWs, defaultWorkspaceId }, tile) : ""} options={options} placeholder="Add to workspace..." ariaLabel={`Workspace of ${session.name}`}
+              onChange={(workspaceId) => { openSession(session.name, undefined, host); assignSession(tileId, workspaceId); }} />
           </span>
+          <button type="button" className="btn btn-sm" aria-label={`${isOpen ? "Show" : "Open"} ${session.name}`} title={isOpen ? "Go to its tile" : "Open it in the workspace on screen"} onClick={() => show(session.name, tileId, isOpen)}>{isOpen ? "Show" : "Open"}</button>
           <IconButton icon={Trash2} size={13} danger title={`End ${session.name}`} loading={ending === session.name} onClick={() => void end(session.name)} />
         </li>;
       })}
     </ul> : null}
+    {onAll && shown.length < sessions.length ? <button type="button" className="btn btn-sm dv-list-all" onClick={onAll}>Show all {sessions.length}</button> : null}
   </>;
 }

@@ -30,11 +30,15 @@ function agentToken() {
   }
 }
 
+// The app may ask the user first, who has a few minutes to answer
+// (CONFIRM_MS in server/lib/app-control.js) on top of the command's own time.
+const TIMEOUT_MS = { "/git/protect": 60_000, "/mcp/repair": 50_000, "/app/control/command": 210_000 };
+
 async function api(p, opts) {
   const token = agentToken();
   const headers = { ...(opts && opts.headers ? opts.headers : {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${p}`, { ...(opts || {}), headers, redirect: "error", signal: AbortSignal.timeout(p === "/git/protect" ? 60000 : p === "/mcp/repair" ? 50000 : 30000) });
+  const res = await fetch(`${BASE}${p}`, { ...(opts || {}), headers, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS[p] ?? 30_000) });
   const text = await res.text();
   if (!res.ok) throw responseError(res.status, text);
   try {

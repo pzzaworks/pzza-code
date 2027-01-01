@@ -46,6 +46,7 @@ interface Props {
 export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings, onAddDevice, onLeave }: Props) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("devices");
+  const pageOpen = useDeviceHub((state) => state.open);
   const [portsLoading, setPortsLoading] = useState(false);
   const hasRemote = useStore((state) => hasRemoteDevice(state.devices));
   const rdpBusy = useRdpConnection((state) => state.busy);
@@ -70,7 +71,7 @@ export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings,
   const label = [syncing ? "Sync in progress" : null, forwardedLabel].filter(Boolean).join(", ");
   return <div className="toolbar-action-status">
     <Dropdown icon={HardDrive} title="Devices" controlId="devices" tourId="devices" width={420} align="end" panelClassName="devices-menu-panel"
-      loading={rdpBusy || (view === "ports" && portsLoading)} controlledOpen={open} onOpenChange={changeOpen} onWarm={warmDeviceMeters}
+      loading={rdpBusy || (view === "ports" && portsLoading)} controlledOpen={open} lit={pageOpen} onOpenChange={changeOpen} onWarm={warmDeviceMeters}
       badgeLabel={label ? `Devices: ${label}` : undefined}>
       {(close, isOpen) => {
         const leave = () => { close(); onLeave(); };

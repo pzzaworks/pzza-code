@@ -1,10 +1,13 @@
 /* The Bots window (BotsWindow.tsx). The split itself is ui/SplitWindow.css; a
    run's colors are the Tasks tones, so a state looks the same in both. */
 .sw-main > .bot-form { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.bots-page { display: flex; flex-direction: column; gap: 24px; max-width: 860px; margin: 0 auto; padding: 24px 28px 64px; }
+.bots-page { display: flex; flex-direction: column; gap: 22px; padding: 16px 24px 40px; }
 .bot-heading { margin: 0 0 8px; font-size: var(--fs-md); font-weight: 600; }
 .bot-none, .bot-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
 .bot-field > .bot-note { margin-top: 8px; }
+.bot-form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 10px 24px; border-top: 1px solid var(--divider); }
+.bot-form-foot > .tw-form-hint { margin-right: auto; min-width: 0; }
+@media (max-width: 720px) { .bot-form-foot { padding: 12px 16px; } }
 .bot-note:empty { display: none; }
 .bot-background { display: flex; align-items: flex-start; gap: 12px; }
 .bot-background p { margin: 0; font-size: var(--fs-md); }
@@ -13,27 +16,29 @@
 .bot-note button { padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 /* ------------------------------------------------------------------ rail */
-.bot-row { grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; row-gap: 0; align-items: center; padding-block: 7px; }
+.bots-window .sw-rail-head > .btn { gap: 16px; padding-left: 17px; }
+.bot-row { grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 0; align-items: center; padding-block: 7px; }
 .bot-row-place { min-height: 40px; margin-bottom: 6px; }
 .bot-row-place .bot-row-face { grid-row: 1; }
 .sw-rail-foot { padding: 8px; border-top: 1px solid var(--divider); }
 .bot-row-face { grid-row: 1 / 3; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .bot-row-name { overflow: hidden; font-size: var(--fs-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.bot-row-doing { overflow: hidden; line-height: 1.4; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.bot-row-time { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.bot-row-doing { grid-column: 2 / -1; overflow: hidden; line-height: 1.4; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 .bot-row.is-waiting .bot-row-doing { color: var(--warning); }
 
 .bot-name-title input { width: 100%; padding: 0 0 3px; border: 0; border-bottom: 1px solid var(--hairline-strong); background: transparent; color: var(--text); font: inherit; outline: none; }
 .bot-name-title input:focus { border-bottom-color: var(--accent); }
 .bot-name-title input::placeholder { color: var(--muted); }
 
-.bots-welcome > .sw-stage { flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; min-height: 330px; padding-bottom: 32px; text-align: center; }
+.bots-welcome > .sw-stage { flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; min-height: 268px; padding-bottom: 20px; text-align: center; }
 .bots-welcome-cast { display: flex; align-items: flex-end; gap: 26px; margin-bottom: 22px; }
-.bots-welcome h2 { margin: 0; font-size: 26px; font-weight: 650; line-height: 1.2; text-wrap: balance; }
+.bots-welcome h2 { margin: 0; font-size: var(--fs-display); font-weight: 650; line-height: 1.2; text-wrap: balance; }
 .bots-welcome .sw-stage p { max-width: 52ch; margin: 10px 0 20px; color: var(--text); font-size: var(--fs-lg); line-height: 1.5; text-wrap: pretty; }
-.bots-welcome > .bot-heading { max-width: 804px; margin: 24px auto 6px; padding: 0 28px; }
-.bot-recipes { max-width: 804px; margin: 0 auto; padding: 0 16px 32px; list-style: none; }
+.bots-welcome > .bot-heading { margin: 16px 0 4px; padding: 0 24px; }
+.bot-recipes { margin: 0; padding: 0 12px 20px; list-style: none; }
 .bot-recipes li + li { border-top: 1px solid var(--divider); }
-.bot-recipes button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 13px 12px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.bot-recipes button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .bot-recipes button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .bot-recipes button > span:nth-child(2) { display: grid; flex: 1; gap: 2px; min-width: 0; font-size: var(--fs-md); }
 .bot-recipes button > span:nth-child(2) > span { color: var(--muted); }
@@ -41,7 +46,7 @@
 
 /* ----------------------------------------------------------------- today */
 .bots-today-head { display: flex; align-items: flex-start; gap: 8px; }
-.bots-today-head h2 { margin: 0; font-size: 24px; font-weight: 650; line-height: 1.2; }
+.bots-today-head h2 { margin: 0; font-size: var(--fs-display); font-weight: 650; line-height: 1.2; }
 .bots-today-head p { margin: 5px 0 0; color: var(--muted); font-size: var(--fs-md); }
 .bot-day { --lane-name: 116px; position: relative; padding-bottom: 4px; }
 /* Now, straight through every lane. */
@@ -110,11 +115,10 @@
   .bot-year { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 22px 18px; }
 }
 /* The crew stands at the foot of the banner, close enough to be one. */
-.bots-today-stage { min-height: 196px; }
+.bots-today-stage { min-height: 132px; }
 .bots-cast { display: flex; flex: 0 0 auto; align-items: flex-end; gap: 6px; margin-bottom: -8px; }
-.bots-cast button, .bot-self { display: inline-flex; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; cursor: pointer; transition: transform 0.16s ease-out; }
-.bots-cast button:hover, .bot-self:hover { transform: translateY(-4px); }
-.bot-self { flex: 0 0 auto; margin: 0 -4px -10px -8px; }
+.bots-cast button { display: inline-flex; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; cursor: pointer; transition: transform 0.16s ease-out; }
+.bots-cast button:hover { transform: translateY(-4px); }
 
 /* ----------------------------------------------------------------- lines */
 .bot-lines { margin: 0; padding: 0; border-top: 1px solid var(--divider); list-style: none; }
@@ -130,28 +134,14 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-line .usage-dot { flex: 0 0 auto; }
 .bot-more { margin-top: 8px; padding: 4px 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .bot-more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-/* What it did: your words quiet on one line, its answer to read under them. */
-.bot-lines > .bot-past { display: block; padding: 12px 0; font-size: var(--fs-md); }
-.bot-past-ask { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1.4; text-align: left; }
-.bot-past-ask:not(:disabled) { cursor: pointer; }
-.bot-past-ask:not(:disabled):hover { color: var(--text); }
-.bot-past-ask > span:nth-child(2) { flex: 1; overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.bot-past-ask time { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.bot-past > :is(p, pre, .bot-past-raw) { margin: 7px 23px 0 17px; }
-.bot-past-said { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; overflow-wrap: anywhere; }
-.bot-past-reply { max-width: 76ch; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
-.bot-past-raw { padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.bot-past-raw:hover { color: var(--text); }
-.bot-past > pre, .bot-screen > pre { overflow: auto; font: var(--fs-sm)/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; user-select: text; }
-.bot-screen > pre { margin: 0; }
-.bot-past > .bot-past-screen { max-height: 320px; padding: 12px 14px; border-radius: var(--r-md); background: var(--bg); }
 
 /* -------------------------------------------------------------- mascots */
-.mascot-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 6px; }
-.mascot-pick { display: inline-flex; align-items: center; justify-content: center; width: min(64px, 100%); height: 64px; padding: 0; border: 1px solid transparent; border-radius: var(--r-lg); background: transparent; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+/* The whole crew in one row, and every color in one under it. */
+.mascot-picks { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; }
+.mascot-pick { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 46px; padding: 0; border: 1px solid transparent; border-radius: var(--r-lg); background: transparent; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
 .mascot-choice { display: grid; gap: 14px; }
-.mascot-colors { display: flex; flex-wrap: wrap; gap: 7px; }
-.mascot-colors .color-choice { width: 28px; height: 28px; }
+.mascot-colors { display: grid; grid-template-columns: repeat(17, minmax(0, 24px)); justify-content: space-between; gap: 6px; }
+.mascot-colors .color-choice { width: 100%; height: auto; aspect-ratio: 1; }
 .mascot-colors .is-plain { border: 1px solid var(--hairline-strong); background: #fff; }
 .mascot-pick:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .mascot-pick.on { border-color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -164,17 +154,6 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-file-size { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .bot-setup { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); line-height: 1.45; }
 .bot-setup p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.bot-about { display: grid; gap: 6px; color: var(--muted); font-size: var(--fs-md); line-height: 1.45; }
-.bot-about p { margin: 0; }
-.bot-about > p:first-child { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.bot-about span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
-.bot-about-system { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.bot-screen { overflow: hidden; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); background: var(--bg); }
-.bot-screen.is-waiting { border-color: var(--warning); }
-.bot-screen > header { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--divider); }
-.bot-screen > header p { flex: 1; overflow: hidden; min-width: 0; margin: 0; font-size: var(--fs-md); text-overflow: ellipsis; white-space: nowrap; }
-.bot-screen > header time { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.bot-screen > pre { min-height: 132px; max-height: 440px; padding: 12px 14px; }
 
 .bot-composer { border-radius: var(--r-lg); }
 .bot-prompt { width: 100%; padding: 13px 15px 8px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-lg); line-height: 1.5; resize: none; }
@@ -182,26 +161,46 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-prompt::placeholder, .bot-system::placeholder { color: var(--muted); }
 .bot-prompt::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-composer-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 8px 10px 10px; }
-.bot-composer-actions { display: flex; flex: 0 0 auto; gap: 8px; margin-left: auto; }
-.bot-when { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.bot-quick { height: 28px; padding: 0 9px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.bot-quick:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.bot-zone { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.bot-here { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.bot-days { display: inline-flex; gap: 3px; }
-.bot-days button { width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.bot-days button:hover { border-color: var(--hairline-strong); color: var(--text); }
-.bot-days button.on { background: var(--text); color: var(--opaque-bg, var(--bg)); font-weight: 650; }
-.bot-catchup { display: inline-flex; flex: 1 0 100%; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-sm); }
+/* When it runs, said on the button; what there is to pick is in its panel. */
+.bot-when { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font: inherit; font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.bot-when > svg { flex: 0 0 auto; color: var(--muted); }
+.bot-when:is(:hover, .is-open) { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.bot-when.is-wrong { color: var(--warning); }
+.cselect-menu.bot-when-panel { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; width: 312px; max-width: calc(100vw - 16px); max-height: none; padding: 10px; border-radius: 16px; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.bot-when-panel > .segmented { display: flex; }
+.bot-when-panel > .segmented .segmented-option { flex: 1; min-width: 0; padding-inline: 4px; }
+.bot-when-note { margin: 0; padding: 4px 10px 6px; color: var(--muted); }
+.bot-when-quick { display: grid; }
+.bot-when-quick button { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.bot-when-quick button > span { color: var(--muted); }
+.bot-when-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding-left: 10px; }
+.bot-when-row > span:first-child { display: grid; min-width: 0; }
+.bot-when-row small { color: var(--muted); font-size: var(--fs-sm); }
+.bot-when-sets, .bot-when-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+:is(.bot-when-sets, .bot-when-steps) button { height: 32px; padding: 0 4px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.bot-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.bot-days button { height: 34px; padding: 0; border: 0; border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+:is(.bot-when-quick, .bot-when-sets, .bot-when-steps, .bot-days) button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+:is(.bot-when-quick, .bot-when-sets, .bot-when-steps, .bot-days) button[aria-pressed="true"] { border-color: transparent; background: var(--text); color: var(--opaque-bg, var(--bg)); font-weight: 600; }
+.bot-when-quick button[aria-pressed="true"] > span { color: inherit; }
+.bot-when-more { display: grid; gap: 8px; margin: 0 -10px -10px; padding: 10px; border-top: 1px solid var(--divider); }
 .bot-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 32px; }
 .bot-picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .bot-picks .path-field.ns-pill .path-field-value { max-width: none; }
-.bot-system { display: block; width: 100%; height: auto; padding: 9px 12px; font-family: inherit; line-height: 1.5; resize: none; }
-:is(.bot-lane, .bot-more, .bot-date, .bot-year-month, .bot-recipes button, button.bot-line, .bots-cast button, .bot-self, .bot-past-ask, .bot-past-raw, .mascot-pick, .bot-quick, .bot-days button, .bot-note button):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+.bot-system-box { border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--input, var(--surface-alt)); }
+.bot-system-box:focus-within { border-color: var(--focus-ring, var(--accent)); }
+.bot-system-box.takes-files { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--input, var(--surface-alt))); }
+.bot-system { display: block; width: 100%; height: auto; padding: 11px 13px 6px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); line-height: 1.5; resize: none; }
+.bot-system:is(:focus, :focus-visible) { outline: none; }
+.bot-system-box .prompt-files { padding: 4px 12px; }
+.bot-system-box .is-gone { border-color: var(--warning); }
+.bot-system-foot { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px 6px; }
+.bot-system-foot .path-field { width: auto; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--fs-sm); }
+.bot-system-foot .path-field:hover { background: var(--hover); color: var(--text); }
+:is(.bot-lane, .bot-more, .bot-date, .bot-year-month, .bot-recipes button, button.bot-line, .bots-cast button, .mascot-pick, .bot-when, .bot-when-panel button:not([class]), .bot-note button):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 
 @container split-window (max-width: 620px) {
   .bots-page { padding: 18px 16px 56px; }
-  .bot-connect { display: none; }
   .bot-day { --lane-name: 0px; }
   .bot-pair { grid-template-columns: minmax(0, 1fr); }
   .bot-lane { height: 48px; }
@@ -209,9 +208,10 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
   .bot-bar { top: auto; bottom: 8px; }
   .bot-due { top: auto; bottom: 7px; }
   .bots-cast { flex: 1 0 100%; order: -1; flex-wrap: wrap; }
-  .mascot-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); justify-items: center; }
-  .bot-composer-foot { flex-wrap: wrap; }
-  .bot-when { flex: 1 0 100%; }
+  .mascot-picks { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .mascot-colors { grid-template-columns: repeat(9, minmax(0, 28px)); }
+  /* White and the sixteen colors in two rows, none left alone on a third. */
+  .mascot-colors { display: grid; grid-template-columns: repeat(9, 28px); }
   .bots-welcome-cast { gap: 6px; }
 }
 
@@ -219,16 +219,16 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bots-waking { margin: 0; padding: 26px 28px; }
 
 /* ------------------------------------------------------------- telegram */
-.sw-stage.tg-stage { align-items: center; justify-content: center; min-height: 250px; border-radius: var(--r-lg); }
+.sw-stage.tg-stage { align-items: center; justify-content: center; min-height: 212px; border-radius: var(--r-lg); }
 .tg-chat { display: flex; flex-direction: column; gap: 14px; width: min(400px, 100%); font-size: var(--fs-md); line-height: 1.45; }
-.tg-chat p { margin: 0; padding: 9px 13px; border: 1px solid var(--surface-edge); border-radius: 14px; background: var(--opaque-surface, var(--surface)); }
+.tg-chat p { margin: 0; padding: 9px 13px; border: 1px solid var(--surface-edge); border-radius: 14px; background: color-mix(in srgb, var(--opaque-surface, var(--surface)) 82%, transparent); }
 .tg-chat .tg-mine { align-self: flex-end; max-width: 82%; border-color: transparent; border-bottom-right-radius: 4px; background: var(--text); color: var(--opaque-bg, var(--bg)); }
 .tg-theirs { display: flex; align-items: flex-end; gap: 20px; }
 .tg-theirs > div { min-width: 0; }
 .tg-theirs p { border-bottom-left-radius: 4px; }
 .tg-theirs code { display: block; margin-top: 3px; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .tg-taps { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 5px; }
-.tg-taps span { padding: 6px; border: 1px solid var(--surface-edge); border-radius: 9px; background: var(--opaque-surface, var(--surface)); font-size: var(--fs-sm); font-weight: 600; text-align: center; }
+.tg-taps span { padding: 6px; border: 1px solid var(--surface-edge); border-radius: 9px; background: color-mix(in srgb, var(--opaque-surface, var(--surface)) 82%, transparent); font-size: var(--fs-sm); font-weight: 600; text-align: center; }
 .tg-ways { display: flex; flex-wrap: wrap; gap: 8px; }
 .tg-chats { margin: 0; padding: 0; border-top: 1px solid var(--divider); list-style: none; }
 .tg-chats > li { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 0; border-bottom: 1px solid var(--divider); }
@@ -256,3 +256,6 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
   .tg-pair { flex-direction: column; gap: 20px; }
   .tg-commands > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* Under the bot's name: at the foot it would cover the message field. */
+.bots-window .sw-notice { top: 64px; bottom: auto; }

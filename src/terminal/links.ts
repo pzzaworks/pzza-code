@@ -1,4 +1,5 @@
 import type { IDisposable, Terminal } from "@xterm/xterm";
+import { filePathsIn } from "./filePaths";
 
 // Plain-text URL detection that survives line breaks. tmux repaints every row
 // on its own and TUIs (agents) hard-wrap their output, so a long URL usually
@@ -12,11 +13,9 @@ const URL_START = /(https?|HTTPS?):[/]{2}/;
 const URL_CHAR = /[^\s"'!*(){}|\\^<>`]/;
 const URL_PIECE = /[/?=&#%._~:+-]/;
 const TRAILING_PUNCTUATION = /[.,;:!?'")\]}]+$/;
-// Absolute and home-relative file paths ("/Users/me/x.ts", "~/notes"), not
-// preceded by text that would make them part of a word or a URL. Spaces end a
-// path; at least one character must follow the slash.
-const PATH_PATTERN = /(?<![\w:/.~@-])~?\/[A-Za-z0-9._@%+=,~-][A-Za-z0-9._@%+=,~/-]*/g;
-const PATH_START = /^["'`(\[]?~?\/[A-Za-z0-9._@%+=,~-]/;
+// Only a rooted path is joined across hard breaks: a relative one that ends a
+// row reads the same as prose.
+const PATH_START = /^["'`(\[]?~?\/[\p{L}\p{N}._@%+=,~-]/u;
 // TUIs wrap at their own width, which can sit a couple of cells inside the
 // terminal edge (padding, scrollbar gutters).
 export const EDGE_SLACK = 2;
@@ -30,8 +29,11 @@ export interface TerminalCell { x: number; y: number }
 
 export interface TerminalLink {
   text: string;
-  /** A web address, or a file path that opens in Finder. */
+  /** A web address, or a file or folder of the session's device. */
   kind: "url" | "path";
+  /** A path as the program wrote it, without the line behind it. */
+  path?: string;
+  line?: number;
   start: TerminalCell;
   end: TerminalCell;
   /** Every cell the link text occupies, excluding indents between rows. */
@@ -190,14 +192,12 @@ export function terminalLinksAt(term: Terminal, y: number): TerminalLink[] {
     try { new URL(match[0]); } catch { continue; }
     links.push({ text: match[0], kind: "url", start: cells[0], end: cells[cells.length - 1], cells });
   }
-  // File paths, outside any URL; trailing sentence punctuation is not part of them.
-  for (const match of segment.text.matchAll(PATH_PATTERN)) {
-    const index = match.index ?? 0;
-    const text = match[0].replace(TRAILING_PUNCTUATION, "");
-    if (text.replace(/^~/, "").length < 2 || urlSpans.some(([start, end]) => index < end && index + text.length > start)) continue;
-    const cells = segment.cells.slice(index, index + text.length);
+  // File paths, outside any URL.
+  for (const { index, length, path, line } of filePathsIn(segment.text)) {
+    if (urlSpans.some(([start, end]) => index < end && index + length > start)) continue;
+    const cells = segment.cells.slice(index, index + length);
     if (!cells.some(cell => cell.y === y)) continue;
-    links.push({ text, kind: "path", start: cells[0], end: cells[cells.length - 1], cells });
+    links.push({ text: segment.text.slice(index, index + length), kind: "path", path, line, start: cells[0], end: cells[cells.length - 1], cells });
   }
   return links;
 }
@@ -207,14 +207,14 @@ export function terminalLinkAt(term: Terminal, x: number, y: number): TerminalLi
   return terminalLinksAt(term, y).find(link => link.cells.some(cell => cell.x === x && cell.y === y));
 }
 
-export function registerTerminalLinks(term: Terminal, activate: (event: MouseEvent, text: string, kind: TerminalLink["kind"]) => void): IDisposable {
+export function registerTerminalLinks(term: Terminal, activate: (event: MouseEvent, link: TerminalLink) => void): IDisposable {
   return term.registerLinkProvider({
     provideLinks(bufferLineNumber, callback) {
       const links = terminalLinksAt(term, bufferLineNumber - 1);
       callback(links.length ? links.map(link => ({
         text: link.text,
         range: { start: { x: link.start.x + 1, y: link.start.y + 1 }, end: { x: link.end.x + 1, y: link.end.y + 1 } },
-        activate: (event: MouseEvent) => activate(event, link.text, link.kind),
+        activate: (event: MouseEvent) => activate(event, link),
       })) : undefined);
     },
   });

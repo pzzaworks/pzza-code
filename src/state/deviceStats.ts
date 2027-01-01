@@ -70,9 +70,10 @@ async function withLocalTemperatures(host: string, sample: DeviceStats): Promise
   }
 }
 
-// One request and its answer. `keep` says whether the answer is still wanted
-// when it fails (an unsubscribed feed's aborted request is not an error).
-async function fetchOnce(host: string, feed: Feed, keep: () => boolean) {
+// One request and its answer. A request its last subscriber left behind was
+// aborted: that is not an error, and a view that asked again since has a
+// request (and a schedule) of its own.
+async function fetchOnce(host: string, feed: Feed) {
   const controller = new AbortController();
   feed.inFlight = controller;
   const timeout = setTimeout(() => controller.abort(), 15000);
@@ -82,11 +83,12 @@ async function fetchOnce(host: string, feed: Feed, keep: () => boolean) {
     feed.answeredAt = Date.now();
     publish(feed, { latest: sample, history, error: null, loading: false });
   } catch (error) {
-    if (keep()) publish(feed, { ...feed.state, error: error instanceof Error ? error.message : String(error), loading: false });
+    if (feed.inFlight === controller) publish(feed, { ...feed.state, error: error instanceof Error ? error.message : String(error), loading: false });
   } finally {
     clearTimeout(timeout);
-    if (feed.inFlight === controller) feed.inFlight = null;
   }
+  if (feed.inFlight !== controller) return;
+  feed.inFlight = null;
   // Waits after each answer rather than on a fixed clock, so a slow device is
   // never asked twice at once. This also hands a prefetch over to a
   // subscriber that arrived while it ran.
@@ -96,7 +98,7 @@ async function fetchOnce(host: string, feed: Feed, keep: () => boolean) {
 async function poll(host: string, feed: Feed) {
   feed.cancel = null;
   if (!feed.intervals.size) return;
-  await fetchOnce(host, feed, () => feed.intervals.size > 0);
+  await fetchOnce(host, feed);
 }
 
 /** How old a device's last answer may be before a prefetch asks again. */
@@ -111,7 +113,7 @@ const PREFETCH_FRESH_MS = 10_000;
 export function prefetchDeviceStats(host: string) {
   const feed = feedFor(host);
   if (feed.inFlight || feed.intervals.size || Date.now() - feed.answeredAt < PREFETCH_FRESH_MS) return;
-  void fetchOnce(host, feed, () => true);
+  void fetchOnce(host, feed);
 }
 
 function subscribe(host: string, interval: number): () => void {

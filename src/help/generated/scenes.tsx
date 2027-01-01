@@ -18,9 +18,6 @@ export { AgentMarkSprite } from "./kit/components/home/AppUI";
 /** The tile headers' icons the scenes point at, rendered once per page the same way. */
 export { TileIconSprite } from "./kit/components/home/TileIconSprite";
 
-function NewSessionShot() {
-  return <DropdownShot open="new" backdrop="agents" />;
-}
 function PortsShot() {
   // The Port manager is the Devices menu's Ports view.
   return <DropdownShot open="devices" devicesView="ports" backdrop="devices" />;
@@ -33,7 +30,6 @@ function DevicesHubShot() {
 /** The docs pages' product scenes, by the tag their MDX uses (as in DocsMdx.tsx). */
 export const DOCS_SCENES: Record<string, ComponentType> = {
   OverviewDemo: scene(HeroShot),
-  NewSessionDemo: scene(NewSessionShot),
   AgentOptionsDemo: scene(AgentsShot),
   PaletteDemo: scene(PaletteShot),
   WorkspaceTabsDemo: scene(WorkspacesShot),

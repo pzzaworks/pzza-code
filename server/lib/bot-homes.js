@@ -18,7 +18,7 @@
 // all of it is steered from here.
 import fs from "node:fs";
 import path from "node:path";
-import { bringBack, portablePaths, takeAlong } from "./bot-files.js";
+import { bringBack, carriedFiles, portablePaths, readBotFiles, readBotReads, takeAlong } from "./bot-files.js";
 import { BOT_LIMITS, BotError } from "./bots.js";
 import { STATE_DIR } from "./config.js";
 import { deviceAgentRequest } from "./device-agent.js";
@@ -166,13 +166,17 @@ export function createBotHomes({ bots, telegram, store = createHomeStore(), requ
   async function keep(id) { bots.keep(id); await telegram.keepOn(id); }
   async function drop(id) { bots.drop(id); await telegram.drop(id); }
   async function adopt(given, host = "") {
+    const id = given.bot?.id, mine = hereById().get(id);
     bots.adopt(given, host);
-    const { id } = given.bot;
-    if (given.telegram && !telegram.status().bots.some(chat => chat.bot === id)) await telegram.adopt(id, given.telegram);
+    if (!given.telegram || telegram.status().bots.some(chat => chat.bot === id)) return;
+    // Refused now (a locked Keychain), it goes on at its old home, so it may not stay here too.
+    try { await telegram.adopt(id, given.telegram); }
+    catch (error) { if (!mine || mine.away) bots.giveBack(id); throw error; }
   }
 
   /** Lets a bot that works on `host` live there. */
-  async function moveOut({ id, name, files: taken }, host) {
+  async function moveOut(bot, host) {
+    const { id, name } = bot, taken = carriedFiles(bot);
     moving.add(id);
     changed();
     try {
@@ -259,9 +263,14 @@ export function createBotHomes({ bots, telegram, store = createHomeStore(), requ
       return bots.handle("/bots/save", { ...body, home: body.home ?? "" });
     }
     const before = homes.get(lives).list.bots.find(bot => bot.id === body.id);
-    const { home: _home, ...fields } = body;
+    const { home: _home, reads: _reads, ...fields } = body;
+    // Under "~" before they are sent: that device's home folder has another name.
+    if (body.files !== undefined) fields.files = readBotFiles(body.files);
+    // Left out when there never were any, which a device not updated yet takes too.
+    if (body.reads?.length || before?.reads?.length) fields.reads = readBotReads(body.reads ?? before.reads);
     const saved = await pass(lives, "/bots/save", { ...fields, host: "", cwd: portable(body.cwd), brief: portable(body.brief) });
-    const taken = Array.isArray(body.files) ? body.files.filter(file => !before?.files?.includes(file)) : [];
+    const there = before ? carriedFiles(before) : [];
+    const taken = carriedFiles(fields).filter(file => !there.includes(file));
     if (taken.length) await files.takeAlong(lives, body.id, taken);
     return saved;
   }

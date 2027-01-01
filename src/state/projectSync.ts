@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { DEFAULT_SYNC_OPTIONS, type EnvSyncResult, type ProjectScan, type ProjectSync, type ProjectSyncResult, type SyncOptions } from "../serverApi";
 import { deviceExclusions, projectSettings, type DeviceAccessNotice } from "../projectSettings";
-import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
+import { createSessionInApp, creationIdle, enqueueLaunch, sessionNamesInUse, uniqueSessionName } from "../sessionActions";
 
 function stored(key: string): unknown {
   try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; }
@@ -21,18 +21,26 @@ export function updateProjectSyncPreferences(patch: Partial<Preferences>): void 
 }
 // The detail the agent reports for a project not chosen for an "only projects I
 // choose" device (server/lib/projects.js planSync).
-const NOT_CHOSEN = "not chosen for this device";
+// Skips the user set up: a device, project or kind of work left out of Sync.
+const BY_CHOICE = /^(not chosen for this device|sync is off for this project|missing here, cloning is off|switching branches is off)/;
+
+/** A project Sync would have brought up to date but left as it was, for the reason in its detail. */
+export const leftAlone = (item: ProjectSyncResult): boolean => item.status === "skipped" && !BY_CHOICE.test(item.detail);
+
+const counted = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const NAMES_SHOWN = 3;
 
 export function summarizeProjectSync(result: ProjectSync) {
-  const counts = { updated: 0, current: 0, skipped: 0, dirty: 0, stashed: 0, errors: 0 };
+  const counts = { updated: 0, current: 0, dirty: 0, stashed: 0, errors: 0 };
+  const left = new Set<string>();
   for (const device of result.devices) {
     if (device.error) counts.errors++;
     counts.errors += device.envs.filter(item => item.status === "failed").length;
     for (const item of device.results) {
       if (item.status === "failed") counts.errors++;
       else if (item.status === "cloned" || item.status === "updated") counts.updated++;
-      // A project the device was never meant to have is not skipped work.
-      else if (item.status === "skipped" && item.detail === NOT_CHOSEN) continue;
+      // A project the user left out is not skipped work.
+      else if (item.status === "skipped") { if (leftAlone(item)) left.add(item.rel.split("/").pop() ?? item.rel); }
       else counts[item.status]++;
     }
   }
@@ -42,14 +50,15 @@ export function summarizeProjectSync(result: ProjectSync) {
   const needsAttention = Boolean(result.cancelled) || counts.errors > 0 || counts.dirty > 0;
   const details = [
     counts.updated && `${counts.updated} updated or cloned`, counts.current && `${counts.current} already current`,
-    counts.skipped && `${counts.skipped} skipped`, counts.dirty && `${counts.dirty} left dirty and unsynced`,
-    counts.stashed && `${counts.stashed} local changes preserved`, counts.errors && `${counts.errors} errors`,
+    counts.stashed && `${counts.stashed} updated with local changes stashed`, counts.dirty && `${counts.dirty} left dirty and unsynced`,
+    counts.errors && counted(counts.errors, "error"),
+    left.size && `left alone: ${[...left].slice(0, NAMES_SHOWN).join(", ")}${left.size > NAMES_SHOWN ? ` and ${left.size - NAMES_SHOWN} more` : ""}`,
   ].filter(Boolean).join(", ");
   return {
     complete: !result.cancelled && counts.errors === 0 && counts.dirty === 0,
     needsAttention,
     title: result.cancelled ? "Sync cancelled" : needsAttention ? "Sync needs attention" : "Sync completed",
-    body: `${result.cancelled ? "Remaining enabled work was cancelled. " : ""}${details || "No repositories changed"}.${needsAttention ? " Open Sync to review." : ""}`,
+    body: `${result.cancelled ? "Remaining enabled work was cancelled. " : ""}${details ? details[0].toUpperCase() + details.slice(1) : "No repositories changed"}.${needsAttention ? " Open Sync to review." : ""}`,
   };
 }
 
@@ -109,7 +118,7 @@ export const useProjectSyncView = create<ProjectSyncView>(() => ({ scan: null, s
 export async function openDeviceAccessSetup(device: { id: string; host: string }, notice: DeviceAccessNotice): Promise<void> {
   await enqueueLaunch(async () => {
     await creationIdle();
-    const name = uniqueSessionName(notice.setup === "git" ? "git-setup" : "github-setup", takenSessionNames(device.host));
+    const name = uniqueSessionName(notice.setup === "git" ? "git-setup" : "github-setup", await sessionNamesInUse(device.host));
     return createSessionInApp({ name, deviceId: device.id, deviceSetup: { id: notice.setup } });
   });
   // Settings steps aside so the user can answer sudo and the browser sign-in there.

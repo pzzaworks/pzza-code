@@ -245,7 +245,7 @@ record() {
   base=$ltree
   [ -n "$base" ] || base=$htree
   stats=$(tdiff --numstat "$base" "$tree" | awk -F '\t' '{ f++; if ($1 != "-") a += $1; if ($2 != "-") d += $2 } END { printf "%d %d %d", f, a, d }')
-  branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+  branch=$(git symbolic-ref -q HEAD 2>/dev/null | sed 's|^refs/heads/||')
   msg=$(printf '%s\n\nPzza-Kind: %s\nPzza-Agent: %s\nPzza-Session: %s\nPzza-Branch: %s\nPzza-Stats: %s\nPzza-Skipped: %s\n' "$2" "$1" "$3" "$4" "$branch" "$stats" "$skipped")
   if [ -n "$head" ]; then commit=$(printf '%s\n' "$msg" | git commit-tree "$tree" -p "$head" 2>/dev/null) || return 14
   else commit=$(printf '%s\n' "$msg" | git commit-tree "$tree" 2>/dev/null) || return 14; fi

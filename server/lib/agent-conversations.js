@@ -149,7 +149,7 @@ export function toolLines(name, rawInput) {
   if (key === "todowrite" || key === "update_plan" || key === "write_todos" || key === "todo_write") return [];
   if (/^(multi_?edit|edit|edit_file|str_replace|str_replace_editor|replace|search_replace|notebook_?edit|patch)$/.test(key)) return [`Edited ${file || "a file"}`];
   if (/^(write|write_file|create_file|create)$/.test(key)) return [`Wrote ${file || "a file"}`];
-  if (/^(read|read_file|read_many_files|view|cat|open)$/.test(key)) return [`Read ${file || oneLine(JSON.stringify(input.paths ?? ""), 120)}`];
+  if (/^(read|read_file|read_many_files|view|cat|open)$/.test(key)) return [`Read ${file || (Array.isArray(input.paths) ? oneLine(input.paths.filter((item) => typeof item === "string").join(", "), 120) : "") || "a file"}`];
   if (/^(bash|shell|sh|run_shell_command|exec_command|execute|exec|terminal|run_terminal_cmd|local_shell|shell_command|command)$/.test(key)) {
     return [`Ran: ${oneLine(commandText(input.command ?? input.cmd ?? input.commands), CONVERSATION_LIMITS.toolLine)}`];
   }
@@ -499,6 +499,9 @@ const FILE_READERS = {
     match: (id) => async (file) => path.basename(file).includes(id.slice(0, 8)) && (await firstLine(file))?.sessionId === id,
   },
 };
+
+/** Reads the records of an agent that keeps them as JSONL, as turns; undefined for any other. */
+export const recordReader = (agent) => (agent === "kimi" ? genericConversation : FILE_READERS[agent]?.read);
 
 // Kimi Code keeps the main agent's log next to the session's state.json.
 async function kimiTranscript(id, cwd) {

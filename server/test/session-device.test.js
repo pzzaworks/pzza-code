@@ -4,6 +4,7 @@ import { build } from "esbuild";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, writeFile, readFile, rm, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { shQuote } from "../lib/shell.js";
 
@@ -59,6 +60,26 @@ test("local attach routes every command through the managed socket with literal 
     assert.ok(!remote.args.at(-1).includes("PZZA_TMUX_SOCKET"));
     assert.ok(!remote.args.at(-1).includes("-N -S"));
     assert.match(remote.args.at(-1), /exec tmux -u/);
+  }
+});
+
+test("a remote tile attaches the same way under every login shell", async (t) => {
+  const root = await mkdtemp("/tmp/pzza-attach-");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const log = path.join(root, "calls");
+  await writeFile(path.join(root, "tmux"), `#!/bin/sh\nprintf '%s\\0' "$@" >> ${shQuote(log)}\nprintf '\\n' >> ${shQuote(log)}\n`, { mode: 0o700 });
+  await writeFile(path.join(root, ".profile"), `PATH=${shQuote(root)}:$PATH\n`);
+  for (const window of [undefined, 2]) {
+    const command = attachCommand({ host: "remote" }, "it's a\\b!", "/tmp/folder ' quote", window).args.at(-1);
+    for (const shell of ["/bin/sh", "/bin/zsh", "/bin/csh", "/bin/tcsh"].filter((name) => existsSync(name))) {
+      await writeFile(log, "");
+      await promisify(execFile)(shell, ["-c", command], { timeout: 5000, cwd: root, env: { HOME: root, PATH: "/usr/bin:/bin" } });
+      const calls = (await readFile(log, "utf8")).trim().split("\n").map((line) => line.split("\0").slice(0, -1));
+      if (window === undefined) assert.deepEqual(calls.at(-1), ["-u", "new-session", "-A", "-s", "it's a\\b!", "-c", "/tmp/folder ' quote", ";", "set-option", "-t", "=it's a\\b!:", "status", "off"], shell);
+      else assert.ok(calls.some((call) => call[0] === "set-hook" && call.at(-1) === `set-option -t '${call[2]}' destroy-unattached on`), shell);
+    }
+    // fish also takes a backslash inside single quotes as an escape before a backslash or a quote.
+    assert.match(command, /^sh -lc '[^'\\!\n]+' sh '(?:[^'\\!\n]|\\0[0-7]{3})+'$/);
   }
 });
 

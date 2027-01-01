@@ -61,7 +61,7 @@ case $here in "$real"|"$real"/*) ;; *) exit 3 ;; esac
 rel=${V('here#"$real"')}
 rel=${V("rel#/")}
 src_head=$(git rev-parse -q --verify HEAD 2>/dev/null) || exit 31
-src_branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+src_branch=$(git symbolic-ref -q HEAD 2>/dev/null | sed 's|^refs/heads/||')
 src_origin=$(git remote get-url origin 2>/dev/null)
 gd=$(git rev-parse --git-dir 2>/dev/null) || exit 3
 gd=$(cd -P -- "$gd" 2>/dev/null && pwd -P) || exit 3
@@ -121,7 +121,6 @@ exit 0`;
 export const RECEIVE_SCRIPT = `export LC_ALL=C GIT_TERMINAL_PROMPT=0
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_NAMESPACE
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
-umask 077
 emit() { printf '\\036%s\\n%s\\n' "$1" "$2"; }
 case $1 in "$HOME"/*) ;; *) exit 40 ;; esac
 fresh=0
@@ -150,7 +149,8 @@ gitdir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || exit 44
 bundle="$gitdir/pzza-move-$3.bundle"
 trap 'rm -f -- "$bundle"' EXIT
 trap 'exit 129' HUP INT TERM PIPE
-cat > "$bundle" || exit 46
+# Only the bundle is private: the checkout gets the modes a clone gives it.
+( umask 077; cat > "$bundle" ) || exit 46
 git -C "$1" bundle verify "$bundle" >/dev/null 2>&1 || exit 30
 git -C "$1" fetch -q "$bundle" "+refs/*:refs/pzzacode/move-in/$3/*" >/dev/null 2>&1 || exit 47
 git -C "$1" for-each-ref --format='%(refname)' "refs/pzzacode/move-in/$3/" | while read -r ref; do git -C "$1" update-ref -d "$ref"; done

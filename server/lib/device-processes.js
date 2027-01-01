@@ -276,10 +276,11 @@ export function createDeviceProcesses({ probe = runDeviceProbe } = {}) {
 
 const deviceProcesses = createDeviceProcesses();
 
-// limit: 1..500, 200 when absent.
+// limit: 1..PROCESS_LIMIT_MAX, 200 when absent.
+const PROCESS_LIMIT_MAX = 5000;
 export function parseLimit(value) {
   if (value === null || value === "") return 200;
-  if (!/^\d{1,3}$/.test(value) || Number(value) < 1 || Number(value) > 500) throw new DeviceHubError(400, "limit must be between 1 and 500.");
+  if (!/^\d{1,4}$/.test(value) || Number(value) < 1 || Number(value) > PROCESS_LIMIT_MAX) throw new DeviceHubError(400, `limit must be between 1 and ${PROCESS_LIMIT_MAX}.`);
   return Number(value);
 }
 

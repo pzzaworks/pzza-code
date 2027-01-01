@@ -483,7 +483,7 @@ function ProjectSyncCard() {
   );
 }
 
-/** DeviceSessions: every tmux session on Devbox, with its workspace Select and End button. */
+/** DeviceSessions: every tmux session on Devbox, with its workspace Select, Open or Show, and End button. */
 function SessionsCard() {
   return (
     <Card title="Sessions" icon={<TerminalIcon size={14} aria-hidden="true" />}>
@@ -514,6 +514,7 @@ function SessionsCard() {
                 <ChevronDown size={14} className="muted-icon " />
               </button>
             </span>
+            <button type="button" className="btn btn-sm">{session.open ? "Show" : "Open"}</button>
             <IconButton icon={Trash2} size={13} danger title={`End ${session.name}`} />
           </li>
         ))}

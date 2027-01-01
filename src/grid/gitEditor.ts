@@ -1,9 +1,10 @@
 import { Facet, RangeSet, RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension, type Text } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, gutter, keymap, showTooltip, type BlockInfo, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
 import {
-  GIT_LINES_MAX_CHARS, GIT_LINES_MAX_LINES, blameText, diffAgainstHead, fetchGitFileBlame, fetchGitFileHead, normalizeLines, revertEdit,
+  GIT_LINES_MAX_CHARS, GIT_LINES_MAX_LINES, blameText, diffAgainstHead, fetchGitFileBlame, fetchGitFileHead, revertEdit,
   type GitFileBlame, type GitFileHead, type LineChange, type LinesAgainstHead,
 } from "./gitLines";
+import { normalizeLines } from "./lineBreaks";
 
 // Git in the editor: a change gutter against HEAD (click a mark for the old
 // lines and a buffer-only revert) and inline blame on the cursor line.

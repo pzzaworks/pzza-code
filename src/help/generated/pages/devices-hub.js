@@ -12,9 +12,9 @@ function _createMdxContent(props) {
   if (!DevicesHubDemo) _missingMdxReference("DevicesHubDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(DevicesHubDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["The ", _jsx(_components.strong, {
+      children: [_jsx(_components.strong, {
         children: "Devices"
-      }), " menu in the menu bar has a card for each enabled device. A card shows whether the device is ", _jsx(_components.strong, {
+      }), " in the top bar opens a menu that has a card for each enabled device. A card shows whether the device is ", _jsx(_components.strong, {
         children: "Online"
       }), ", ", _jsx(_components.strong, {
         children: "Unreachable"
@@ -60,19 +60,25 @@ function _createMdxContent(props) {
       children: ["\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Overview"
-        }), ": CPU, memory, disks, network, temperatures and uptime, with ", _jsx(_components.strong, {
-          children: "Open terminal"
+        }), ": live CPU, GPU, memory and disk use as lines over each other on the same time, the newest sessions under ", _jsx(_components.strong, {
+          children: "Running here"
+        }), ", then memory, network, disks, temperatures and uptime in plain numbers. ", _jsx(_components.strong, {
+          children: "New session"
         }), ", ", _jsx(_components.strong, {
           children: "Remote desktop"
         }), ", ", _jsx(_components.strong, {
           children: "Port manager"
         }), " and ", _jsx(_components.strong, {
           children: "Device settings"
-        }), "."]
+        }), " are on top."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Sessions"
-        }), ": every tmux session on the device, even ones PzzaCode did not start. Add one to a workspace, move it to another, or end it after a confirmation."]
+        }), ": every tmux session on the device, even ones PzzaCode did not start. Only Quick Chat stays out, it has its own window. ", _jsx(_components.strong, {
+          children: "Open"
+        }), " puts one in the workspace on screen, and ", _jsx(_components.strong, {
+          children: "Show"
+        }), " goes to the tile of one that is open already. You can also pick its workspace from the list, or end it after a confirmation."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Monitor"
@@ -89,7 +95,7 @@ function _createMdxContent(props) {
         }), ", ", _jsx(_components.strong, {
           children: "Kill"
         }), ", ", _jsx(_components.strong, {
-          children: "Stop"
+          children: "Pause"
         }), " or ", _jsx(_components.strong, {
           children: "Continue"
         }), " after you confirm. PID 1 and the PzzaCode agent are protected, and a PID that now belongs to another process is never signalled."]

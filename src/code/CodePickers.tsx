@@ -28,7 +28,7 @@ const ORDER: CodePickerKind[] = ["files", "search", "symbols"];
 // tile) and the overlay of whichever is open.
 export function useCodePickers({ tileId, host, root, path, view, open }: CodePickersOptions): { buttons: ReactNode; overlay: ReactNode } {
   const [active, setActive] = useState<CodePickerKind | null>(null);
-  const [search, setSearch] = useState<SearchOptions>({ query: "", caseSensitive: false, regex: false });
+  const [search, setSearch] = useState<SearchOptions>({ query: "", caseSensitive: false, regex: false, filtering: false, files: "" });
   const latest = useRef({ view, open, root, path });
   latest.current = { view, open, root, path };
 
@@ -69,7 +69,7 @@ export function useCodePickers({ tileId, host, root, path, view, open }: CodePic
           <button
             key={kind}
             type="button"
-            className={`tile-btn code-picker-btn ${active === kind ? "tile-btn-on" : ""}`}
+            className={`tile-btn code-picker-btn code-picker-btn-${kind} ${active === kind ? "tile-btn-on" : ""}`}
             title={`${label} (${shortcut})`}
             aria-label={label}
             aria-keyshortcuts={keys}

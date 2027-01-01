@@ -7,6 +7,12 @@
 .wn-main { flex: 1; min-width: 0; }
 .sw-stage.wn-picture { container: wn-picture / inline-size; align-items: center; justify-content: center; height: var(--wn-h); min-height: 0; padding: 0; }
 .sw-stage.wn-picture.is-low { height: 104px; }
+/* The field is drawn for a dark ground, so in a light theme the picture stays a dark one. */
+:root[data-appearance="light"] .wn-picture {
+  --bg: #0d1016; --opaque-bg: #0d1016; --surface: #171b23; --opaque-surface: #171b23; --surface-alt: #1f242d; --input: #171b23;
+  --text: #e9ebf0; --muted: #a6acb8; --hairline-strong: rgb(255 255 255 / 22%); --control-border: rgb(255 255 255 / 22%); --border: rgb(255 255 255 / 16%);
+  background: var(--bg); color: var(--text);
+}
 .wn-scene { display: flex; align-items: center; justify-content: center; width: 100%; padding: 0 24px; }
 .wn-words { box-sizing: border-box; height: 104px; padding: 16px 20px 0; }
 .wn-words h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; }
@@ -24,7 +30,7 @@
 .wn-list nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
 .wn-list button { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 48px; }
 .wn-list button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.wn-list button[aria-current] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.wn-list button[aria-current] { --muted: var(--selected-muted); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .wn-list strong { font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.4; }
 .wn-list time { color: var(--muted); font-size: var(--fs-xs); line-height: 1.7; }
 .wn-list span { grid-column: 1 / -1; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
@@ -68,8 +74,8 @@
 .wn-photo svg { display: block; }
 .wn-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; min-width: 136px; }
 .wn-keys span { padding: 4px 0; border-radius: 7px; background: #323947; color: #eceef2; font-weight: 600; text-align: center; }
-.wn-term { flex: 0 1 340px; padding: 14px 16px; border: 1px solid rgb(255 255 255 / 14%); border-radius: var(--r-md); background: #0f1218; color: #e4e7ed; font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
-.wn-term p { margin: 0; }
+.wn-term { flex: 0 1 340px; padding: 14px 16px; border: 1px solid rgb(255 255 255 / 14%); border-radius: var(--r-md); background: #0f1218; color: #e4e7ed; font: var(--fs-sm)/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.wn-term p { margin: 0; white-space: pre-wrap; }
 .wn-term p + p { margin-top: 6px; }
 .wn-term :is(b, i) { margin-right: 4px; font-style: normal; font-weight: 400; }
 .wn-term :is(b, span) { color: #8f97a6; }
@@ -86,9 +92,9 @@
 .wn-window :is(b, u) { height: 6px; border-radius: 3px; background: #9ece6a; }
 .wn-window u { background: #f7768e; }
 .wn-keycaps { display: flex; gap: 10px; }
-.wn-keycaps kbd { display: grid; min-width: 58px; height: 58px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 22%); border-bottom-width: 3px; border-radius: var(--r-lg); background: #171b23; font: 600 22px var(--font-ui, inherit); place-items: center; }
+.wn-keycaps kbd { display: grid; min-width: 58px; height: 58px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 22%); border-bottom-width: 3px; border-radius: var(--r-lg); background: #171b23; font: 600 var(--fs-display) var(--font-ui, inherit); place-items: center; }
 .wn-image { max-width: 100%; max-height: 220px; border-radius: var(--r-md); }
-.wn-version { gap: 10px; font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.wn-version { gap: 10px; font-size: var(--fs-display); font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
 .wn-version img { width: 30px; height: 30px; }
 
 @container wn-picture (max-width: 500px) {

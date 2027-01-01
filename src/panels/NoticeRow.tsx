@@ -10,6 +10,7 @@ import { answerAgent, type AgentAnswer } from "../terminal/agentReply";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { activityAgent, LiveSessionIcon, useSessionActivity } from "../ui/LiveSessionIcon";
 import { PermissionNoticeActions, useNoticeWaiting } from "../ui/PermissionPrompt";
+import { timeAgo } from "../ui/timeAgo";
 import { openNotice, runNoticeAction } from "./noticeActions";
 import "./Notices.css";
 
@@ -106,6 +107,8 @@ export function NoticeRow({ item, readOnly, latest, openDetails, onOpened }: {
   const permission = item.action?.kind === "permission";
   // Read means it was dealt with in the terminal, or left as it is.
   const asking = !!item.agent && here && latest && !waiting && !item.read && !item.reply && item.category === "terminal" && item.event !== "terminal-exit" && asksYesNo(item.body);
+  // A title that already names its session needs no second line for it.
+  const source = item.source && !item.title.includes(item.source) ? item.source : undefined;
   const open = () => {
     if (related) { openNotice(item); onOpened?.(); return; }
     useNotifications.getState().read(item.id);
@@ -117,14 +120,14 @@ export function NoticeRow({ item, readOnly, latest, openDetails, onOpened }: {
         <NoticeIcon item={item} />
         <strong title={readOnly ? undefined : item.title}>{item.title}</strong>
         {!item.read ? <span className="notification-new">New</span> : null}
+        <time dateTime={new Date(item.createdAt).toISOString()} title={new Date(item.createdAt).toLocaleString()}>{timeAgo(item.createdAt, Date.now())}</time>
       </span>
-      {item.source || item.device ? <span className="notification-origin">
-        {item.source ? <span className="notification-source">{item.source}</span> : null}
-        {item.source && item.device ? <span className="notification-origin-sep" aria-hidden="true">·</span> : null}
+      {source || item.device ? <span className="notification-origin">
+        {source ? <span className="notification-source" title={source}>{source}</span> : null}
+        {source && item.device ? <span className="notification-origin-sep" aria-hidden="true">·</span> : null}
         {item.device ? <span className="notification-device"><DeviceIcon host={item.device.host} size={9} />{item.device.name}</span> : null}
       </span> : null}
       {waiting ? null : <span ref={body} className={`notification-body ${expanded ? "" : readOnly ? "is-clamped-long" : "is-clamped"}`}>{expanded ? item.body.trim() : oneLine(item.body)}</span>}
-      <small>{item.category} · <time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleString()}</time></small>
     </button>
     {readOnly && !waiting && (overflows || expanded) ? <button type="button" className="notification-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Show less" : "Show more"}</button> : null}
     <div className="notification-row-actions">

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { ListFilter, type LucideIcon } from "lucide-react";
 
 // The shared shell of the editor's pickers: a search field over a list, at
 // the top of the editor. Arrow keys move through the rows, Enter picks, Escape
@@ -21,6 +21,8 @@ export interface PickerFrameProps {
   activeId?: string;
   /** Controls beside the field (search options). */
   tools?: ReactNode;
+  /** A second field under the first, for which files to cover. It takes the focus when it appears. */
+  filter?: { label: string; placeholder: string; value: string; maxLength: number; onChange(value: string): void };
   /** Extra keys handled in the field before the list's own. */
   onKey?(event: KeyboardEvent<HTMLInputElement>): boolean;
   status?: ReactNode;
@@ -31,14 +33,22 @@ export interface PickerFrameProps {
 const PAGE = 10;
 
 export function PickerFrame(props: PickerFrameProps) {
-  const { label, icon: Icon, placeholder, query, onQuery, count, cursor, onCursor, onPick, onClose, listId, activeId, tools, onKey, status, className, children } = props;
+  const { label, icon: Icon, placeholder, query, onQuery, count, cursor, onCursor, onPick, onClose, listId, activeId, tools, filter, onKey, status, className, children } = props;
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const filterInput = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
   useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const filtering = filter !== undefined;
+  const wasFiltering = useRef(filtering);
+  useEffect(() => {
+    if (wasFiltering.current === filtering) return;
+    wasFiltering.current = filtering;
+    (filtering ? filterInput : input).current?.focus();
+  }, [filtering]);
   // A press anywhere outside closes the picker and leaves focus where it went.
   useEffect(() => {
     const away = (event: MouseEvent) => {
@@ -78,6 +88,13 @@ export function PickerFrame(props: PickerFrameProps) {
       role="dialog"
       aria-label={label}
       onMouseDown={(event) => event.stopPropagation()}
+      // Escape closes from the buttons beside the field too; the fields handle it themselves.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose(true);
+      }}
       onBlur={(event) => {
         // Tabbing out of the picker closes it; leaving the window does not.
         if (event.relatedTarget instanceof Node && !root.current?.contains(event.relatedTarget)) onClose(false);
@@ -103,6 +120,14 @@ export function PickerFrame(props: PickerFrameProps) {
         />
         {tools}
       </div>
+      {filter ? (
+        <div className="code-picker-search code-picker-filter">
+          <ListFilter size={14} aria-hidden="true" className="code-picker-search-icon" />
+          <input ref={filterInput} className="code-picker-input" value={filter.value} placeholder={filter.placeholder} maxLength={filter.maxLength}
+            spellCheck={false} autoComplete="off" autoCapitalize="off" aria-label={filter.label} aria-controls={listId}
+            onChange={(event) => filter.onChange(event.target.value)} onKeyDown={keyDown} />
+        </div>
+      ) : null}
       {status ? <div className="code-picker-status" role="status">{status}</div> : null}
       <div className="code-picker-list" id={listId} ref={list} role="listbox" aria-label={label}>
         {children}

@@ -1,7 +1,7 @@
 // Search across every open terminal's scrollback. Each mounted terminal
-// registers a target that reads its xterm buffer as logical lines (wrapped
-// rows joined) and can reveal one match: scroll to it, select it and mark
-// every match with the find decorations. Searching runs one terminal at a
+// registers a target that reads its session's history as logical lines
+// (wrapped rows joined) and can reveal one match: scroll to it, select it and
+// mark every match on screen with the find decorations. Searching runs one terminal at a
 // time, yields to the UI between chunks and stops as soon as its signal aborts.
 
 // Opens the search panel (App listens), from the command palette or elsewhere.
@@ -10,12 +10,20 @@ export function openTerminalSearch(): void {
   window.dispatchEvent(new Event(OPEN_TERMINAL_SEARCH_EVENT));
 }
 
-export interface SearchLine { text: string; row: number }
-export interface RevealRequest { row: number; col: number; length: number; query: string; regex: boolean }
+export interface SearchLine {
+  text: string;
+  /** The first row of the line, counted from the oldest one in the history. */
+  row: number;
+  /** Where in the text each of its rows starts. */
+  starts: number[];
+  /** Read from the terminal's own screen, whose rows `row` then counts. */
+  onScreen?: true;
+}
+/** Where a match is: its row, the text of that row, and the characters in it. */
+export interface MatchPlace { row: number; rowText: string; col: number; length: number; onScreen?: true }
 export interface SearchTarget {
   lines(): Promise<SearchLine[]>;
-  cols(): number;
-  reveal(request: RevealRequest): void;
+  reveal(match: TerminalMatch, query: string, regex: boolean): void;
 }
 
 const targets = new Map<string, SearchTarget>();
@@ -25,20 +33,17 @@ export function registerSearchTarget(tileId: string, target: SearchTarget): () =
   return () => { if (targets.get(tileId) === target) targets.delete(tileId); };
 }
 
-export function revealInTerminal(tileId: string, request: RevealRequest): boolean {
+export function revealInTerminal(tileId: string, match: TerminalMatch, query: string, regex: boolean): boolean {
   const target = targets.get(tileId);
   if (!target) return false;
-  target.reveal(request);
+  target.reveal(match, query, regex);
   return true;
 }
 
-export interface TerminalMatch {
+export interface TerminalMatch extends MatchPlace {
   tileId: string;
-  /** 1-based logical line number in the terminal's buffer. */
+  /** 1-based logical line number in the terminal's history. */
   line: number;
-  row: number;
-  col: number;
-  length: number;
   text: string;
   start: number;
   end: number;
@@ -76,30 +81,47 @@ function clip(text: string): string {
   return trimmed.length > CONTEXT_LENGTH ? `${trimmed.slice(0, CONTEXT_LENGTH)}…` : trimmed;
 }
 
-// Matches in one terminal's lines, at most `limit`. Positions map back to
-// buffer cells through the column count; wide characters can shift the column
-// estimate left, and the reveal's search then lands on the real match.
-export async function matchLines(tileId: string, lines: SearchLine[], cols: number, pattern: RegExp, limit: number, signal?: AbortSignal): Promise<{ matches: TerminalMatch[]; capped: boolean }> {
+function placeIn({ text, row, starts, onScreen }: SearchLine, start: number, length: number): MatchPlace {
+  let wrapped = starts.length - 1;
+  while (wrapped > 0 && starts[wrapped] > start) wrapped--;
+  return { row: row + wrapped, rowText: text.slice(starts[wrapped], starts[wrapped + 1]), col: start - starts[wrapped], length, ...(onScreen ? { onScreen } : {}) };
+}
+
+/** Where a match is in newer lines, after the terminal changed its width: the same line of text, the nearest one when several say the same. */
+export function placeAgain(match: TerminalMatch, lines: readonly SearchLine[]): MatchPlace | null {
+  let best = -1;
+  for (let index = 0; index < lines.length; index++) {
+    if (lines[index].text === match.text && (best < 0 || Math.abs(index + 1 - match.line) < Math.abs(best + 1 - match.line))) best = index;
+  }
+  return best < 0 ? null : placeIn(lines[best], match.start, match.length);
+}
+
+// Matches in one terminal's lines, the newest (lowest) first, at most `limit`.
+export async function matchLines(tileId: string, lines: SearchLine[], pattern: RegExp, limit: number, signal?: AbortSignal): Promise<{ matches: TerminalMatch[]; capped: boolean }> {
   const matches: TerminalMatch[] = [];
   const re = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
-  for (let index = 0; index < lines.length; index++) {
-    if (index && index % CHUNK_LINES === 0) {
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const searched = lines.length - 1 - index;
+    if (searched && searched % CHUNK_LINES === 0) {
       await yieldToUi();
       if (signal?.aborted) return { matches, capped: false };
     }
-    const { text, row } = lines[index];
+    const { text } = lines[index];
     const haystack = text.length > MAX_LINE_LENGTH ? text.slice(0, MAX_LINE_LENGTH) : text;
     re.lastIndex = 0;
+    const inLine: TerminalMatch[] = [];
     for (let found = re.exec(haystack); found; found = re.exec(haystack)) {
       if (!found[0].length) { re.lastIndex++; continue; }
-      if (matches.length >= limit) return { matches, capped: true };
       const start = found.index;
-      const width = Math.max(1, cols);
-      matches.push({
-        tileId, line: index + 1, row: row + Math.floor(start / width), col: start % width, length: found[0].length,
+      inLine.push({
+        tileId, line: index + 1, ...placeIn(lines[index], start, found[0].length),
         text, start, end: start + found[0].length,
         before: index > 0 ? clip(lines[index - 1].text) : "", after: index + 1 < lines.length ? clip(lines[index + 1].text) : "",
       });
+    }
+    for (const match of inLine.reverse()) {
+      if (matches.length >= limit) return { matches, capped: true };
+      matches.push(match);
     }
   }
   return { matches, capped: false };
@@ -122,7 +144,7 @@ export async function searchTerminals(tileIds: readonly string[], pattern: RegEx
     }
     if (signal.aborted) return groups;
     const room = Math.min(MAX_TILE_MATCHES, MAX_TOTAL_MATCHES - total);
-    const { matches, capped } = await matchLines(tileId, lines, target.cols(), pattern, room, signal);
+    const { matches, capped } = await matchLines(tileId, lines, pattern, room, signal);
     if (signal.aborted) return groups;
     if (matches.length) {
       groups.push({ tileId, matches, capped });

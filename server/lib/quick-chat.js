@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, shQuote, deviceEnv } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 import { SESSION_AGENT_IDS, agentBinaryPathRules, sessionAgent, sessionAgentLaunch, validAgentAccount } from "./session-agents.js";
@@ -111,7 +112,7 @@ esac` : verifying ? quickChatAttachmentGuard(body.agent, body.identity, tmux) : 
   // Explicit empty host always means this device, including receiver mode.
   const args = body.host ? ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
     "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
-    "-o", "ControlMaster=no", "-o", "ControlPath=none", body.host, command] : ["-c", command];
+    "-o", "ControlMaster=no", "-o", "ControlPath=none", body.host, remoteShell(command)] : ["-c", command];
   return new Promise((resolve, reject) => {
     run(body.host ? "ssh" : "sh", args, { timeout: 15000, maxBuffer: 16384, env: deviceEnv(body.host) }, (error, stdout) => {
       if (error) {

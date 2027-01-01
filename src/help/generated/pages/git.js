@@ -17,9 +17,13 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["With ", _jsx(_components.code, {
         children: "gh"
-      }), " installed and signed in on the device, the footer also shows the branch's pull request: its number with an open, draft or merged icon, and for an open one whether its checks pass, fail or are still running. A closed pull request is left out. The pull request is read again about once a minute."]
+      }), " installed and signed in on the device, the footer also shows the branch's pull request: its number with an open, draft or merged icon, and for an open one whether its checks pass, fail or are still running. ", _jsx(_components.strong, {
+        children: "Ready to merge"
+      }), " beside it means nothing on GitHub holds the merge back, neither checks nor reviews nor branch rules, and ", _jsx(_components.strong, {
+        children: "Conflicts"
+      }), " that the branch cannot be merged as it is. Click it to open the pull request and merge it there. A closed pull request is left out. The pull request is read again about once a minute."]
     }), "\n", _jsxs(_components.p, {
-      children: ["The branch icon turns amber when the tile has uncommitted changes. Click it to open them in the tile's ", _jsx(_components.a, {
+      children: ["Beside the branch stands what the session has changed and not committed: the lines added and removed, and how many files are new. Click it to open them in the tile's ", _jsx(_components.a, {
         href: "/docs/changes",
         children: "Changes view"
       }), ". Click the branch name itself to open its pull request in the browser, or the branch page on GitHub, GitLab or Bitbucket when there is none. Hover the branch to read it all in words, like \"2 to push, 1 to pull\"."]

@@ -18,12 +18,14 @@ function _createMdxContent(props) {
     children: [_jsxs(_components.p, {
       children: ["In PzzaCode, a ", _jsx(_components.strong, {
         children: "Race"
-      }), " task gives Claude Code and Codex the same prompt from the same base branch, each in its own worktree and tile. You compare the attempts in the task window, land the one you like better, and the rest are discarded after you confirm."]
+      }), " task gives Claude Code and Codex the same prompt from the same base branch, each in its own worktree and tile. You compare the attempts in Tasks, land the one you like better, and the rest are discarded after you confirm."]
     }), "\n", _jsx(_components.h2, {
       id: "start-a-race",
       children: "Start a race"
     }), "\n", _jsx(TaskModesDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Open Tasks from the menu bar (", _jsx(Kbd, {
+      children: ["Open ", _jsx(_components.strong, {
+        children: "Tasks"
+      }), " in the top bar (", _jsx(Kbd, {
         children: "⇧⌘T"
       }), ") and press ", _jsx(_components.strong, {
         children: "New task"
@@ -101,7 +103,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Neither attempt good enough? ", _jsx(_components.strong, {
         children: "Retry with another agent"
-      }), " in the task window adds a fresh attempt on the same prompt."]
+      }), " in Tasks adds a fresh attempt on the same prompt."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Related:"

@@ -22,7 +22,7 @@ export function McpMenu() {
   const checkAll = useIntegrationHealth(state => state.checkAll);
   const checking = useIntegrationHealth(state => state.batch?.status === "running");
   const links = useAppControlLinks(state => state.links);
-  const { config: cfg, notes: note, busy, error: configError, load, install, copy } = useMcpSettings();
+  const { config: cfg, notes: note, busy, loading, error: configError, load, install, copy } = useMcpSettings();
   const readEnabled = () => { try { return localStorage.getItem(ENABLED_KEY) === "1"; } catch { return false; } };
   const [enabled, setEnabled] = useState(readEnabled);
   const [grants, setGrants] = useState(readDeviceControlGrants);
@@ -131,7 +131,6 @@ export function McpMenu() {
         })}
         <p className="set-note">Tools on an allowed device control this window through that device's own PzzaCode agent, reached over SSH from here. The device needs Node.js and PzzaCode running; its credentials never leave it.</p>
       </section> : null}
-      {configError ? <p className="set-note" role="alert">{configError}</p> : null}
       <section className="settings-section" aria-label="Integration health">
         <div className="settings-row"><div className="settings-row-copy"><span>Automatic startup repairs</span><small>Check installed server commands on each device every minute. Preserve configuration and private backups when a repair is needed.</small></div><AsyncButton className="btn btn-sm" icon={RefreshCw} loading={checking || devices.some(device => health[deviceHost(device)]?.checking)} onClick={() => { checkAll(devices.map(device => ({ host: deviceHost(device), name: device.name }))); }}>Check now</AsyncButton></div>
         {devices.map(device => {
@@ -144,8 +143,11 @@ export function McpMenu() {
       <section className="settings-section" aria-label="Integrations">
       <h3 className="set-title">Integrations</h3>
       <div className="mcp-list">
-        {frameworks.length === 0 ? (
-          <p className="settings-empty">Server unreachable.</p>
+        {!cfg ? (
+          <div className="settings-empty" role={configError ? "alert" : "status"}>
+            <p>{configError ?? "Reading integrations…"}</p>
+            {configError ? <AsyncButton className="btn btn-sm" icon={RefreshCw} iconSize={13} loading={loading} onClick={() => { void load().catch(() => {}); }}>Try again</AsyncButton> : null}
+          </div>
         ) : (
           frameworks.map(([key, fw]) => (
             <div key={key} className="settings-row mcp-row">

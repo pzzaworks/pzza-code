@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
@@ -301,7 +301,7 @@ test("a resize drag ends at the size whose laid out edge is closest to the point
 });
 
 test("a resize pushes other tiles below the fold instead of shrinking every row", async (t) => {
-  const { chooseResize, arrangeTiles, screenRowTracks, sizedRowTrack, tileBox, MIN_SIZED_ROW_TRACK } = await loadLayout(t);
+  const { chooseResize, arrangeTiles, screenRowTracks, sizedRowTrack, tileBox, MIN_ROW_TRACK } = await loadLayout(t);
   const ids = ["a", "b", "c", "d"];
   const layout = layoutOf(ids);
   // Dragged to the right edge: the tile takes the whole row.
@@ -316,8 +316,11 @@ test("a resize pushes other tiles below the fold instead of shrinking every row"
   assert.equal(grid.rowTracks, 6);
   assert.ok(tileBox(grid, "d", BOX).top >= BOX.height);
   // A short canvas stops shrinking at the floor the automatic grid has too.
-  assert.equal(sizedRowTrack(200, 10, 4), MIN_SIZED_ROW_TRACK);
-  assert.equal(MIN_SIZED_ROW_TRACK, 150);
+  assert.equal(sizedRowTrack(200, 10, 4), MIN_ROW_TRACK);
+  // The floor is written twice; three rows fit a 900px window with it.
+  const css = await readFile(new URL("../../src/styles/global.css", import.meta.url), "utf8");
+  assert.deepEqual([...css.matchAll(/grid-auto-rows: minmax\((\d+)px/g)].map(([, px]) => Number(px)).filter(Boolean), [MIN_ROW_TRACK, MIN_ROW_TRACK]);
+  assert.ok(6 * MIN_ROW_TRACK + 5 * 10 <= 900 - 42 - 20);
 });
 
 test("the resize preview is the layout the saved size produces", async (t) => {
@@ -353,6 +356,10 @@ test("a tile's folder follows the session's live folder, not the folder it was o
   // The session list belongs to the connected device, so another device's tile never reads it.
   assert.equal(tileFolder({ id: "box::work", name: "work", session: "work", host: "box", cwd: "/srv/app" }, live), "/srv/app");
   assert.equal(tileFolder({ id: "box::other", name: "other", session: "other", host: "box" }, live), undefined);
+  // It follows its own session there instead, once that device has said where it is.
+  const both = new Map([...live, ["box::work", "/srv/app/api"]]);
+  assert.equal(tileFolder({ id: "box::work", name: "work", session: "work", host: "box", cwd: "/srv/app" }, both), "/srv/app/api");
+  assert.equal(tileFolder({ id: "work", name: "work" }, both), "/repo/app");
   // File and folder tiles work in their own folder.
   assert.equal(tileFolder({ id: "file:/repo/app/a.ts", name: "a.ts", kind: "file", file: "/repo/app/a.ts" }, live), "/repo/app");
 });

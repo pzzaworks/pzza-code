@@ -24,6 +24,7 @@ import {
 } from "./worktree-setup.js";
 import { gitMessage, validBranchName } from "./worktree-land.js";
 import { worktreeSlug } from "./session-create.js";
+import { plainOutput } from "./plain-output.js";
 import { normalizeSessionName } from "./session-name.js";
 
 export const TASK_LIMITS = {
@@ -589,8 +590,11 @@ export async function taskBranches({ host, path }, options = {}) {
   const found = new Map(scriptSections(text));
   const root = found.get("root") ?? "";
   if (!validPath(root)) throw invalidResponse();
-  const branches = (found.get("branches") ?? "").split("\n").filter(validBranchName).slice(0, TASK_LIMITS.branches);
-  return { root, current: validBranchOrNull(found.get("current")), base: validBranchOrNull(found.get("base")), branches };
+  const current = validBranchOrNull(found.get("current")), base = validBranchOrNull(found.get("base"));
+  const recent = (found.get("branches") ?? "").split("\n").filter(validBranchName).slice(0, TASK_LIMITS.branches);
+  // The default branch stays in the list however old it is.
+  const branches = base && !recent.includes(base) ? [...recent, base] : recent;
+  return { root, current, base, branches };
 }
 
 export async function taskStats({ host, path, base }, options = {}) {
@@ -759,12 +763,9 @@ export async function commitTaskWorktree({ host, path, message, exclude = [] }, 
 
 // ------------------------------------------------------------------- checks
 
-// Test output for display: escape sequences and control characters other than
-// newline and tab removed, a character cut at the start of the tail dropped.
+// Test output for display; a character cut at the start of the tail is dropped.
 export function cleanCheckOutput(buffer) {
-  return buffer.toString("utf8").replace(/^\uFFFD+/, "")
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g, "")
-    .replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+  return plainOutput(buffer.toString("utf8").replace(/^\uFFFD+/, ""));
 }
 
 const RUN_MARK = Buffer.from(`${RS}run\n`);

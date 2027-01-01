@@ -28,7 +28,15 @@ function _createMdxContent(props) {
             children: "⌘ Click"
           }), " a path"]
         }), _jsx("td", {
-          children: "Reveal a file or open a folder in Finder (sessions on this Mac)"
+          children: "Open the file in the tile's editor, at its line. A folder opens in Finder"
+        })]
+      }), _jsxs("tr", {
+        children: [_jsxs("td", {
+          children: [_jsx(Kbd, {
+            children: "⇧⌘ Click"
+          }), " a path"]
+        }), _jsx("td", {
+          children: "Show it in Finder (sessions on this Mac)"
         })]
       }), _jsxs("tr", {
         children: [_jsx("td", {
@@ -97,6 +105,14 @@ function _createMdxContent(props) {
           })]
         }), _jsx("td", {
           children: "Terminal font size up / down"
+        })]
+      }), _jsxs("tr", {
+        children: [_jsx("td", {
+          children: _jsx(Kbd, {
+            children: "⌘ 0"
+          })
+        }), _jsx("td", {
+          children: "Terminal font size back to the default"
         })]
       }), _jsxs("tr", {
         children: [_jsx("td", {

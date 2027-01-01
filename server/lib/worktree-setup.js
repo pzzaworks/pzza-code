@@ -84,7 +84,7 @@ export function normalizeWorktreeConfig(value) {
   const unknown = Object.keys(value).find((key) => !["copy", "run", "check"].includes(key));
   if (unknown !== undefined) throw new Error(`Unknown setup field "${unknown.slice(0, 40)}".`);
   const copy = value.copy === undefined ? null
-    : listOf(value.copy, "copy", WORKTREE_SETUP_LIMITS.patterns, validCopyPattern, (item) => item.trim().replace(/^\.\/+/, ""));
+    : listOf(value.copy, "copy", WORKTREE_SETUP_LIMITS.patterns, validCopyPattern, (item) => item.trim().replace(/^\.\/+/, "").replace(/(?<=[^/])\/+$/, ""));
   const run = value.run === undefined ? []
     : listOf(value.run, "run", WORKTREE_SETUP_LIMITS.commands, validSetupCommand, (item) => item.trim());
   if (value.check === undefined) return { copy, run };

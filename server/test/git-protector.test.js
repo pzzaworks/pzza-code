@@ -1,4 +1,5 @@
 import test from "node:test";
+import { writeIsolatedSh } from "./fixtures/remote-script.js";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -185,13 +186,13 @@ async function remoteLaunch(t, runtime) {
   const captured = path.join(directory, "ssh-args.json");
   // Hide host-system runtimes at the executable-check boundary so this fixture
   // exercises NVM even on a development machine with a system-wide Node install.
-  const isolatedChecks = 'test() { case "$2" in "$HOME"/*) command test "$@" ;; *) return 1 ;; esac; }; ';
+  await writeIsolatedSh(remoteBin);
   await writeFile(path.join(bin, "ssh"), `#!${process.execPath}
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
 fs.writeFileSync(${JSON.stringify(captured)}, JSON.stringify(args.slice(0, -1)));
-const result = spawnSync('/bin/sh', ['-c', ${JSON.stringify(isolatedChecks)} + args.at(-1)], {
+const result = spawnSync('/bin/sh', ['-c', args.at(-1)], {
   env: { ...process.env, HOME: ${JSON.stringify(home)}, PATH: ${JSON.stringify(remoteBin)} },
   input: fs.readFileSync(0), encoding: 'utf8', timeout: 5000
 });
@@ -225,6 +226,15 @@ for (const runtime of ["path", "managed", "nvm"]) {
     await assert.rejects(readFile(boundary.profileMarker), /ENOENT/);
   });
 }
+
+test("a long non-English commit message reaches the commit unchanged", async t => {
+  const root = await repository(t);
+  await stage(root, "notes.txt", "safe\n");
+  // Three-byte letters never line up with every read, whose sizes are powers of two.
+  const message = "\u20ac".repeat(80_000);
+  assert.equal((await runGitProtection({ path: root, operation: "commit_create", message })).approved, true);
+  assert.equal(await git(root, "log", "-1", "--format=%B") === message, true);
+});
 
 test("remote protection fails closed when no runtime can be found", async t => {
   const boundary = await remoteLaunch(t, "none");
@@ -681,6 +691,13 @@ test("prepare-message and post-commit hooks continue running after protection is
   assert.equal(await readFile(path.join(root, ".git/post-commit-ran"), "utf8"), "completed");
 });
 
+test("a commit the repository's own hook refuses says so", async t => {
+  const root = await repository(t);
+  await writeFile(path.join(root, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  await stage(root, "safe.txt", "Safe change.\n");
+  await assert.rejects(runGitProtection({ path: root, operation: "commit_create", message: "Add safe change" }).then(result => { if (result.error) throw new Error(result.error); }), /A hook of this repository refused it/);
+});
+
 test("protected commits work inside repositories using ESM package metadata", async t => {
   const root = await repository(t);
   await stage(root, "package.json", JSON.stringify({ name: "protection-fixture", type: "module", private: true }));
@@ -1008,9 +1025,11 @@ test("environment templates are scanned by content instead of refused by name", 
 
 test("a key the tree publishes as its own file is public, an unpublished one is not", async t => {
   const root = await repository(t);
-  // Mixed letters and digits, like many IndexNow keys: always above the
-  // scanner's entropy threshold, so the unpublished case is a real finding.
-  const key = crypto.randomBytes(30).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+  // Mixed letters and digits, like many IndexNow keys. A letter and a digit in
+  // turn never spell one of the words the scanner lets pass, and no letter
+  // comes twice, so the unpublished case is always a real finding.
+  const letters = [..."abcdefghijklmnopqrstuvwxyz"].sort(() => crypto.randomInt(3) - 1).slice(0, 16);
+  const key = letters.map(letter => `${letter}${crypto.randomInt(10)}`).join("");
   const script = `const INDEXNOW_KEY = "${key}";\nconst KEY_LOCATION = \`https://example.com/\${INDEXNOW_KEY}.txt\`;\n`;
   await stage(root, "scripts/indexnow.mjs", script);
   const unpublished = await runGitProtection({ path: root, operation: "commit" });

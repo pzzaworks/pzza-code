@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { inBackground } from "./backgroundTurns";
 import { GitRequestError, postGitReview, type PaneOutputActivity } from "./serverApi";
 import { OUTPUT_ACTIVITY_SHARE_MS, readPaneOutputActivity } from "./terminal/outputActivityCache";
 import { sessionDisplayName } from "./sessionMeta";
@@ -262,9 +263,9 @@ export async function captureTurnCheckpoint(tileId: string, noticeId?: string): 
   const saved = unlabelled.get(tileId);
   const sameTurn = saved !== undefined && watched !== undefined && (watched.movedAt <= saved.at || watched.movedAt >= now - BELL_GRACE_MS);
   const relabel = summary && sameTurn ? saved.id : undefined;
-  const result = await captureCheckpoint(context.host, context.folder, {
+  const result = await inBackground(context.host, () => captureCheckpoint(context.host, context.folder, {
     kind: "turn", agent: context.agent, session: context.session, summary, ...(relabel ? { relabel } : {}),
-  }, AbortSignal.timeout(CAPTURE_TIMEOUT_MS));
+  }, AbortSignal.timeout(CAPTURE_TIMEOUT_MS)));
   if (result.created && result.id && !summary) unlabelled.set(tileId, { at: now, id: result.id });
   else if (result.created || result.relabelled) unlabelled.delete(tileId);
   return result;
@@ -280,10 +281,10 @@ export async function captureTurnCheckpoint(tileId: string, noticeId?: string): 
 export async function captureAgentStart(tileId: string, agent: string, resumed = false): Promise<CheckpointCapture | null> {
   const context = tileContext(tileId);
   if (!context) return null;
-  if (resumed && await agentLooksBusy(tileId) && (await fetchCheckpoints(context.host, context.folder)).checkpoints.length) return null;
-  return captureCheckpoint(context.host, context.folder, {
+  if (resumed && await agentLooksBusy(tileId) && (await inBackground(context.host, () => fetchCheckpoints(context.host, context.folder))).checkpoints.length) return null;
+  return inBackground(context.host, () => captureCheckpoint(context.host, context.folder, {
     kind: "start", agent, session: context.session, summary: `Baseline for ${agentLabel(agent)}`,
-  }, AbortSignal.timeout(CAPTURE_TIMEOUT_MS));
+  }, AbortSignal.timeout(CAPTURE_TIMEOUT_MS)));
 }
 
 /** A checkpoint the user asked for. */
@@ -355,6 +356,8 @@ export function retainCheckpointWatch(): () => void {
 // ---------------------------------------------------------- busy detection
 
 const BUSY_SAMPLE_MS = 2200;
+// Sessions sampled together (all of them, when the app opens) share one read.
+const SAMPLE_SHARE_MS = 250;
 
 /**
  * Whether the agent in a tile looks mid-turn: it runs and its output moved
@@ -368,8 +371,8 @@ export async function agentLooksBusy(tileId: string, signal?: AbortSignal): Prom
   const host = tile.host ?? state.connection.host ?? (HAS_TAURI ? "" : undefined);
   if (!runningAgent(session, tile.window, host)) return false;
   const sample = async () => {
-    // Each sample asks the device anew: a shared reading could be older than the gap.
-    const rows = await readPaneOutputActivity(host, { maxAge: 0, signal });
+    // Far younger than the gap, so the second sample is always a later reading.
+    const rows = await readPaneOutputActivity(host, { maxAge: SAMPLE_SHARE_MS, signal });
     return Math.max(-1, ...rows.filter((row) => row.session === session && (tile.window === undefined || row.window === tile.window)).map((row) => row.activity));
   };
   try {

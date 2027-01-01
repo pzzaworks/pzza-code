@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { isIP } from "node:net";
-import { SSH_TOKEN, shQuote } from "./shell.js";
+import { SSH_TOKEN, remoteNodeCommand } from "./shell.js";
 import { SSH_MUX_OPTIONS } from "./device-remote.js";
+import { parseVmStat } from "./device-stats.js";
 
 // This read-only probe also runs on SSH devices. It never reads environment
 // variables, process arguments, credentials, or terminal content.
@@ -35,6 +36,9 @@ export async function collectDeviceInfo() {
     const release = await new Promise((resolve) => execFile("sw_vers", [], { timeout: 1_500, maxBuffer: 4096 }, (error, stdout) => resolve(error ? "" : stdout)));
     osName = release.match(/^ProductName:\s*(.+)$/m)?.[1].trim() || osName;
     osVersion = release.match(/^ProductVersion:\s*(.+)$/m)?.[1].trim() || null;
+    // What macOS calls free leaves out its caches; the live meters count them as available, so this does too.
+    const pages = await new Promise((resolve) => execFile("vm_stat", [], { timeout: 1_500, maxBuffer: 16384 }, (error, stdout) => resolve(error ? "" : stdout)));
+    if (pages) availableBytes = parseVmStat(pages, os.totalmem()).available;
   } else if (platform === "win32") osVersion = os.release();
   const cpus = os.cpus();
   const addresses = [];
@@ -53,7 +57,7 @@ export async function collectDeviceInfo() {
   };
 }
 
-const PROBE_SCRIPT = `(${collectDeviceInfo.toString()})().then((info) => process.stdout.write(JSON.stringify(info))).catch(() => process.stdout.write(JSON.stringify({error:"Device information probe failed"})));`;
+const PROBE_SCRIPT = `${parseVmStat.toString()};(${collectDeviceInfo.toString()})().then((info) => process.stdout.write(JSON.stringify(info))).catch(() => process.stdout.write(JSON.stringify({error:"Device information probe failed"})));`;
 const cachedInfo = new Map();
 const pendingInfo = new Map();
 const CACHE_MS = 10_000;
@@ -86,7 +90,7 @@ export function deviceInfo(host = "", { fresh = false } = {}) {
   const result = (health, info, error) => ({ health, connection: host ? "ssh" : "local", connectionMs: Math.round((performance.now() - started) * 10) / 10, checkedAt: Date.now(), error, info });
   const request = !host ? collectDeviceInfo().then((info) => result("reachable", sanitizedInfo(info), null))
     .catch(() => result("reachable", null, "Device information probe failed")) : new Promise((resolve) => {
-    const command = `if command -v node >/dev/null 2>&1; then node -e ${shQuote(PROBE_SCRIPT)}; else printf '%s' '{"error":"Node.js is required on this device to inspect system details"}'; fi`;
+    const command = remoteNodeCommand(PROBE_SCRIPT, `printf '%s' '{"error":"Node.js is required on this device to inspect system details"}'`);
     const args = [...SSH_MUX_OPTIONS, host, command];
     execFile("ssh", args,
     { timeout: 8_000, maxBuffer: 128 * 1024 }, (error, stdout) => {

@@ -12,6 +12,8 @@ interface DiffReviewState {
   edit(tileId: string, id: string, note: string): void;
   remove(tileId: string, id: string): void;
   clear(tileId: string): void;
+  /** Moves the comments of one file to where their lines are now. */
+  relocate(tileId: string, path: string, move: (lines: ReviewLines) => ReviewLines): void;
 }
 
 let nextId = 0;
@@ -32,6 +34,11 @@ export const useDiffReview = create<DiffReviewState>((set) => ({
     const comments = { ...state.comments };
     delete comments[tileId];
     return { comments };
+  }),
+  relocate: (tileId, path, move) => set((state) => {
+    const before = state.comments[tileId];
+    if (!before?.some((comment) => comment.path === path)) return state;
+    return { comments: { ...state.comments, [tileId]: before.map((comment) => (comment.path === path ? { ...comment, lines: move(comment.lines) } : comment)) } };
   }),
 }));
 

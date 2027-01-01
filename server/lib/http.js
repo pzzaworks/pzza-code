@@ -96,7 +96,8 @@ export const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024;
 
 export function readBody(req) {
   return new Promise((resolve) => {
-    let data = "";
+    // Joined before they are read: a character can arrive in two pieces.
+    let chunks = [];
     let size = 0;
     let done = false;
     req.on("data", (c) => {
@@ -105,18 +106,18 @@ export function readBody(req) {
       if (size > MAX_JSON_BODY_BYTES) {
         // An empty object fails every route's validation; the connection is cut, not drained.
         done = true;
-        data = "";
+        chunks = [];
         resolve({});
         req.destroy();
         return;
       }
-      data += c;
+      chunks.push(Buffer.from(c));
     });
     req.on("end", () => {
       if (done) return;
       done = true;
       try {
-        resolve(JSON.parse(data || "{}"));
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
       } catch {
         resolve({});
       }

@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
     p: "p",
     strong: "strong",
@@ -22,11 +23,14 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Devices"
-      }), " in the menu bar and press ", _jsx(_components.strong, {
+      }), " in the top bar and press ", _jsx(_components.strong, {
         children: "Ports"
       }), " to see them. Forwarded ports are under ", _jsx(_components.strong, {
         children: "Forwarded"
-      }), ", and the open button on a row opens that port on localhost in your browser. ", _jsx(_components.strong, {
+      }), ", and the open button on a row opens that port on localhost in your browser. To see it next to the session that serves it, click the port in that ", _jsx(_components.a, {
+        href: "/docs/page",
+        children: "tile's footer"
+      }), ". ", _jsx(_components.strong, {
         children: "This device"
       }), " lists what listens on this Mac. Ports are grouped by the session that started them, and each row names its project and what it runs (Next.js, PostgreSQL), how long it has been up, and shows ", _jsx(_components.strong, {
         children: "Network"

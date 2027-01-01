@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Brain, Clock, Download, FoldVertical, Info, Loader2, RefreshCw, UserRound } from "lucide-react";
 import { compactSessionAgent, fetchSessionAgentsCost, type SessionAgentsCost, type SessionAgentUsage, type SessionContext, type SessionCost } from "../serverApi";
@@ -7,6 +7,7 @@ import { AgentIcon } from "../icons/AgentIcon";
 import { AsyncButton } from "../ui/AsyncButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { useExclusiveMenu } from "../ui/menuBus";
+import { useMenuFocus } from "../ui/menuKeyboard";
 import { agentBrand, barColor } from "../panels/UsageMenu";
 import { estimatedRatesNote, fmtCost, fmtTokens } from "../panels/UsageSpend";
 import { hasPendingPermission } from "../state/permissionPrompts";
@@ -18,6 +19,7 @@ import { Slider } from "../ui/Slider";
 import { Switch } from "../ui/Switch";
 import { detectPermissionPrompt } from "../terminal/permissionPrompts";
 import { paneLines } from "../terminal/paneMode";
+import { stripPanelStyle } from "./stripPanel";
 
 // The status bar's agent usage: every coding agent running in the tile's tmux
 // session (or its window), each with its own conversation's tokens, cost and
@@ -37,7 +39,6 @@ const RETRY_MS = 4_000;
 const COMPACT_START_MS = 15_000;
 const COMPACT_CAP_MS = 120_000;
 const PANEL_WIDTH = 340;
-const EDGE = 12;
 // The agent pane each tile pins to its status bar, kept for the app's run so
 // the pick survives the bar remounting.
 const contextPins = new Map<string, string>();
@@ -292,13 +293,6 @@ function OutdatedAgent({ host, onUpdated, missing }: { host: string; onUpdated: 
   );
 }
 
-// The panel's position: above the trigger, left-aligned with it and kept
-// inside the window.
-function panelStyle(anchor: DOMRect): CSSProperties {
-  const left = Math.max(EDGE, Math.min(anchor.left, window.innerWidth - PANEL_WIDTH - EDGE));
-  return { position: "fixed", top: "auto", right: "auto", left, bottom: window.innerHeight - anchor.top + 6, width: PANEL_WIDTH, maxWidth: `calc(100vw - ${2 * EDGE}px)`, maxHeight: Math.max(160, anchor.top - 2 * EDGE) };
-}
-
 // host: the device the session runs on ("" = this one); its agents are read and
 // compacted there, through that device's own agent.
 // showUsage / showAccount: the status bar items Session usage and Account, which
@@ -320,6 +314,7 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
   const [compactErrors, setCompactErrors] = useState<Record<string, string>>({});
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  useMenuFocus(open, panelRef);
   const request = useRef<AbortController | null>(null);
   const close = useCallback(() => setOpen(false), []);
   // The panel is placed from the button before it mounts: one mounted
@@ -592,7 +587,7 @@ export function TileAgentUsage({ tileId, session, window: windowIndex, host, vis
       ) : null}
     </button> : null}
     {open && anchor ? createPortal(
-      <div ref={panelRef} className="menu menu-panel tile-usage-menu" role="dialog" aria-label="Session usage" style={panelStyle(anchor)} onMouseDown={(event) => event.stopPropagation()}>
+      <div ref={panelRef} className="menu menu-panel tile-usage-menu" role="dialog" aria-label="Session usage" tabIndex={-1} style={stripPanelStyle(anchor, PANEL_WIDTH)} onMouseDown={(event) => event.stopPropagation()}>
         <div className="menu-body usage-menu">
           <div className="usage-head menu-head">
             <span className="menu-head-title">Session usage</span>

@@ -16,6 +16,15 @@
 // accepted for the same machine, and every candidate address is checked
 // against that pinned key here before it is written.
 //
+// A device added with its own port or key file gets a block under a name of its
+// own (see remember), so the user's other connections to that host stay as
+// they are:
+//
+//   Host pzza-dev-example.com-2222
+//     HostName example.com
+//     User dev
+//     Port 2222
+//
 // Two ways to a new address: the device's mDNS name (<hostname>.local), which
 // follows the device across DHCP changes, and a scan of this machine's local
 // subnets for an SSH server that presents the pinned host key.
@@ -135,28 +144,37 @@ const hostPart = (target) => target.slice(target.lastIndexOf("@") + 1);
 // ---------- PzzaCode's own ssh config ----------
 
 const MANAGED_HEADER = [
-  "# Managed by PzzaCode: devices whose address changed on the network.",
-  "# HostKeyAlias keeps each one checked against the host key it was first",
-  "# reached with. Remove a block to go back to the address in ~/.ssh/config.",
+  "# Managed by PzzaCode: devices whose address changed on the network, and",
+  "# devices added with a port or key file of their own (Host pzza-...).",
+  "# HostKeyAlias keeps a moved one checked against the host key it was first",
+  "# reached with. Remove its block to go back to the address in ~/.ssh/config.",
 ];
 
-/** Blocks of the managed file: { host, hostname, hostKeyAlias }. */
+/** Blocks of the managed file: { host, hostname, hostKeyAlias?, options? }; options are its other lines as written. */
 export function parseManaged(text) {
   const blocks = [];
   let current = null;
   for (const raw of text.split("\n")) {
-    const match = raw.trim().match(/^(\S+)\s+(\S+)$/);
+    const line = raw.trim();
+    const match = line.startsWith("#") ? null : line.match(/^(\S+)\s+(.+)$/);
     if (!match) continue;
     const key = match[1].toLowerCase();
     if (key === "host") blocks.push(current = { host: match[2] });
     else if (current && key === "hostname") current.hostname = match[2];
     else if (current && key === "hostkeyalias") current.hostKeyAlias = match[2];
+    else if (current) (current.options ??= []).push(line);
   }
-  return blocks.filter((block) => block.hostname && block.hostKeyAlias);
+  return blocks.filter((block) => block.hostname && (block.hostKeyAlias || block.options));
 }
 
 export function formatManaged(blocks) {
-  const body = blocks.map((block) => `Host ${block.host}\n  HostName ${block.hostname}\n  HostKeyAlias ${block.hostKeyAlias}\n`);
+  const body = blocks.map((block) => [
+    `Host ${block.host}`,
+    `  HostName ${block.hostname}`,
+    ...(block.hostKeyAlias ? [`  HostKeyAlias ${block.hostKeyAlias}`] : []),
+    ...(block.options ?? []).map((line) => `  ${line}`),
+    "",
+  ].join("\n"));
   return `${MANAGED_HEADER.join("\n")}\n\n${body.join("\n")}`;
 }
 
@@ -169,6 +187,11 @@ export function withManagedInclude(config) {
     `Include ${MANAGED_INCLUDE}\n`;
   return config ? `${head}\n${config}` : head;
 }
+
+// A key file as it may stand in an ssh config, quoted there.
+export const KEY_FILE = /^~?\/[^"\\\x00-\x1f\x7f]{1,1024}$/;
+// ssh expands %-tokens in these values.
+const literal = (value) => value.replaceAll("%", "%%");
 
 // Writes through a symlink (dotfile managers) into its target, atomically,
 // keeping the file's mode (0600 for a new one).
@@ -301,7 +324,7 @@ export function createDeviceAddress(deps = {}) {
   async function describe(target) {
     checkTarget(target);
     const config = await sshConfig(target);
-    const managed = (await managedBlocks()).some((block) => block.host === hostPart(target));
+    const managed = (await managedBlocks()).some((block) => block.host === hostPart(target) && block.hostKeyAlias);
     const lanIp = isLanIPv4(config.hostname);
     const pinned = await pinnedKeys(config);
     let stableName = null;
@@ -340,6 +363,58 @@ export function createDeviceAddress(deps = {}) {
     return { found: true, address: stableName ?? found, ip: found, stableName };
   }
 
+  // Changes the managed file's blocks and makes sure ~/.ssh/config reads it.
+  async function writeManaged(change) {
+    const write = writing.then(async () => {
+      await fs.mkdir(path.dirname(managedFile), { recursive: true, mode: 0o700 });
+      await writeAtomic(managedFile, formatManaged(change(await managedBlocks())));
+      const updated = withManagedInclude(await readText(userConfig));
+      if (updated !== null) {
+        await fs.mkdir(sshDir, { recursive: true, mode: 0o700 });
+        await writeAtomic(userConfig, updated);
+      }
+    });
+    writing = write.catch(() => {});
+    await write;
+  }
+
+  /**
+   * The ssh name that reaches `target` on `port` with the key file `identity`
+   * from now on: the target itself when its own ssh settings say the same,
+   * else a name of PzzaCode's own.
+   */
+  async function remember(target, { port, identity } = {}) {
+    checkTarget(target);
+    if (port && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new DeviceAddressError(400, "Invalid port");
+    if (identity && !KEY_FILE.test(identity)) throw new DeviceAddressError(400, "Enter the full path of the key file.");
+    const { ok, stdout } = await run("ssh", ["-G", "--", target], { timeout: 5000 });
+    const config = ok ? parseSshConfig(stdout) : null;
+    if (!config?.hostname) throw new DeviceAddressError(503, `Could not read the SSH settings for ${target}.`);
+    const values = (key) => stdout.split("\n").filter((line) => line.startsWith(`${key} `)).map((line) => line.slice(key.length + 1).trim());
+    const expand = (file) => file.startsWith("~/") ? path.join(path.dirname(sshDir), file.slice(2)) : file;
+    const samePort = !port || port === config.port;
+    if (samePort && (!identity || values("identityfile").some((file) => expand(file) === expand(identity)))) return target;
+    const [user] = values("user");
+    const host = `pzza-${target.replace("@", "-")}-${port || config.port}`;
+    if (!SSH_TOKEN.test(host)) throw new DeviceAddressError(400, "The SSH target is too long. Add it to ~/.ssh/config under a shorter name.");
+    // How the target is reached otherwise (a jump host) comes along.
+    const proxy = [["proxyjump", "ProxyJump"], ["proxycommand", "ProxyCommand"]].flatMap(([key, name]) =>
+      values(key).filter((value) => value && value !== "none").slice(0, 1).map((value) => `${name} ${value}`));
+    const block = {
+      host,
+      hostname: literal(config.hostname),
+      ...(config.hostKeyAlias ? { hostKeyAlias: config.hostKeyAlias } : {}),
+      options: [
+        ...(user ? [`User ${user}`] : []),
+        `Port ${port || config.port}`,
+        ...(identity ? [`IdentityFile "${literal(identity)}"`] : []),
+        ...proxy,
+      ],
+    };
+    await writeManaged((blocks) => [...blocks.filter((item) => item.host !== host), block]);
+    return host;
+  }
+
   /**
    * Sends `target` to `address` from now on, once the machine there has shown
    * the pinned host key. Going back to the address the key was pinned under
@@ -356,23 +431,16 @@ export function createDeviceAddress(deps = {}) {
     }
     const keyAlias = pinnedKeyName(config);
     const host = hostPart(target);
-    const write = writing.then(async () => {
-      const blocks = (await managedBlocks()).filter((block) => block.host !== host);
-      if (address !== keyAlias) blocks.push({ host, hostname: address, hostKeyAlias: keyAlias });
-      await fs.mkdir(path.dirname(managedFile), { recursive: true, mode: 0o700 });
-      await writeAtomic(managedFile, formatManaged(blocks));
-      const updated = withManagedInclude(await readText(userConfig));
-      if (updated !== null) {
-        await fs.mkdir(sshDir, { recursive: true, mode: 0o700 });
-        await writeAtomic(userConfig, updated);
-      }
+    await writeManaged((blocks) => {
+      // A device with a port or key of its own keeps them wherever it goes.
+      const options = blocks.find((block) => block.host === host)?.options;
+      const others = blocks.filter((block) => block.host !== host);
+      return address === keyAlias && !options ? others : [...others, { host, hostname: address, hostKeyAlias: keyAlias, ...(options ? { options } : {}) }];
     });
-    writing = write.catch(() => {});
-    await write;
     return { target, address };
   }
 
-  return { describe, locate, apply };
+  return { describe, locate, apply, remember };
 }
 
 export const deviceAddress = createDeviceAddress();

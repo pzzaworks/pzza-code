@@ -68,11 +68,16 @@ test("a repository lists tracked and untracked files, minus ignored ones and nod
   await put(root, "node_modules/pkg/index.js", "x\n");
   await gitRepo(root);
   await put(root, "src/untracked.ts", "export {};\n");
+  await put(root, "src/a gone file.ts", "x\n");
+  await run("git", ["-C", root, "add", "src/a gone file.ts"]);
+  await rm(path.join(root, "src/a gone file.ts"));
   const result = await listFilesLocal(root, { rg: NO_RG });
   assert.equal(result.tool, "git");
   assert.equal(result.root, root);
   assert.equal(result.truncated, false);
-  assert.deepEqual(result.files, [".gitignore", "README.md", "src/app.ts", "src/untracked.ts"]);
+  assert.deepEqual(result.files, [".gitignore", "README.md", "src/app.ts", "src/untracked.ts"], "a deleted file cannot be opened");
+  const remote = await listFilesRemote("devbox", root, { spawnImpl: (command, args, options) => spawn("/bin/sh", ["-c", args.at(-1)], { ...options, env: { ...options.env, HOME: home } }) });
+  assert.deepEqual([remote.tool, remote.files], ["git", result.files]);
 });
 
 test("outside a repository the bounded walk skips heavy folders and never follows symlinks", async (t) => {
@@ -148,7 +153,7 @@ test("requests are validated before anything runs", async (t) => {
     null, [], { root, query: "" }, { root, query: "a\nb" }, { root, query: "x".repeat(CODE_SEARCH_LIMITS.query + 1) },
     { root, query: "(", regex: true }, { root, query: "x", host: "a b" }, { root: "", query: "x" }, { root: `${root}\u0000`, query: "x" },
   ]) assert.throws(() => validateSearchRequest(body), (error) => error.status === 400, JSON.stringify(body));
-  assert.deepEqual(validateSearchRequest({ root, query: "(", host: "" }), { host: "", root, query: "(", caseSensitive: false, regex: false });
+  assert.deepEqual(validateSearchRequest({ root, query: "(", host: "" }), { host: "", root, query: "(", caseSensitive: false, regex: false, files: "" });
   const invalid = await postJson(`${endpoint}/code/search`, { root, query: "[", regex: true });
   assert.deepEqual(invalid, { status: 400, body: { error: "Invalid regular expression" } });
 });
@@ -207,6 +212,48 @@ test("search stops at the match caps", async (t) => {
   const total = await searchLocal({ root, query: "hit", caseSensitive: false, regex: false }, { rg: NO_RG });
   assert.equal(total.matchCount, 10);
   assert.equal(total.truncated, true);
+});
+
+test("a file cut at its cap says so with every tool", async (t) => {
+  const root = await project(t);
+  await put(root, "many.txt", Array.from({ length: 80 }, (_, index) => `hit ${index}`).join("\n"));
+  const request = { host: "dev", root, query: "hit", caseSensitive: false, regex: false };
+  const script = remoteSearchScript(root, request);
+  const cap = CODE_SEARCH_LIMITS.matchesPerFile + 1;
+  assert.match(script, new RegExp(`'--max-count' '${cap}'`));
+  const grep = script.slice(script.lastIndexOf("exec grep ") + 5, script.lastIndexOf("; fi"));
+  const { stdout } = spawnSync("/bin/sh", ["-c", grep], { cwd: root, encoding: "utf8" });
+  assert.equal(stdout.trimEnd().split("\n").length, cap);
+});
+
+test("an expression that never ends is cut off instead of holding the agent", async (t) => {
+  const line = `${"a".repeat(60)} b ${"a".repeat(60)}!`;
+  const root = await project(t);
+  await put(root, "slow.txt", `${line}\n`);
+  const began = Date.now();
+  const scanned = await searchLocal({ root, query: "(a+)+( b|$)", caseSensitive: true, regex: true }, { rg: NO_RG });
+  assert.ok(Date.now() - began < 5000);
+  assert.equal(scanned.timedOut === true || scanned.matchCount === 1, true);
+});
+
+test("a search keeps to the files it was given, whichever tool runs it", async (t) => {
+  const root = await searchFixture(t);
+  await put(root, "src/app.test.ts", "needle in a test\n");
+  const paths = async (files) => (await searchLocal({ root, query: "needle", caseSensitive: false, regex: false, files }, { rg: NO_RG })).files.map((file) => file.path);
+  for (const prepare of [async () => {}, gitRepo]) {
+    await prepare(root);
+    assert.deepEqual(await paths("src, !*.test.ts"), ["src/app.ts"]);
+    assert.deepEqual(await paths("*.md"), ["notes.md"]);
+    assert.deepEqual(await paths("nowhere"), []);
+  }
+  // Ignored files stay out even when they are named.
+  assert.deepEqual(await paths("ignored"), []);
+  const remote = await searchRemote("devbox", { root: "~", query: "needle", caseSensitive: false, regex: false, files: "src" }, {
+    spawnImpl: fakeSsh("printf '/home/dev\\n/home/dev\\ngrep\\n'; printf 'src/a.ts\\0001:needle\\nnotes.md\\0001:needle\\n'"),
+  });
+  assert.deepEqual(remote.files.map((file) => file.path), ["src/a.ts"]);
+  const refused = await postJson(`${endpoint}/code/search`, { root, query: "needle", files: "a".repeat(CODE_SEARCH_LIMITS.filter + 1) });
+  assert.equal(refused.status, 400);
 });
 
 test("a cancelled search stops without answering", async (t) => {
@@ -274,7 +321,7 @@ const fakeSsh = (output) => (_command, _args, options) => spawn("sh", ["-c", out
 
 test("remote listings and searches parse the device's answer and drop credential stores", async () => {
   const listing = await listFilesRemote("devbox", "~", {
-    spawnImpl: fakeSsh(`printf '/home/u\\0/home/u\\0git\\0src/a.ts\\0.ssh/id_rsa\\0node_modules/x.js\\0../escape\\0README.md\\0'`),
+    spawnImpl: fakeSsh(`printf '/home/u\\0/home/u\\0git\\0H src/a.ts\\0H .ssh/id_rsa\\0H node_modules/x.js\\0H ../escape\\0? README.md\\0'`),
   });
   assert.deepEqual(listing, { root: "/home/u", tool: "git", files: ["README.md", "src/a.ts"], truncated: false });
   const record = (file, text) => JSON.stringify({ type: "match", data: { path: { text: file }, lines: { text }, line_number: 1, submatches: [{ start: 0, end: 4 }] } });
@@ -301,4 +348,24 @@ test("ripgrep is used for search when it is installed", { skip: !HAS_RG && "ripg
   const result = await searchLocal({ root, query: "needle", caseSensitive: false, regex: false });
   assert.equal(result.tool, "rg");
   assert.deepEqual(result.files.map((file) => file.path), ["notes.md", "src/app.ts"]);
+});
+
+test("a remote regular expression ripgrep cannot take is searched with git grep", async (t) => {
+  const root = await project(t);
+  await put(root, "a.txt", "needle one\n");
+  await gitRepo(root);
+  // Stands in for a ripgrep that refuses the pattern: exit 2, nothing printed.
+  const bin = await project(t, "bin");
+  await writeFile(path.join(bin, "rg"), "#!/bin/sh\nexit 2\n", { mode: 0o700 });
+  const onDevice = (_command, args, options) => spawn("sh", ["-c", args.at(-1)], { ...options, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const result = await searchRemote("devbox", { root, query: "ne+dle", caseSensitive: true, regex: true }, { spawnImpl: onDevice });
+  assert.equal(result.tool, "git");
+  assert.deepEqual(result.files.map((file) => file.path), ["a.txt"]);
+});
+
+test("a connection lost during a remote listing or search is an error, not a complete answer", async () => {
+  await assert.rejects(listFilesRemote("devbox", "~/p", { spawnImpl: fakeSsh("printf '/home/u/p\\0/home/u\\0git\\0H a.txt\\0'; exit 255") }), { status: 502 });
+  await assert.rejects(searchRemote("devbox", { root: "~/p", query: "b", caseSensitive: false, regex: false }, {
+    spawnImpl: fakeSsh("printf '/home/u/p\\n/home/u\\ngrep\\n./x.txt\\0004:a b\\n'; exit 255"),
+  }), { status: 502 });
 });

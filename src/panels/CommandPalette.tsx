@@ -3,16 +3,23 @@ import { createPortal } from "react-dom";
 import {
   Activity, Bell, Blocks, CircleQuestionMark, Code2, Columns2, Columns3, Columns4, Container, Contrast, Copy, EthernetPort, EyeOff, FolderOpen, FolderSync, Gauge, GitCompare,
   HardDrive, Info, LayoutDashboard, LayoutGrid, Maximize2, MessageSquare, Mic, Minimize2, Minus, Monitor, Moon, Palette, Plus, Radio, RefreshCw, Rocket, Search,
-  Server, Settings, Sparkles, SquareDashed, Sun, Type, ShieldCheck, Wand2, FileText, Folder, type LucideIcon,
+  Server, Settings, Sparkles, SquareDashed, Sun, Type, ShieldCheck, Wand2, FileText, Folder, FolderInput, Pencil, RotateCcw, X, type LucideIcon,
 } from "lucide-react";
 import { TerminalIcon } from "../icons/TerminalIcon";
-import { fileTilePath, isFileTile, isFolderTile, isSessionTile, useStore } from "../state/store";
+import { fileTilePath, isFileTile, isFolderTile, isSessionTile, tileFolder, useStore, FONT_SIZE } from "../state/store";
+import { useSessionFolders } from "../state/sessionFolders";
 import { NATIVE_OPEN_PANELS, openTerminalInFileTile, showOpenPanel } from "../openFiles";
 import { useModalFocus } from "../ui/Modal";
+import { LiveSessionIcon } from "../ui/LiveSessionIcon";
+import { unreadTileIds, useNotifications } from "../state/notifications";
+import { useShallow } from "zustand/react/shallow";
 import { announceMenu } from "../ui/menuBus";
 import { runLocalAppCommand } from "../appControl";
-import { readAppControlRuntime } from "../appControlRuntime";
-import { fuzzyMatch } from "../fuzzyMatch";
+import { hasAppControlMenu, readAppControlRuntime } from "../appControlRuntime";
+import { requestTileAction, type TileActionKind } from "../grid/tileActions";
+import { editorOpen } from "../grid/pageAddress";
+import { showTilePage } from "../grid/TilePage";
+import { rankPalette, type Ranked as RankedRow } from "./paletteRank";
 import { HELP_SECTIONS, helpLabel, helpPage } from "./helpTopics";
 import { generalSections, securitySections } from "./settingsSections";
 import { useDefaultEditor } from "../state/defaultEditor";
@@ -23,17 +30,20 @@ import { confirmEditorDiscard } from "../editorChanges";
 import { ALL_WORKSPACE_ID, tileInWorkspace, tileWorkspaceId, visibleWorkspaces } from "../workspaces";
 import { useWorkspaceIconSet, workspaceIcon } from "../workspaceIcons";
 import { AUTO_COLUMNS } from "../grid/autoLayout";
-import { deviceForHost, deviceHost, deviceNameFor } from "../devices";
+import { deviceForHost, deviceHost, deviceNameFor, hasRemoteDevice } from "../devices";
 import { sessionDisplayName, sessionIcon, type IconType } from "../sessionMeta";
 import { compactPath } from "../grid/compactPath";
 import { PZZACODE_THEMES, themeById } from "../theme/themes";
 import { SPACING_RANGE } from "../state/store";
 import { HAS_TAURI } from "../tauriEnv";
 import { altBadge, COMMAND_PALETTE_SHORTCUT, tileBadge, IS_MAC, NEW_SESSION_SHORTCUT, NEW_WORKSPACE_SHORTCUT } from "../shortcuts";
-import { Bot, BotMessageSquare, FileSearch, ListPlus, ListTodo, ListTree, MessageSquareText, TextSearch } from "lucide-react";
+import { Bot, BotMessageSquare, FileSearch, Globe, History, ListPlus, MessagesSquare, Send, ListTodo, ListTree, MessageSquareText, TextSearch, Volume2, WrapText } from "lucide-react";
+import { editorWraps, toggleEditorWrap, wrapKind } from "../grid/editorWrap";
 import { CODE_PICKERS, openCodePicker, type CodePickerKind } from "../code/pickerBus";
 import { BOT_SURFACES, TASK_SURFACES, WHATS_NEW_SURFACES } from "../lazySurfaces";
 import { useBotsUi } from "../bots/botStore";
+import { useCheckpointsUi } from "../checkpoints";
+import { useAgentSessionsUi } from "../state/agentSessions";
 import { showWhatsNew } from "../whatsNew/whatsNew";
 import { whenLoaded } from "../lazySurface";
 import { useTasksUi } from "../tasks/taskStore";
@@ -56,12 +66,18 @@ interface PaletteItem {
   label: string;
   detail?: string;
   shortcut?: string;
+  /** A session's icon shows what runs in it and whether that works or rests. */
+  live?: { session: string; window?: number; host?: string };
+  /** The session has something for you that you have not seen. */
+  waiting?: boolean;
   /** Extra words that find the row but are not shown. */
   keywords?: string;
+  /** A longer text behind the row. It is found only by words it holds, as they are. */
+  body?: string;
   run: () => unknown;
 }
 
-interface Ranked { item: PaletteItem; score: number; positions: number[] }
+type Ranked = RankedRow<PaletteItem>;
 
 // Labels in the same form as NEW_WORKSPACE_SHORTCUT: "⇧⌘N" on macOS, "Ctrl Shift N" elsewhere.
 const cmdKey = (key: string) => (IS_MAC ? `⌘${key}` : `Ctrl ${key}`);
@@ -69,6 +85,7 @@ const shiftCmdKey = (key: string) => (IS_MAC ? `⇧⌘${key}` : `Ctrl Shift ${ke
 const SETTINGS: { section: string; label: string; icon: LucideIcon; shortcut?: string; keywords?: string }[] = [
   { section: "general", label: "General", icon: Settings, shortcut: cmdKey(",") },
   { section: "notifications", label: "Notifications", icon: Bell },
+  { section: "sounds", label: "Sounds", icon: Volume2, keywords: "audio volume mute silence effects" },
   { section: "quick-chat", label: "Quick Chat", icon: MessageSquare },
   { section: "devices", label: "All devices", icon: HardDrive, keywords: "devices machines add remove" },
   { section: "sync", label: "Project sync", icon: FolderSync, keywords: "devices projects repositories git clone" },
@@ -85,21 +102,6 @@ const COLUMN_ICONS: Record<number, LucideIcon> = { 2: Columns2, 3: Columns3, 4: 
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function rank(items: PaletteItem[], query: string): Ranked[] {
-  if (!query.trim()) return items.map(item => ({ item, score: 0, positions: [] }));
-  const ranked: Ranked[] = [];
-  for (const item of items) {
-    const label = fuzzyMatch(query, item.label);
-    const extra = fuzzyMatch(query, [item.detail, item.keywords].filter(Boolean).join(" "));
-    // A label hit outranks the same hit in the secondary text, and on a tie
-    // something to do outranks a page to read about it.
-    const bias = item.group === "help" ? -1 : 0;
-    if (label && (!extra || label.score >= extra.score - 4)) ranked.push({ item, score: label.score + bias, positions: label.positions });
-    else if (extra) ranked.push({ item, score: extra.score - 4 + bias, positions: [] });
-  }
-  return ranked;
 }
 
 function grouped(ranked: Ranked[], query: string): { group: GroupId; rows: Ranked[] }[] {
@@ -141,7 +143,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
   const hiddenTiles = useStore(s => s.hiddenTiles);
   const devices = useStore(s => s.devices);
   const activeDevices = useStore(s => s.activeDevices);
-  const allSessions = useStore(s => s.allSessions);
+  const sessionPaths = useSessionFolders();
   const tileCode = useStore(s => s.tileCode);
   const themeId = useStore(s => s.themeId);
   const semiTransparent = useStore(s => s.semiTransparent);
@@ -150,6 +152,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
   const prompts = usePrompts(s => s.prompts);
   const columns = useStore(s => s.workspaceColumns[s.activeWorkspaceId] ?? s.defaultColumns);
   const iconSet = useWorkspaceIconSet();
+  const unread = useNotifications(useShallow(unreadTileIds));
   return useMemo(() => {
     if (!open) return [];
     const command = (action: string, args: Record<string, unknown> = {}) => () => runLocalAppCommand(action, args);
@@ -160,14 +163,17 @@ function usePaletteItems(open: boolean): PaletteItem[] {
       !hiddenTiles.includes(tile.id) && !(isSessionTile(tile) && tile.host && deviceForHost(devices, tile.host)?.disabled));
     const items: PaletteItem[] = [];
 
-    for (const tile of tiles) {
+    // The ones waiting on you come first; the rest keep their order.
+    const waits = (tile: (typeof tiles)[number]) => unread.includes(tile.id);
+    for (const tile of [...tiles.filter(waits), ...tiles.filter(tile => !waits(tile))]) {
       const index = visible.indexOf(tile);
       const notes = [workspaceName(workspaceOf(tile)), isFileTile(tile) ? (isFolderTile(tile) ? "Folder" : "File") : deviceNameFor(devices, tile.host)];
       if (tile.id === activeId) notes.unshift("Active");
       if (hiddenTiles.includes(tile.id)) notes.push("Hidden");
-      items.push({ id: `tile:${tile.id}`, group: "sessions", icon: isFileTile(tile) ? (isFolderTile(tile) ? Folder : FileText) : sessionIcon(tile.command), label: sessionDisplayName(tile, tileTitles), detail: notes.join(" · "),
+      items.push({ id: `tile:${tile.id}`, group: "sessions", icon: isFileTile(tile) ? (isFolderTile(tile) ? Folder : FileText) : sessionIcon(tile.command), label: sessionDisplayName(tile, tileTitles), detail: notes.join(" · "), waiting: waits(tile),
+        live: isFileTile(tile) ? undefined : { session: tile.session ?? tile.name, window: tile.window, host: tile.host },
         shortcut: index >= 0 && index < 9 ? tileBadge(index + 1) : undefined,
-        keywords: isFileTile(tile) ? fileTilePath(tile) : `${tile.session ?? tile.name} ${tile.path ?? tile.cwd ?? ""}`, run: command("focus_tile", { tileId: tile.id }) });
+        keywords: isFileTile(tile) ? fileTilePath(tile) : `${tile.session ?? tile.name} ${tile.path ?? tile.cwd ?? ""}${waits(tile) ? " waiting needs you unread" : ""}`, run: command("focus_tile", { tileId: tile.id }) });
     }
 
     const counts = new Map<string, number>();
@@ -183,7 +189,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
 
     const action = (id: string, icon: IconType | LucideIcon, label: string, run: () => unknown, extra: Partial<PaletteItem> = {}) =>
       items.push({ id: `action:${id}`, group: "actions", icon, label, run, ...extra });
-    action("new-session", Plus, "New session", command("navigate", { target: "new_session" }), { shortcut: NEW_SESSION_SHORTCUT.label, keywords: "create terminal open" });
+    action("new-session", Plus, "New session", command("navigate", { target: "new_session" }), { shortcut: NEW_SESSION_SHORTCUT.label, keywords: "create terminal split pane tab" });
     action("new-workspace", Plus, "New workspace", command("navigate", { target: "new_workspace" }), { shortcut: NEW_WORKSPACE_SHORTCUT.label, keywords: "create" });
     // The native macOS open panels, the same as File > Open File… and Open Folder….
     if (NATIVE_OPEN_PANELS) {
@@ -195,12 +201,15 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     action("device-monitor", Activity, "Device monitor", command("open_device_hub", { tab: "monitor" }), { keywords: "devices cpu memory disk network temperature live stats" });
     action("device-docker", Container, "Docker", command("open_device_hub", { tab: "docker" }), { keywords: "devices containers images volumes compose" });
     action("quick-chat", MessageSquare, "Open Quick Chat", command("open_quick_chat"), { keywords: "agent ask" });
-    action("tasks", ListTodo, "Show tasks", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()), { shortcut: TASKS_SHORTCUT.label, keywords: "sidebar board worktree agents review merge" });
+    action("tasks", ListTodo, "Show tasks", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()), { shortcut: TASKS_SHORTCUT.label, keywords: "board worktree agents review merge" });
     action("new-task", ListPlus, "New task", () => whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show({ kind: "new" })), { keywords: "agent worktree best of n compare prompt" });
     action("bots", Bot, "Show bots", () => whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show()), { shortcut: BOTS_SHORTCUT.label, keywords: "schedule cron repeat later automate agents jobs" });
     action("new-bot", BotMessageSquare, "New bot", () => whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show({ kind: "new" })), { keywords: "create agent schedule automate" });
+    action("bots-telegram", Send, "Bots on Telegram", () => whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show({ kind: "telegram" })), { keywords: "connect phone chat message token" });
 
     const activeTile = tiles.find(tile => tile.id === activeId);
+    action("agent-sessions", MessagesSquare, "Show agent sessions", () => useAgentSessionsUi.getState().show(activeTile && isSessionTile(activeTile) ? activeTile.id : null),
+      { keywords: "past conversations history resume chats previous continue" });
     // A file or folder tile has only its tile actions and the way to a terminal.
     if (activeTile && isFileTile(activeTile)) {
       const name = sessionDisplayName(activeTile, tileTitles);
@@ -210,30 +219,52 @@ function usePaletteItems(open: boolean): PaletteItem[] {
       action("maximize", maximized ? Minimize2 : Maximize2, maximized ? "Restore tile" : "Maximize tile", command("set_fullscreen", { tileId: activeTile.id, enabled: !maximized }), { detail: name, keywords: "full screen focus mode" });
       action("hide", EyeOff, "Hide tile", command("hide_tile", { tileId: activeTile.id }), { detail: name, keywords: "keep open" });
     }
+    // The bar's own menus, while the bar shows them.
+    const menu = (id: string, menuId: string, icon: LucideIcon, label: string, keywords: string) => {
+      if (hasAppControlMenu(menuId)) action(id, icon, label, async () => {
+        await runLocalAppCommand("open_menu", { menu: menuId, open: true });
+        // Opened from the keyboard, so Tab walks the panel and not the terminal.
+        requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>(".menu-panel")].find(panel => panel.getClientRects().length)?.focus({ preventScroll: true }));
+      }, { keywords });
+    };
+    menu("usage", "usage", Gauge, "Show agent usage", "limits quota spend cost tokens accounts");
+    menu("notifications", "notifications", Bell, "Show notifications", "notices alerts unread");
+    menu("ports", "port_forwarding", EthernetPort, "Show ports", "forward tunnel localhost server");
+    if (hasRemoteDevice(devices)) action("sync-projects", FolderSync, "Sync projects", () => { window.dispatchEvent(new Event("pzza:sync-projects")); }, { detail: "Asks first", keywords: "git repositories clone pull env devices" });
     const active = activeTile && isSessionTile(activeTile) ? activeTile : undefined;
     if (active) {
       const name = sessionDisplayName(active, tileTitles);
-      const folder = active.path ?? allSessions.find(entry => entry.name === (active.session ?? active.name))?.path ?? active.cwd;
+      const folder = tileFolder(active, sessionPaths);
       const fullTileId = (readAppControlRuntime().canvas as { fullTileId?: string | null } | undefined)?.fullTileId ?? null;
       const maximized = fullTileId === active.id;
       action("maximize", maximized ? Minimize2 : Maximize2, maximized ? "Restore tile" : "Maximize tile", command("set_fullscreen", { tileId: active.id, enabled: !maximized }), { detail: name, keywords: "full screen focus mode" });
-      const editorOpen = tileCode[active.id]?.open ?? false;
-      action("editor", Code2, editorOpen ? "Close code editor" : "Open code editor", editorOpen
+      const codeShown = editorOpen(tileCode[active.id]);
+      const pageShown = !!tileCode[active.id]?.open && !codeShown;
+      action("editor", Code2, codeShown ? "Close code editor" : "Open code editor", codeShown
         ? async () => { if (await confirmEditorDiscard([active.id])) useStore.getState().toggleTileCode(active.id); }
         : command("open_editor", { tileId: active.id }), { detail: name, keywords: "files code panel" });
+      action("page", Globe, pageShown ? "Close page" : "Show page", pageShown ? () => useStore.getState().closeTilePage(active.id) : () => showTilePage(active.id), { detail: name, keywords: "web browser preview localhost port dev server site" });
       if (folder?.startsWith("/")) action("changes", GitCompare, "Show changes", async () => {
         await runLocalAppCommand("focus_tile", { tileId: active.id });
         useStore.getState().openTileChanges(active.id, folder);
       }, { detail: name, keywords: "git diff review" });
+      if (folder?.startsWith("/")) action("checkpoints", History, "Show checkpoints", async () => {
+        await runLocalAppCommand("focus_tile", { tileId: active.id });
+        useCheckpointsUi.getState().open(active.id);
+      }, { detail: name, keywords: "undo restore revert turn snapshot git timeline" });
       if (DICTATION_SUPPORTED) action("dictation", Mic, "Start dictation", command("start_dictation", { tileId: active.id }), { detail: name, keywords: "voice speech microphone" });
       action("duplicate", Copy, "Duplicate session", command("duplicate_tile", { tileId: active.id }), { detail: name, keywords: "clone copy" });
-      action("hide", EyeOff, "Hide tile", command("hide_tile", { tileId: active.id }), { detail: name, keywords: "keep running" });
-      // Saved prompts go to the active tile's agent as one submitted line.
+      action("hide", EyeOff, "Hide tile", command("hide_tile", { tileId: active.id }), { detail: name, keywords: "close keep running" });
+      const tileAction = (kind: TileActionKind) => () => requestTileAction(active.id, kind);
+      action("rename", Pencil, "Rename session", tileAction("rename"), { detail: name, keywords: "title name tile" });
+      action("move", FolderInput, "Move or hand over", tileAction("move"), { detail: name, keywords: "workspace device agent account worktree session" });
+      action("terminate", X, "Terminate session", tileAction("terminate"), { detail: name, keywords: "close end kill quit exit stop tile" });
+      // Saved prompts go to the active tile's agent and are submitted.
       for (const prompt of prompts) action(`prompt-${prompt.id}`, MessageSquareText, `Prompt: ${prompt.name}`, () => sendPromptToTile(active.id, prompt.text),
-        { detail: `Send to ${name}`, keywords: `saved prompt agent ${prompt.text}` });
+        { detail: `Send to ${name}`, keywords: "saved prompt agent", body: prompt.text });
     }
     // The active tile's editor pickers, while that editor has a folder open.
-    const editorCode = activeTile && (isFileTile(activeTile) || tileCode[activeTile.id]?.open) ? tileCode[activeTile.id] : undefined;
+    const editorCode = activeTile && (isFileTile(activeTile) || editorOpen(tileCode[activeTile.id])) ? tileCode[activeTile.id] : undefined;
     if (activeTile && editorCode?.root) {
       const name = sessionDisplayName(activeTile, tileTitles);
       const picker = (kind: CodePickerKind) => () => {
@@ -241,6 +272,8 @@ function usePaletteItems(open: boolean): PaletteItem[] {
       };
       action("code-files", FileSearch, CODE_PICKERS.files.label, picker("files"), { detail: name, shortcut: CODE_PICKERS.files.shortcut, keywords: "quick open find file name editor" });
       action("code-search", TextSearch, CODE_PICKERS.search.label, picker("search"), { detail: name, shortcut: CODE_PICKERS.search.shortcut, keywords: "find in files project grep text editor" });
+      const file = editorCode.path;
+      if (file) action("code-wrap", WrapText, editorWraps(file) ? "Do not wrap long lines" : "Wrap long lines", () => toggleEditorWrap(file), { detail: wrapKind(file) === "prose" ? "Text files" : "Code files", keywords: "word wrap soft editor line break" });
       if (editorCode.path) action("code-symbols", ListTree, CODE_PICKERS.symbols.label, picker("symbols"), { detail: name, shortcut: CODE_PICKERS.symbols.shortcut, keywords: "outline function class method heading editor" });
     }
     action("search-terminals", TextSearch, "Search all terminals", openTerminalSearch, { shortcut: SEARCH_TERMINALS_SHORTCUT.label, keywords: "find scrollback output grep every tile" });
@@ -271,6 +304,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     action("spacing-default", SquareDashed, "Spacing: default", () => useStore.getState().setSpacing(SPACING_RANGE.default), { detail: spacing === SPACING_RANGE.default ? "Current" : `${SPACING_RANGE.default}px`, keywords: "gap layout" });
     action("font-up", Type, "Increase terminal font size", () => { const state = useStore.getState(); state.setFontSize(state.fontSize + 1); }, { shortcut: shiftCmdKey("="), keywords: "bigger zoom text" });
     action("font-down", Minus, "Decrease terminal font size", () => { const state = useStore.getState(); state.setFontSize(state.fontSize - 1); }, { shortcut: cmdKey("-"), keywords: "smaller zoom text" });
+    action("font-reset", RotateCcw, "Reset terminal font size", () => useStore.getState().setFontSize(FONT_SIZE.default), { shortcut: cmdKey("0"), keywords: "default actual zoom text" });
     for (const entry of SETTINGS) action(`settings-${entry.section}`, entry.icon, `Settings: ${entry.label}`, command("open_settings", { section: entry.section }), { shortcut: entry.shortcut, keywords: ["preferences", entry.keywords].filter(Boolean).join(" ") });
     // Each device's own page under Settings > Devices.
     for (const device of devices) action(`settings-device-${device.id}`, HardDrive, `Settings: ${device.name}`, command("open_settings", { section: "devices", page: device.id }),
@@ -283,7 +317,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     action("tour", Wand2, "Start the tour", () => window.dispatchEvent(new Event("pzza:start-tour")), { keywords: "onboarding guide walkthrough" });
     action("whats-new", Sparkles, "Show what's new", () => whenLoaded(WHATS_NEW_SURFACES, showWhatsNew), { keywords: "release notes changelog update version" });
     action("setup", Rocket, "Run setup", () => window.dispatchEvent(new Event("pzza:start-setup")), { keywords: "permissions requirements install tmux onboarding" });
-    action("refresh", RefreshCw, "Refresh sessions", command("refresh_sessions"), { keywords: "reload tmux" });
+    action("refresh", RefreshCw, "Refresh sessions", command("refresh_sessions"), { keywords: "reload restart tmux" });
     if (HAS_TAURI) action("updates", RefreshCw, "Check for updates", command("check_updates"), { keywords: "upgrade version" });
 
     const seen = new Set<string>();
@@ -299,7 +333,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
     for (const section of HELP_SECTIONS) for (const topic of section.topics) items.push({ id: `help:${topic}`, group: "help", icon: section.icon, label: helpLabel(topic),
       detail: section.label, keywords: `docs guide ${topic} ${helpPage(topic).title}`, run: command("open_help", { topic }) });
     return items;
-  }, [open, tiles, tileTitles, workspaces, activeWorkspaceId, activeId, sessionWs, defaultWorkspaceId, showAllWorkspace, hiddenTiles, devices, activeDevices, allSessions, tileCode, themeId, semiTransparent, grayscale, spacing, columns, prompts, iconSet]);
+  }, [open, tiles, tileTitles, unread, workspaces, activeWorkspaceId, activeId, sessionWs, defaultWorkspaceId, showAllWorkspace, hiddenTiles, devices, activeDevices, sessionPaths, tileCode, themeId, semiTransparent, grayscale, spacing, columns, prompts, iconSet]);
 }
 
 interface Props {
@@ -325,7 +359,7 @@ export function CommandPalette({ open, onClose, onError }: Props) {
   useModalFocus(open, dialog, onClose, false, input);
   useEffect(() => { if (open) announceMenu("command-palette"); }, [open]);
   const items = usePaletteItems(open);
-  const groups = useMemo(() => grouped(rank(items, query), query), [items, query]);
+  const groups = useMemo(() => grouped(rankPalette(items, query), query), [items, query]);
   const rows = useMemo(() => groups.flatMap(group => group.rows), [groups]);
   const current = rows[Math.min(cursor, rows.length - 1)];
   useLayoutEffect(() => {
@@ -375,9 +409,10 @@ export function CommandPalette({ open, onClose, onError }: Props) {
                     onMouseMove={() => { if (!selected) setCursor(rows.indexOf(entry)); }}
                     onMouseDown={event => event.preventDefault()}
                     onClick={() => run(entry)}>
-                    <Icon size={15} className="cmdk-row-icon" />
+                    {entry.item.live ? <span className="cmdk-row-icon cmdk-row-live"><LiveSessionIcon {...entry.item.live} size={15} /></span> : <Icon size={15} className="cmdk-row-icon" />}
                     <span className="cmdk-row-label"><Highlight text={entry.item.label} positions={entry.positions} /></span>
-                    <span className="cmdk-row-detail">{entry.item.detail}</span>
+                    <span className="cmdk-row-detail" title={entry.item.detail}>{entry.item.detail}</span>
+                    {entry.item.waiting ? <span className="cmdk-row-waiting">Needs you</span> : null}
                     {entry.item.shortcut ? <kbd className="kbd" aria-hidden="true">{entry.item.shortcut}</kbd> : null}
                   </div>
                 );
@@ -395,6 +430,7 @@ export function CommandPalette({ open, onClose, onError }: Props) {
           <span><kbd className="kbd">↑</kbd><kbd className="kbd">↓</kbd> move</span>
           <span><kbd className="kbd">↵</kbd> run</span>
           <span><kbd className="kbd">esc</kbd> close</span>
+          {rows.some(entry => entry.item.waiting) ? <span className="cmdk-foot-end"><kbd className="kbd">{IS_MAC ? "⌘J" : "Ctrl J"}</kbd> next that needs you</span> : null}
         </div>
       </div>
     </div>, document.body,

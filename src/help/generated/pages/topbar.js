@@ -6,24 +6,41 @@ function _createMdxContent(props) {
     p: "p",
     strong: "strong",
     ...props.components
-  }, {TopbarDemo} = _components;
+  }, {Kbd, TopbarDemo} = _components;
+  if (!Kbd) _missingMdxReference("Kbd", true);
   if (!TopbarDemo) _missingMdxReference("TopbarDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(TopbarDemo, {}), "\n", _jsx(_components.p, {
-      children: "The menu bar runs along the top of the window: the app's name and version on the left, your workspace tabs in the middle and the tools on the right. Hover any icon to see its name."
+      children: "The top bar runs along the top of the window: the app's name and version on the left, your workspace tabs in the middle and the tools on the right. Hover any icon to see its name."
     }), "\n", _jsxs(_components.p, {
-      children: ["The first group is for your work. ", _jsx(_components.strong, {
+      children: [_jsx(_components.strong, {
+        children: "Tasks"
+      }), ", ", _jsx(_components.strong, {
+        children: "Bots"
+      }), ", ", _jsx(_components.strong, {
+        children: "Agent sessions"
+      }), " and ", _jsx(_components.strong, {
+        children: "Settings"
+      }), " open in a window over your terminals, and so does the ", _jsx(_components.a, {
+        href: "/docs/devices-hub",
+        children: "Devices hub"
+      }), ". One is open at a time, all are the same size, and dragging the title bar moves it. Your terminals keep running behind it. ", _jsx(Kbd, {
+        children: "Esc"
+      }), " or a click outside closes it."]
+    }), "\n", _jsxs(_components.p, {
+      children: [_jsx(_components.strong, {
+        children: "Search"
+      }), " finds any session, action or setting. ", _jsx(_components.strong, {
         children: "Tasks"
       }), " holds prompts you handed to agents on their own worktrees, and its badge counts the ones that need you. ", _jsx(_components.strong, {
+        children: "Bots"
+      }), " are agents with a name that work when you ask and on a schedule. ", _jsx(_components.strong, {
         children: "Agent sessions"
       }), " lists past agent conversations from every session so you can resume one, and ", _jsx(_components.strong, {
         children: "Quick Chat"
       }), " opens a small chat with your agent right in a dropdown. ", _jsx(_components.strong, {
         children: "Devices"
-      }), " shows every device with live meters and opens the ", _jsx(_components.a, {
-        href: "/docs/devices-hub",
-        children: "Devices hub"
-      }), ". It also holds ", _jsx(_components.strong, {
+      }), " shows every device with live meters. It also holds ", _jsx(_components.strong, {
         children: "Sync"
       }), ", which lines up your repositories across devices, ", _jsx(_components.strong, {
         children: "Ports"
@@ -47,13 +64,13 @@ function _createMdxContent(props) {
         children: "Update"
       }), " when a new version is out and automatic updates are off, its download progress, then ", _jsx(_components.strong, {
         children: "Restart"
-      }), " once it is installed. If your terminals still run on the old version after that, PzzaCode asks to refresh them, since macOS gives them no permissions until then. Choose ", _jsx(_components.strong, {
+      }), " once it is installed. Restart looks for a newer version first and installs that too, so you land on the latest one (with automatic updates off, it restarts into the version you installed). If your terminals still run on the old version after that, PzzaCode asks to refresh them, since macOS gives them no permissions until then. Choose ", _jsx(_components.strong, {
         children: "Later"
       }), " and ", _jsx(_components.strong, {
         children: "Refresh sessions"
       }), " waits there; they also move on their own once nothing runs in them. In a narrow window the tools fold behind a single ", _jsx(_components.strong, {
         children: "Tools"
-      }), " button, and you can hide any of them but Settings and New session in ", _jsx(_components.strong, {
+      }), " button, with Notifications and New session still in the bar. You can hide any tool but Search, Settings and New session in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"
       }), "."]
     })]

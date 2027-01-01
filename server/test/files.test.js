@@ -232,6 +232,21 @@ print("ok")
   assert.equal(output.trim(), "ok");
 });
 
+test("a linked folder is not changed through its link, and deleting the link leaves the folder alone", async (t) => {
+  const { base, root } = await fixture(t);
+  const real = path.join(base, "real");
+  const linked = path.join(root, "linked");
+  await mkdir(real);
+  await writeFile(path.join(real, "keep.txt"), "keep\n");
+  await symlink(real, linked);
+  const refused = await request("delete", { root, path: path.join(linked, "keep.txt") });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /is a link/);
+  assert.equal((await request("delete", { root, path: linked })).status, 200);
+  await missing(linked);
+  assert.equal(await readFile(path.join(real, "keep.txt"), "utf8"), "keep\n");
+});
+
 test("an invalid device host is refused on every file route instead of falling back to this device", async (t) => {
   const { root } = await fixture(t);
   const file = path.join(root, "file.txt");

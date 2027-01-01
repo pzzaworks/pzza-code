@@ -23,8 +23,9 @@ export function installMouseSelection(container: HTMLElement, term: Terminal, on
     if (forwarding || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const screen = container.querySelector<HTMLElement>(".xterm-screen");
     if (!screen || !(event.target instanceof Node) || !screen.contains(event.target)) return;
-    const hit = event.detail === 2 ? position(event, true) : undefined;
-    const link = hit === undefined ? undefined : terminalLinkAt(term, hit % term.cols, Math.floor(hit / term.cols));
+    // A word or a row is what is under the pointer; a drag starts at the nearest edge.
+    const hit = event.detail >= 2 ? position(event, true) : undefined;
+    const link = hit === undefined || event.detail !== 2 ? undefined : terminalLinkAt(term, hit % term.cols, Math.floor(hit / term.cols));
     if (!link && term.modes.mouseTrackingMode === "none") return;
     const index = position(event);
     if (index === undefined) return;
@@ -34,16 +35,18 @@ export function installMouseSelection(container: HTMLElement, term: Terminal, on
       term.select(link.start.x, link.start.y, (link.end.y - link.start.y) * term.cols + link.end.x - link.start.x + 1);
       onLinkSelected(link);
       gesture.moved = true;
-    } else if (event.detail >= 3) {
-      term.selectLines(Math.floor(index / term.cols), Math.floor(index / term.cols));
+    } else if (hit !== undefined && event.detail >= 3) {
+      term.selectLines(Math.floor(hit / term.cols), Math.floor(hit / term.cols));
       gesture.moved = true;
-    } else if (event.detail === 2) {
-      const row = Math.floor(index / term.cols);
+    } else if (hit !== undefined) {
+      const row = Math.floor(hit / term.cols);
       const line = term.buffer.active.getLine(row);
-      const column = Math.min(index % term.cols, term.cols - 1);
+      const column = hit % term.cols;
       const separators = term.options.wordSeparator ?? " ()[]{}'\"";
       const isSeparator = (at: number) => {
-        const chars = line?.getCell(at)?.getChars() || " ";
+        const cell = line?.getCell(at);
+        // The trailing half of a wide character belongs to it.
+        const chars = (cell?.getWidth() === 0 ? line?.getCell(at - 1) : cell)?.getChars() || " ";
         return separators.includes(chars);
       };
       let first = column;

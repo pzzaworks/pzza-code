@@ -14,7 +14,7 @@ function _createMdxContent(props) {
         children: "⇧⌘F"
       }), ", or pick ", _jsx(_components.strong, {
         children: "Search all terminals"
-      }), " in the command palette, and start typing. PzzaCode searches the scrollback of every open terminal and lists the matches grouped by tile, each with its line number and the lines around it. The active tile comes first."]
+      }), " in the command palette, and start typing. PzzaCode searches the scrollback of every open terminal, up to its newest 10,000 rows, and lists the matches grouped by tile, each with its line number and the lines around it. The active tile comes first, and in each tile the newest match."]
     }), "\n", _jsxs(_components.p, {
       children: ["Plain text ignores case. Turn on the ", _jsx(_components.strong, {
         children: "Regular expression"

@@ -76,7 +76,7 @@ test("processes include this test and protect the agent; signals check names", {
   // Keep this process busy for a moment so it ranks by CPU on any OS.
   const until = Date.now() + 300;
   while (Date.now() < until) { /* spin */ }
-  const list = await request("/device/processes?host=&limit=500");
+  const list = await request("/device/processes?host=&limit=5000");
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.ok(list.body.total >= list.body.processes.length);
   const self = list.body.processes.find((row) => row.pid === process.pid);
@@ -117,7 +117,7 @@ test("invalid hosts and parameters are refused with 400 on every hub route", { t
     const response = await request(`${route}${separator}host=${encodeURIComponent(bad)}`);
     assert.equal(response.status, 400, `${route}: ${JSON.stringify(response.body)}`);
   }
-  for (const query of ["limit=0", "limit=501", "limit=abc"]) assert.equal((await request(`/device/processes?${query}`)).status, 400, query);
+  for (const query of ["limit=0", "limit=5001", "limit=abc"]) assert.equal((await request(`/device/processes?${query}`)).status, 400, query);
   for (const query of ["id=web", `id=${"a".repeat(12)}&lines=0`, `id=${"a".repeat(12)}&lines=2001`]) assert.equal((await request(`/device/docker/logs?${query}`)).status, 400, query);
   const posts = [
     ["/device/process/signal", { host: bad, pid: 4242, name: "x", signal: "TERM" }],

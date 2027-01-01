@@ -28,9 +28,11 @@ function _createMdxContent(props) {
       children: "Hand a session over"
     }), "\n", _jsxs(_components.ol, {
       children: ["\n", _jsxs(_components.li, {
-        children: ["Click the tile's move button (", _jsx(_components.strong, {
+        children: ["Choose ", _jsx(_components.strong, {
           children: "Move or hand over"
-        }), "), or choose it from the tile's menu."]
+        }), " in the tile's ", _jsx(_components.strong, {
+          children: "…"
+        }), " menu."]
       }), "\n", _jsxs(_components.li, {
         children: ["Pick ", _jsx(_components.strong, {
           children: "Agent or account…"

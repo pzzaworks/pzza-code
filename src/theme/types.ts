@@ -134,6 +134,34 @@ export function contrastRatio(foreground: string, background: string): number {
   return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
 }
 
+/**
+ * `color` where it reads on every one of `surfaces`, else the nearest shade
+ * that does: many schemes print text their own background nearly swallows. It
+ * goes darker in a light theme and lighter in a dark one, no further than
+ * `ratio` asks.
+ */
+export function readable(color: string, surfaces: readonly string[], ratio: number, appearance: ThemeAppearance): string {
+  const reads = (shade: string) => surfaces.every((surface) => contrastRatio(shade, surface) >= ratio);
+  if (reads(color)) return color;
+  const end = appearance === "light" ? "#000000" : "#ffffff";
+  let from = 0;
+  let to = 1;
+  for (let step = 0; step < 7; step++) {
+    const middle = (from + to) / 2;
+    if (reads(mix(color, end, middle))) to = middle;
+    else from = middle;
+  }
+  return mix(color, end, to);
+}
+// Contrast of body text, which keeps secondary text a step behind it, and of
+// secondary text, also on a hovered row. Status colors stop short of that, on a panel
+// only: any further and a red turns pink.
+const BODY_CONTRAST = 7;
+// Secondary text also sits on tinted boxes and see-through panels, which take
+// some of its contrast: it starts a step above what it must keep there.
+const MUTED_CONTRAST = 5.2;
+const STATUS_CONTRAST = 4.9;
+
 // Text on an accent fill: white when it reads, else the darkest of the
 // theme's own background and black.
 function onAccent(accent: string, background: string): string {
@@ -178,9 +206,14 @@ export function deriveChrome(t: TerminalPalette, appearance: ThemeAppearance): C
   if (appearance === "light") {
     // Panels a notch darker than the terminal, fields close to it; lines and
     // control edges keep the same contrast steps as PzzaCode Light.
-    const tint = t.blue;
+    const page = mix(bg, fg, 0.06);
+    const hover = mix(bg, fg, 0.12);
+    const secondary = (color: string) => readable(color, [page, hover], MUTED_CONTRAST, appearance);
+    const status = (color: string) => readable(color, [page], STATUS_CONTRAST, appearance);
+    const tint = status(t.blue);
+    const selected = mix(bg, t.blue, 0.24);
     return {
-      bg: mix(bg, fg, 0.06),
+      bg: page,
       surface: mix(bg, fg, 0.025),
       surfaceAlt: mix(bg, fg, 0.1),
       border: mix(bg, fg, 0.18),
@@ -189,26 +222,31 @@ export function deriveChrome(t: TerminalPalette, appearance: ThemeAppearance): C
       hairline: translucent(fg, 10),
       hairlineStrong: translucent(fg, 16),
       input: mix(bg, fg, 0.01),
-      hover: mix(bg, fg, 0.12),
-      selected: mix(bg, tint, 0.24),
-      selectedText: mix(tint, fg, 0.3),
-      selectedEdge: mix(bg, tint, 0.75),
+      hover,
+      selected,
+      selectedText: readable(mix(t.blue, fg, 0.3), [selected], MUTED_CONTRAST, appearance),
+      selectedEdge: mix(bg, t.blue, 0.75),
       track: mix(bg, fg, 0.24),
       focusRing: tint,
       inactiveOverlay: "rgb(31 35 40 / 0%)",
       focusOverlay: "rgb(89 99 110 / 20%)",
-      text: fg,
-      muted: mix(fg, bg, 0.3),
+      text: readable(fg, [page], BODY_CONTRAST, appearance),
+      muted: secondary(mix(fg, bg, 0.3)),
       accent: tint,
       accentText: onAccent(tint, bg),
-      success: t.green,
-      warning: t.yellow,
-      danger: t.red,
+      success: status(t.green),
+      warning: status(t.yellow),
+      danger: status(t.red),
     };
   }
+  const surface = mix(bg, fg, 0.045);
+  const hover = mix(bg, fg, 0.14);
+  const text = readable(fg, [surface], BODY_CONTRAST, appearance);
+  const secondary = (color: string) => readable(color, [bg, hover], MUTED_CONTRAST, appearance);
+  const status = (color: string) => readable(color, [surface], STATUS_CONTRAST, appearance);
   return {
     bg,
-    surface: mix(bg, fg, 0.045),
+    surface,
     surfaceAlt: mix(bg, fg, 0.11),
     // Lines stay quiet but readable; control boundaries reach 3:1 on fields
     // and panels, as in the light palette.
@@ -218,23 +256,23 @@ export function deriveChrome(t: TerminalPalette, appearance: ThemeAppearance): C
     hairline: translucent(fg, 12),
     hairlineStrong: translucent(fg, 18),
     input: mix(bg, fg, 0.08),
-    hover: mix(bg, fg, 0.14),
+    hover,
     selected: mix(bg, fg, 0.17),
-    selectedText: fg,
+    selectedText: text,
     selectedEdge: mix(bg, fg, 0.32),
     track: mix(bg, fg, 0.11),
     focusRing: "#8f9aab",
     inactiveOverlay: "rgb(0 0 0 / 26%)",
     focusOverlay: "rgb(27 36 52 / 30%)",
-    text: fg,
-    // Secondary text keeps 4.5:1 even on a hovered row; the neutral button
+    text,
+    // Secondary text reads even on a hovered row; the neutral button
     // fill separates from panels at 3:1 with white text above 6:1.
-    muted: mix(fg, bg, 0.27),
+    muted: secondary(mix(fg, bg, 0.27)),
     accent: "#5f636c",
     accentText: "#ffffff",
-    success: t.green,
-    warning: t.yellow,
-    danger: t.red,
+    success: status(t.green),
+    warning: status(t.yellow),
+    danger: status(t.red),
   };
 }
 
@@ -263,12 +301,18 @@ export function textVisibilityVars(c: ChromePalette, appearance: Theme["appearan
   const target = appearance === "dark" ? "#ffffff" : "#000000";
   const body = amount ** 1.2;
   const secondary = amount ** 1.5;
+  // The accent is a button fill first, in dark themes a grey close to the
+  // panel: as text it goes as far as it takes to read there. Secondary text
+  // does the same for a chosen row.
+  const accentInk = readable(c.accent, [c.bg, c.surface, c.surfaceAlt], MUTED_CONTRAST, appearance);
+  const selectedMuted = readable(c.muted, [c.selected, c.surfaceAlt, mix(c.surface, c.text, 0.1)], MUTED_CONTRAST, appearance);
   return {
     "--text": amount ? mix(c.text, target, body) : c.text,
     "--muted": amount ? mix(c.muted, target, secondary) : c.muted,
     "--heading-text": amount ? mix(c.text, target, amount) : c.text,
-    "--visibility-settings-muted": mix(appearance === "light" ? c.muted : mix(c.surface, c.text, 0.68), target, secondary),
-    "--accent-foreground": amount ? mix(c.accent, target, body) : c.accent,
+    "--visibility-settings-muted": mix(appearance === "light" ? c.muted : readable(mix(c.surface, c.text, 0.68), [c.surface, c.surfaceAlt], MUTED_CONTRAST, appearance), target, secondary),
+    "--accent-foreground": amount ? mix(accentInk, target, body) : accentInk,
+    "--selected-muted": amount ? mix(selectedMuted, target, secondary) : selectedMuted,
     "--selected-text": amount ? mix(c.selectedText, target, body) : c.selectedText,
     "--success-foreground": amount ? mix(c.success, target, body) : c.success,
     "--warning-foreground": amount ? mix(c.warning, target, body) : c.warning,
@@ -276,7 +320,16 @@ export function textVisibilityVars(c: ChromePalette, appearance: Theme["appearan
   };
 }
 
+// The fill of a window's main button: the accent where it stands out from the
+// panel. In most dark themes it is a grey that reads as a disabled button
+// there, so those turn the text and background colors around.
+const PRIMARY_CONTRAST = 4;
+export function primaryFill(c: ChromePalette): { fill: string; text: string } {
+  return contrastRatio(c.accent, c.surface) >= PRIMARY_CONTRAST ? { fill: c.accent, text: c.accentText } : { fill: c.text, text: c.bg };
+}
+
 export function chromeToCssVars(c: ChromePalette): Record<string, string> {
+  const primary = primaryFill(c);
   return {
     "--bg": c.bg,
     "--surface": c.surface,
@@ -299,6 +352,8 @@ export function chromeToCssVars(c: ChromePalette): Record<string, string> {
     "--muted": c.muted,
     "--accent": c.accent,
     "--accent-text": c.accentText,
+    "--primary": primary.fill,
+    "--primary-text": primary.text,
     "--success": c.success,
     "--warning": c.warning,
     "--danger": c.danger,

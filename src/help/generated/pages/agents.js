@@ -26,7 +26,7 @@ function _createMdxContent(props) {
         children: "Continue"
       }), " to see which kind you have. Any earlier conversation is waiting in ", _jsx(_components.strong, {
         children: "Agent sessions"
-      }), " in the menu bar."]
+      }), " in the top bar."]
     }), "\n", _jsxs(_components.p, {
       children: ["PzzaCode does not install agents for you. ", _jsx(_components.strong, {
         children: "Settings → Security → Tools"

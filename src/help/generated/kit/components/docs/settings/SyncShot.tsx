@@ -5,7 +5,7 @@
  * (src/panels/ProjectsMenu.tsx) with its PathField, AsyncButton, Switch and
  * DeviceIcon: the projects folder, the scanned devices, and one card per
  * Fieldnotes repository, `api` expanded to its line on each device and its
- * origin, baseline and env details.
+ * origin, branch and env details.
  */
 import { ChevronRight, FolderOpen, FolderSync, RefreshCw, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -126,7 +126,7 @@ function ProjectCard({ rel, envs, open = false, children }: { rel: string; envs:
   );
 }
 
-/** DeviceLine for a checkout on the selected baseline. */
+/** DeviceLine for a checkout on the branch Sync uses. */
 function DeviceLine({ device, head, children }: { device: ScannedDevice; head: string; children: ReactNode }) {
   return (
     <div className="pj-line">
@@ -135,7 +135,7 @@ function DeviceLine({ device, head, children }: { device: ScannedDevice; head: s
         {device.name}
       </span>
       <span className="pj-line-body">
-        <span className="pj-branch pj-acc" title="on selected baseline">
+        <span className="pj-branch pj-acc" title="On the branch Sync uses">
           development
         </span>
         <span className="pj-sha">{head}</span>
@@ -236,7 +236,7 @@ function RepositoriesPage() {
                   <span className="pj-v">git@example.com:fieldnotes/api.git</span>
                 </div>
                 <div className="pj-detail-line">
-                  <span className="pj-k">baseline</span>
+                  <span className="pj-k">syncs to</span>
                   <span className="pj-v">development</span>
                 </div>
                 <DetailLine device={mac}>last commit 2h ago · .env 3c9e1a7</DetailLine>
@@ -247,9 +247,9 @@ function RepositoriesPage() {
             <ProjectCard rel="web" envs={[{ name: ".env.local", state: "synced" }]} />
           </div>
           <p className="set-note pj-note">
-            Sync clones missing repos onto remote development when available, otherwise remote main. It first preserves local
-            edits in a durable stash and unmerged local commits in recovery refs, then aligns a clean checkout to that baseline
-            without creating a merge commit. Each project, device, and behavior can opt out safely in its settings.
+            Sync clones the repositories a device is missing and brings the others up to the remote development branch, or to
+            main where there is none. Nothing of yours is lost on the way: uncommitted edits are stashed and commits that are
+            not on the remote are kept under a recovery ref first.
           </p>
         </div>
       </div>

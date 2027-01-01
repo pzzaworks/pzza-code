@@ -186,3 +186,44 @@ test("describe suggests the mDNS name only for a LAN IP that reaches the same ma
   assert.equal(result.stableName, null);
   assert.ok(!named.calls.some(([command]) => command === "ssh-keyscan"));
 });
+
+// What ssh -G says for a target before PzzaCode adds anything.
+const sshSays = (lines) => async (command, args) => {
+  assert.deepEqual([command, args[0]], ["ssh", "-G"]);
+  return { ok: true, stdout: lines.join("\n") + "\n" };
+};
+
+test("a port or key file of its own gives a device an ssh name of its own", async (t) => {
+  const sshDir = await tempSshDir(t);
+  await fs.writeFile(path.join(sshDir, "config"), "Host example.com\n  User git\n");
+  const { remember } = createDeviceAddress({ sshDir, run: sshSays(["user dev", "hostname example.com", "port 22", "identityfile ~/.ssh/id_ed25519", "proxyjump gate"]) });
+  const host = await remember("dev@example.com", { port: 2222, identity: "/keys/100% mine" });
+  assert.equal(host, "pzza-dev-example.com-2222");
+  const block = { host, hostname: "example.com", options: ["User dev", "Port 2222", 'IdentityFile "/keys/100%% mine"', "ProxyJump gate"] };
+  const managed = async () => parseManaged(await fs.readFile(path.join(sshDir, "pzzacode", "config"), "utf8"));
+  assert.deepEqual(await managed(), [block]);
+  // The user's own settings for that host stay below the include, unchanged.
+  assert.match(await fs.readFile(path.join(sshDir, "config"), "utf8"), /Include ~\/\.ssh\/pzzacode\/config\n\nHost example\.com\n  User git\n$/);
+  // Adding it again replaces its block.
+  await remember("dev@example.com", { port: 2222 });
+  assert.deepEqual(await managed(), [{ ...block, options: ["User dev", "Port 2222", "ProxyJump gate"] }]);
+});
+
+test("a target whose ssh settings already say so keeps its name and nothing is written", async (t) => {
+  const sshDir = await tempSshDir(t);
+  const { remember } = createDeviceAddress({ sshDir, run: sshSays(["user dev", "hostname example.com", "port 2222", "identityfile ~/.ssh/device", "proxyjump none"]) });
+  assert.equal(await remember("box", { port: 2222 }), "box");
+  assert.equal(await remember("box", { port: 2222, identity: path.join(path.dirname(sshDir), ".ssh/device") }), "box");
+  await assert.rejects(fs.stat(path.join(sshDir, "pzzacode")), { code: "ENOENT" });
+  await assert.rejects(remember("box", { identity: '/keys/a"\nProxyCommand x' }), { status: 400 });
+});
+
+test("a device with its own port keeps it when its address changes", async (t) => {
+  const sshDir = await tempSshDir(t);
+  const { deps } = fakeSystem({ sshDir, machines: { "192.168.64.100": ED_KEY } });
+  const address = createDeviceAddress(deps);
+  const host = await address.remember("dev@192.168.64.104", { port: 2222 });
+  await address.apply(host, "192.168.64.100");
+  assert.deepEqual(parseManaged(await fs.readFile(path.join(sshDir, "pzzacode", "config"), "utf8")),
+    [{ host, hostname: "192.168.64.100", hostKeyAlias: "192.168.64.104", options: ["Port 2222"] }]);
+});

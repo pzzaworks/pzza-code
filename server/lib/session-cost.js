@@ -81,7 +81,7 @@ async function sessionMatch(adapter, roots, cwd, since, now, conversation) {
       const entry = await adapter.sessionEntry(root, cwd, since, now);
       if (entry?.state?.session?.firstAt != null && (!best || entry.state.session.lastAt > best.state.session.lastAt)) best = entry;
     }
-    return best ? { entries: [best], subagents: best.subagents ?? 0 } : null;
+    return best ? { file: null, entries: [best], subagents: best.subagents ?? 0 } : null;
   }
   if (conversation !== undefined && adapter.conversationFile) {
     for (const root of roots) {
@@ -108,7 +108,7 @@ async function withSubagents(adapter, file, entry) {
     const sub = await parsed(adapter.id, extra);
     if (sub) entries.push(sub);
   }
-  return { entries, subagents: entries.length - 1 };
+  return { file, entries, subagents: entries.length - 1 };
 }
 
 function emptyTotals() {
@@ -153,6 +153,12 @@ function rootsFor(provider, accounts, accountFolder) {
   if (accountFolder === undefined || !fallback) return roots;
   const dir = path.resolve(accountFolder ?? path.join(os.homedir(), fallback));
   return roots.filter((root) => path.resolve(root.dir) === dir);
+}
+
+/** The transcript of the session findSessionCost would price, for this server's own use; null for an agent that keeps a database. */
+export async function findSessionFile({ provider, cwd, since, conversation, accountFolder, now = Date.now(), accounts = usageRoots() }) {
+  const adapter = usageAdapter(provider);
+  return (adapter && await sessionMatch(adapter, rootsFor(provider, accounts, accountFolder), cwd, since, now, conversation))?.file ?? null;
 }
 
 // Finds the session for `cwd` that ran since `since` and returns its cost and

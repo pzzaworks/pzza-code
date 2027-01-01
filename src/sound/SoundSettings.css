@@ -1,0 +1,2 @@
+.sound-row-tools { display: flex; align-items: center; gap: 10px; flex: none; }
+.sound-row-select { flex: none; width: 174px; max-width: 100%; }

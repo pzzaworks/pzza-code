@@ -5,12 +5,10 @@
  * set works in a window of any width.
  */
 import type { ReactNode } from "react";
-import { PANEL } from "./Chrome";
 import { DevicesPanel, type DevicesView } from "./DevicesPanel";
 import type { ToolId } from "./Interactive";
 import { NewSessionPanel } from "./NewSessionPanel";
 import { NotificationsPanel, QuickChatPanel, UsagePanel } from "./Panels";
-import { TasksPanel } from "./TasksPanel";
 
 /**
  * The dropdowns for a window `height` px tall. `agentMenu` opens the New
@@ -27,12 +25,11 @@ export function windowPanels({
   devicesView?: DevicesView;
 }): Partial<Record<ToolId, ReactNode>> {
   return {
-    tasks: <TasksPanel right={PANEL.edge} top={PANEL.top} />,
     // The Quick Chat terminal is min(440px, 48vh) tall in the app.
     chat: <QuickChatPanel termHeight={Math.min(440, Math.round(height * 0.48))} />,
     devices: <DevicesPanel initialView={devicesView} />,
     usage: <UsagePanel />,
     bell: <NotificationsPanel />,
-    new: <NewSessionPanel right={PANEL.edge} top={PANEL.topNew} initialMenu={agentMenu} />,
+    new: <NewSessionPanel initialMenu={agentMenu} />,
   };
 }

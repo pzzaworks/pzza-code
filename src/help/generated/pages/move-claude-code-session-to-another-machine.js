@@ -208,9 +208,11 @@ function _createMdxContent(props) {
       children: "Steps"
     }), "\n", _jsxs(_components.ol, {
       children: ["\n", _jsxs(_components.li, {
-        children: ["In the session's tile header, click the move button (", _jsx(_components.strong, {
+        children: ["In the session's tile header, open the ", _jsx(_components.strong, {
+          children: "…"
+        }), " menu and choose ", _jsx(_components.strong, {
           children: "Move or hand over"
-        }), ")."]
+        }), "."]
       }), "\n", _jsxs(_components.li, {
         children: ["Under ", _jsx(_components.strong, {
           children: "Device"
@@ -391,8 +393,12 @@ function _createMdxContent(props) {
     }), "\n", _jsx(_components.h3, {
       id: "how-do-i-move-a-running-claude-code-session-to-another-machine",
       children: "How do I move a running Claude Code session to another machine?"
-    }), "\n", _jsx(_components.p, {
-      children: "Add the other Mac or Linux machine as a device in PzzaCode over SSH, then use the tile's move button and pick the device. PzzaCode carries the branch, unpushed commits, uncommitted files and the conversation, and Claude Code continues on the new machine."
+    }), "\n", _jsxs(_components.p, {
+      children: ["Add the other Mac or Linux machine as a device in PzzaCode over SSH, then choose ", _jsx(_components.strong, {
+        children: "Move or hand over"
+      }), " in the tile's ", _jsx(_components.strong, {
+        children: "…"
+      }), " menu and pick the device. PzzaCode carries the branch, unpushed commits, uncommitted files and the conversation, and Claude Code continues on the new machine."]
     }), "\n", _jsx(_components.h3, {
       id: "does-claude---resume-work-across-machines",
       children: "Does claude --resume work across machines?"

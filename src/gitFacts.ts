@@ -2,7 +2,7 @@
 // command's summary.
 
 export type GitFactsChecks = "passing" | "failing" | "pending" | "none";
-export interface GitFactsPullRequest { number: number; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean; checks: GitFactsChecks }
+export interface GitFactsPullRequest { number: number; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean; checks: GitFactsChecks; merge: "ready" | "conflicts" | null }
 export interface GitFacts {
   /** The branch, or the short commit when detached. */
   branch: string;
@@ -33,7 +33,7 @@ function details(facts: GitFacts): string[] {
     if (facts.behind) parts.push(`${facts.behind} behind`);
   }
   const pr = facts.pullRequest;
-  if (pr) parts.push(`PR ${pr.number} ${pr.state === "OPEN" && pr.draft ? "draft" : pr.state.toLowerCase()}${pr.checks === "none" ? "" : `, checks ${CHECKS[pr.checks]}`}`);
+  if (pr) parts.push(`PR ${pr.number} ${pr.state === "OPEN" && pr.draft ? "draft" : pr.state.toLowerCase()}${pr.checks === "none" ? "" : `, checks ${CHECKS[pr.checks]}`}${pr.merge === "ready" ? ", ready to merge" : pr.merge === "conflicts" ? ", has conflicts" : ""}`);
   else if (pr === null) parts.push("no PR");
   return parts;
 }

@@ -90,11 +90,23 @@ export function sessionsToRestore(record: DeviceRecord | undefined, layout: Sess
   });
 }
 
+/**
+ * The record to keep after a restore. It moves to the new boot, so the same
+ * loss is never restored twice; while the device was not reachable for some
+ * sessions, those stay under the old boot and are tried again.
+ */
+export function recordAfterRestore(previous: DeviceRecord, boot: string, unreachable: readonly string[], now: number): DeviceRecord {
+  if (!unreachable.length) return { ...previous, boot, at: now };
+  return { ...previous, sessions: previous.sessions.filter((session) => unreachable.includes(session.name)) };
+}
+
 /** Reads a saved record, dropping anything malformed. */
 export function parseDeviceRecord(value: unknown): DeviceRecord | undefined {
   if (!value || typeof value !== "object") return undefined;
   const v = value as Record<string, unknown>;
   if (typeof v.boot !== "string" || typeof v.at !== "number" || !Array.isArray(v.sessions)) return undefined;
+  // A Mac's boot time, as it was recorded once: it cannot be compared with a boot id.
+  if (v.boot.startsWith("{")) return undefined;
   const text = (field: unknown): field is string => typeof field === "string";
   const sessions = v.sessions.flatMap((entry: unknown): RecordedSession[] => {
     if (!entry || typeof entry !== "object") return [];

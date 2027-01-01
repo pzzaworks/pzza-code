@@ -14,7 +14,7 @@ function _createMdxContent(props) {
     children: [_jsx(FindDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Press ", _jsx(Kbd, {
         children: "⌘ F"
-      }), " in a terminal to open its find bar. If you have text selected, the bar starts with it. Every match lights up, the current one brighter, and the counter shows where you are."]
+      }), " in a terminal to open its find bar. If you have text selected, the bar starts with it. Every match lights up, the current one brighter, and the counter shows where you are. Find covers the session's history too, not just what is on screen: it scrolls to a match further up, and typing in the terminal takes you back to the bottom."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(Kbd, {
         children: "Enter"
@@ -36,7 +36,9 @@ function _createMdxContent(props) {
         children: "Select all"
       }), " and ", _jsx(_components.strong, {
         children: "Clear selection"
-      }), "."]
+      }), ", or for ", _jsx(_components.strong, {
+        children: "Copy all output"
+      }), ", which copies the session's history too, up to its newest 10,000 rows."]
     }), "\n", _jsx(Callout, {
       type: "warn",
       children: _jsxs(_components.p, {

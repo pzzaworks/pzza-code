@@ -8,7 +8,7 @@
 .quick-chat-empty { padding: 24px 16px; }
 .quick-chat-empty p { margin: 0; font-size: var(--fs-md); }
 .quick-chat-footer .btn { flex: 0 0 auto; width: auto; }
-.quick-chat-terminal { position: relative; height: min(440px, 48vh); min-height: 180px; overflow: hidden; }
+.quick-chat-terminal { position: relative; height: min(520px, 58vh); min-height: 180px; overflow: hidden; }
 .quick-chat-footer { border-top: 1px solid var(--divider); }
 .quick-chat-message { padding: 10px 16px; margin: 0; font-size: var(--fs-md); line-height: 1.5; color: var(--muted); }
 .quick-chat-mode-warning { display: flex; align-items: flex-start; gap: 6px; }

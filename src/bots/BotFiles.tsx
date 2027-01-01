@@ -15,7 +15,7 @@ function sizeWords(kb: number | null): string {
   return mb < 1000 ? `${Math.max(1, Math.round(mb))} MB` : `${(mb / 1024).toFixed(1)} GB`;
 }
 
-export function BotFiles({ id, files, text, device, stay, onChange }: { id?: string; files: string[]; text: string; device: string; /** It lives there, so its files do too. */ stay: boolean; onChange: (files: string[]) => void }) {
+export function BotFiles({ id, files, reads, text, device, stay, onChange }: { id?: string; files: string[]; /** Those of its system prompt, which go along anyway. */ reads: string[]; text: string; device: string; /** It lives there, so its files do too. */ stay: boolean; onChange: (files: string[]) => void }) {
   const [sizes, setSizes] = useState<ReadonlyMap<string, number | null>>(new Map());
   const [named, setNamed] = useState<BotFile[]>([]);
   const chosen = files.join("\n");
@@ -33,7 +33,7 @@ export function BotFiles({ id, files, text, device, stay, onChange }: { id?: str
     return () => { controller.abort(); clearTimeout(timer); };
   }, [id, chosen, text, onChange]);
 
-  const offered = named.filter((file) => !files.includes(file.path));
+  const offered = named.filter((file) => !files.includes(file.path) && !reads.some((path) => file.path === path || file.path.startsWith(`${path}/`)));
   return (
     <div className="bot-field">
       <h3 className="bot-heading">Takes along</h3>
@@ -53,6 +53,7 @@ export function BotFiles({ id, files, text, device, stay, onChange }: { id?: str
         <PathField value="" mode="folder" host="" fixedHost placeholder="Add a folder" pickerTitle="Choose a folder it takes along" className="ns-pill" onChange={(path) => onChange([...files, path])} />
       </div>
       <p className="bot-note">
+        {reads.length ? "The files of its system prompt go along too. " : null}
         {offered.length ? "Its texts name the ones you can add. " : null}
         {stay ? `They are copied to ${device} once, and the bot works on them there. What it changed comes back when it is run by this device again.`
           : `The files stay on this device. ${device} gets the newest before every job, and what the bot changed comes back after it.`}

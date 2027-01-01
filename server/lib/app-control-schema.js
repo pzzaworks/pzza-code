@@ -93,6 +93,7 @@ export const APP_COMMANDS = {
     fontSize: {"type":"integer","minimum":9,"maximum":20},
     cursorBlink: {"type":"boolean"},
     copyOnSelect: {"type":"boolean","description":"Copy terminal text as soon as it is selected with the mouse or Select all."},
+    optionAsMeta: {"type":"boolean","description":"On a Mac, Option works as the Meta key in terminals (Option+B, Option+P) instead of typing the keyboard layout's symbols."},
     scrollbar: {"type":"boolean","description":"Show a scrollbar on each session for its tmux history."},
     dimIdleSessions: {"type":"boolean","description":"Darken idle sessions other than the active one, with a sleeping icon on top."},
     osc52Clipboard: {"type":"boolean"},

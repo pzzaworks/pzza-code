@@ -3,15 +3,24 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { IntegrationMaintenance } from "./IntegrationMaintenance";
 import { preloadForFirstWindow } from "./lazySurfaces";
+import { installSounds, playOpening } from "./sound/sounds";
+import { useDictation } from "./state/dictation";
+import { useNotifications } from "./state/notifications";
 import { startLocalSessionGuard, useSessionRefresh } from "./state/sessionRefresh";
 import { startRemoteSessionGuard } from "./state/remoteSessions";
 import { watchLocalSessionWork } from "./state/localSessionWork";
 import { connectTileWindow, TileWindowApp } from "./tileWindow/TileWindowApp";
+import { keepFocusOnBackdropPress } from "./ui/backdropFocus";
+import { keepCompositionKeys } from "./ui/composition";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { TILE_WINDOW_TILE_ID } from "./windowRole";
 import "./styles/global.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
+keepCompositionKeys();
+keepFocusOnBackdropPress();
+// Never over someone's dictation, nor while alerts are paused.
+installSounds(() => useDictation.getState().recording?.phase === "listening" || useNotifications.getState().preferences.mutedUntil > Date.now());
 
 if (TILE_WINDOW_TILE_ID !== null) {
   connectTileWindow(TILE_WINDOW_TILE_ID);
@@ -39,6 +48,7 @@ if (TILE_WINDOW_TILE_ID !== null) {
   // A render error anywhere in the window ends up in a recoverable screen
   // instead of a blank window (parts of it have their own boundaries too).
   void preloadForFirstWindow().then(() => {
+    playOpening();
     root.render(
       <React.StrictMode>
         <ErrorBoundary label="PzzaCode" variant="screen">

@@ -3,6 +3,7 @@
 // panel is instant and the provider endpoints are not polled too hard.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { CLI_LIMITS, limitBinaries, runCliLimit } from "./agent-usage/cli-limits.js";
@@ -27,6 +28,18 @@ export function usageResponseError(res, now = Date.now()) {
   return error;
 }
 
+// What an old sample still tells: a window that has reset since says nothing
+// about the one that runs now.
+export function stillCounting(usage, now = Date.now()) {
+  const counts = (w) => !(Date.parse(w?.resets_at ?? "") <= now);
+  return {
+    ...usage,
+    ...("five_hour" in usage ? { five_hour: counts(usage.five_hour) ? usage.five_hour : null } : {}),
+    ...("seven_day" in usage ? { seven_day: counts(usage.seven_day) ? usage.seven_day : null } : {}),
+    ...(Array.isArray(usage.scoped) ? { scoped: usage.scoped.filter(counts) } : {}),
+  };
+}
+
 // Share calls across duplicate account directories and enforce provider cooldowns
 // even when the UI requests a refresh. Keep the last successful sample on outages.
 export function createUsageLimiter(now = Date.now) {
@@ -38,7 +51,7 @@ export function createUsageLimiter(now = Date.now) {
       entries.set(key, entry);
     }
     const cached = () => entry.value
-      ? { ...entry.value, stale: !!entry.error, retryAt: entry.error ? entry.nextAt : null }
+      ? { ...(entry.error ? stillCounting(entry.value, now()) : entry.value), stale: !!entry.error, retryAt: entry.error ? entry.nextAt : null }
       : Promise.reject(entry.error);
     if (entry.pending) return entry.pending;
     if (now() < entry.nextAt && (!fresh || entry.error)) return Promise.resolve(cached());
@@ -134,6 +147,7 @@ const lastClaudeUsage = new Map();
 // whenever it runs and the agent never refreshes on its behalf (a refresh
 // rotates the token and could sign the CLI out), so an expired or rejected
 // token falls back to the last known sample, or hides the card without one.
+// Such a card is `lapsed`: running the CLI for that account brings it back.
 // Exported for unit tests.
 export async function claudeAccountUsage(acc, fresh) {
   const oauth = await readClaudeOAuth(acc.dir);
@@ -149,7 +163,7 @@ export async function claudeAccountUsage(acc, fresh) {
   const entry = { provider: "claude", label: acc.label, ...identity, usage: null, error: null };
   const lastKnown = () => {
     const last = lastClaudeUsage.get(cacheKey);
-    return last ? { ...entry, usage: { ...last, stale: true, retryAt: null } } : null;
+    return last ? { ...entry, lapsed: true, usage: { ...stillCounting(last), stale: true, retryAt: null } } : null;
   };
   const withUsage = async (token) => {
     const usage = await limitedUsage(credentialKey("claude", token), () => fetchClaudeUsage(token), { fresh });
@@ -361,10 +375,16 @@ export function collectUsage({ fresh = false } = {}) {
 // One-shot Claude token repair behind an explicit Fix action. Running the CLI
 // itself is the only safe refresh: minting tokens here would rotate the CLI's
 // credentials out from under it. A minimal non-interactive prompt keeps the
-// cost negligible, and the caller re-reads usage afterwards.
-export function fixClaudeToken({ run = execFile } = {}) {
+// cost negligible, and the caller re-reads usage afterwards. `label` is the
+// account's, as its card has it; only folders found here are ever used.
+export async function fixClaudeToken(label, { run = execFile, accounts = discoverAccounts } = {}) {
+  const account = accounts().find((acc) => acc.provider === "claude" && acc.label === label);
+  if (!account) return { ok: false, error: "This account is no longer on this device." };
+  // The CLI's own folder is the one it takes without being told.
+  const { CLAUDE_CONFIG_DIR: _other, ...env } = process.env;
+  if (path.resolve(account.dir) !== path.join(os.homedir(), ".claude")) env.CLAUDE_CONFIG_DIR = account.dir;
   return new Promise((resolve) => {
-    run("claude", ["--print", "Reply with exactly: ok"], { timeout: 90000, maxBuffer: 1024 * 1024 }, (error) => {
+    run("claude", ["--print", "Reply with exactly: ok"], { timeout: 90000, maxBuffer: 1024 * 1024, env }, (error) => {
       if (error) return resolve({ ok: false, error: "Claude could not refresh the token. Run claude once in a terminal." });
       resolve({ ok: true });
     });

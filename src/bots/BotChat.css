@@ -1,0 +1,120 @@
+/* One bot (BotPage.tsx): its name on top, the conversation or its jobs, and the
+   box to write to it. Your words stand in a bubble on the right, its own as
+   plain text beside its face. */
+.bot-page { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bot-head { display: flex; align-items: center; gap: 6px; padding: 14px 14px 10px 24px; }
+.bot-head-who { flex: 1; min-width: 0; }
+.bot-head h2 { overflow: hidden; margin: 0; font-size: var(--fs-lg); font-weight: 650; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.bot-head p { overflow: hidden; margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.bot-head p.is-waiting { color: var(--warning); }
+.bot-head .segmented { flex: 0 0 auto; margin-right: 6px; }
+
+/* Turned around: it opens at its end, and stays there while lines are added. */
+.bot-chat { flex: 1; display: flex; flex-direction: column-reverse; min-height: 0; overflow-y: auto; -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 20px), transparent); }
+/* Before the first word the two are one thing in the middle: the bot standing on the box you write to it in. */
+.bot-page:has(> .bot-chat .bot-chat-empty) > .bot-chat { flex: 0 1 auto; margin-top: auto; }
+.bot-page:has(> .bot-chat .bot-chat-empty) > .bot-write { margin-bottom: auto; padding-bottom: 44px; }
+.bot-chat .bot-chat-lines:has(> .bot-chat-empty) { padding-bottom: 0; }
+.bot-chat .bot-chat-empty { padding: 0; }
+.bot-chat .bot-chat-empty h3 { margin: 0; letter-spacing: -0.01em; }
+.bot-chat .bot-chat-empty > :first-child { order: 1; margin: 22px 0 -5px; }
+.bot-chat-lines { flex: 1 0 auto; display: flex; flex-direction: column; gap: 22px; box-sizing: border-box; width: min(760px, 100%); margin: 0 auto; padding: 22px 28px calc(var(--write-height, 0px) + 26px); font-size: var(--fs-lg); line-height: 1.6; }
+/* A short conversation stands at the box, as a new message will. */
+.bot-chat-lines > :first-child { margin-top: auto; }
+.bot-chat-lines > .bot-more { align-self: center; margin-bottom: 0; }
+.bot-chat-day { margin: 6px 0 -4px; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.bot-chat-lines > .bot-setup { padding-left: 48px; }
+
+.bot-order { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; margin-left: 18%; }
+.bot-order-text { max-width: 100%; padding: 10px 16px; border-radius: 20px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.bot-order-text p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.bot-order-text p.is-folded { white-space: normal; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.bot-order-text .bot-order-file { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: var(--fs-sm); }
+.bot-order-file svg { flex: 0 0 auto; }
+.bot-order.is-waiting .bot-order-text { background: transparent; box-shadow: inset 0 0 0 1px var(--hairline-strong); color: var(--muted); }
+.bot-turn-note { display: flex; align-items: center; gap: 6px; min-height: 18px; margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: 1.4; }
+.bot-turn-note .icon-btn { width: 20px; height: 20px; }
+:is(.bot-turn-note, .bot-order-text, .bot-write-note) > button:not(.icon-btn) { padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+:is(.bot-turn-note, .bot-order-text, .bot-write-note) > button:not(.icon-btn):hover { color: var(--text); }
+
+.bot-said { display: flex; gap: 14px; min-width: 0; }
+.bot-said-face { flex: 0 0 34px; display: flex; justify-content: center; height: 34px; margin-top: -3px; }
+.bot-said-text { flex: 1; display: grid; gap: 10px; min-width: 0; }
+.bot-said-text p { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.bot-said-text > p:not([class]) { white-space: pre-wrap; }
+.bot-said-text a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.bot-said-text a:hover { text-decoration-color: currentColor; }
+.bot-said-text pre { overflow: auto; max-height: 420px; margin: 0; padding: 12px 14px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--text) 6%, transparent); font: var(--fs-sm)/1.55 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; user-select: text; }
+.bot-said-text > .bot-turn-note { margin-top: -5px; }
+.bot-said-text .bot-said-quiet { color: var(--muted); }
+.bot-said-text .bot-said-trouble { color: var(--danger); }
+.bot-doing { display: flex; align-items: baseline; gap: 10px; min-width: 0; color: var(--muted); }
+/* A light that passes over the words says it is at it. */
+.bot-doing > span { overflow: hidden; background: linear-gradient(90deg, var(--muted) 40%, var(--text) 50%, var(--muted) 60%) 100% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-overflow: ellipsis; white-space: nowrap; animation: bot-doing 2.4s linear infinite; }
+.bot-doing > time { flex: 0 0 auto; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+@keyframes bot-doing { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .bot-doing > span { background: none; color: var(--muted); animation: none; } }
+
+.bot-question { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent); border-radius: 16px; }
+.bot-question > p:first-child { max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.bot-question-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.bot-question-options .btn { height: auto; min-height: 32px; padding-block: 6px; text-align: left; white-space: normal; }
+
+.bot-chat-empty { display: grid; flex: 1; align-content: center; justify-items: center; gap: 8px; padding: 32px 0; color: var(--muted); text-align: center; }
+.bot-chat-empty h3 { margin: 10px 0 0; color: var(--text); font-size: var(--fs-display); font-weight: 650; line-height: 1.25; text-wrap: balance; }
+.bot-chat-empty p { max-width: 46ch; margin: 0; font-size: var(--fs-md); line-height: 1.5; text-wrap: pretty; }
+
+.bot-jobs { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-bottom: var(--write-height, 0px); overflow-y: auto; }
+.bot-jobs > :is(.bot-lines, .bot-chat-empty) { flex: 0 0 auto; box-sizing: border-box; width: min(704px, 100% - 56px); margin: 14px auto; }
+.bot-jobs > .bot-lines { border-top: 0; }
+.bot-jobs > .bot-chat-empty { flex: 1 0 auto; }
+.bot-jobs .is-edited .bot-line strong { text-decoration: underline; text-underline-offset: 3px; }
+
+.bot-write { flex: 0 0 auto; box-sizing: border-box; width: min(760px, 100%); margin: 0 auto; padding: 0 28px 20px; }
+/* It floats over the end of the conversation, which scrolls on behind it: BotPage keeps that much room free. */
+.bot-page:not(:has(> .bot-chat .bot-chat-empty)) > .bot-write { position: absolute; inset: auto 0 0; z-index: 1; pointer-events: none; }
+.bot-page > .bot-write > * { pointer-events: auto; }
+.bot-write-note { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.bot-write-box { position: relative; isolation: isolate; display: flex; align-items: flex-end; border: 1px solid var(--hairline-strong); border-radius: 24px; transition: border-color 0.12s; }
+/* Frosted like every field. On a layer of its own, so what opens out of the box keeps its own glass. */
+.bot-write-box::before {
+  --refresh-blur: 14px;
+  --refresh-saturate: 100%;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 23px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+  animation: glass-refresh 1s linear infinite;
+}
+@media (prefers-reduced-transparency: reduce) { .bot-write-box::before { background: var(--opaque-surface-alt); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.bot-write-box:focus-within { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+.bot-write-box .bot-prompt { flex: 1; min-width: 0; padding: 11px 4px 11px 18px; }
+.bot-write-box .bot-prompt:is(:focus, :focus-visible) { outline: none; }
+.bot-write-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 6px 7px; }
+.bot-write-box.is-planned { flex-direction: column; align-items: stretch; }
+.bot-write-box.is-planned .bot-prompt { flex: 0 0 auto; padding-right: 18px; }
+.bot-write-box.is-planned .bot-write-actions { padding: 2px 7px 7px 10px; }
+.bot-write-gap { flex: 1; }
+/* Attached files take a line of their own over the message. */
+.bot-write-box:has(.prompt-files) { flex-wrap: wrap; }
+.bot-write-box .prompt-files { flex: 0 0 100%; box-sizing: border-box; padding: 12px 16px 0; }
+.bot-write-cancel { height: 30px; padding: 0 10px; border: 0; border-radius: 15px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.bot-write-cancel:hover { background: var(--surface-alt); color: var(--text); }
+.bot-send { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--opaque-bg, var(--bg)); cursor: pointer; transition: opacity 0.12s; }
+.bot-send:disabled { opacity: 0.3; cursor: default; }
+:is(.bot-send, .bot-write-cancel, .bot-turn-note button, .bot-order-text button, .bot-write-note button, .bot-said-text a, .bot-said-text pre):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+
+@container split-window (max-width: 760px) { .bot-head { padding-left: 12px; } .bot-head > .sw-back { margin-right: 6px; } }
+@container split-window (max-width: 620px) {
+  .bot-chat-lines { padding-inline: 16px; }
+  .bot-order { margin-left: 10%; }
+  .bot-said { gap: 10px; }
+  .bot-chat-lines > .bot-setup { padding-left: 0; }
+  .bot-jobs > :is(.bot-lines, .bot-chat-empty) { width: calc(100% - 32px); }
+  .bot-write { padding: 0 12px 12px; }
+}

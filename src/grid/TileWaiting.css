@@ -1,0 +1,11 @@
+.tile-waiting { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.tile-waiting time { min-width: 3ch; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tile-waiting.is-asks, .stat-asks { color: var(--warning-foreground, var(--warning)); }
+.tile-waiting.is-done, .stat-done { color: var(--success-foreground, var(--success)); }
+.stat:is(.stat-asks, .stat-done) { background: currentColor; }
+.stat:is(.stat-ended, .stat-note) { background: var(--text); }
+/* One that asks is framed, so it is found among many without reading, and is not dimmed like the rest. */
+.grid > .tile.tile-asks { outline: 1px solid var(--warning-foreground, var(--warning)); outline-offset: -1px; z-index: 1; }
+.tile-asks.tile-inactive::after { background: transparent; }
+@container tile (max-width: 420px) { .tile-waiting time { display: none; } }
+@container tile (max-width: 300px) { .tile-waiting { display: none; } }

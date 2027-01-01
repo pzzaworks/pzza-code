@@ -19,7 +19,7 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 // A clean branch that is pushed and has no pull request lookup.
 const facts = (extra = {}) => ({ branch: "feature/x", detached: false, dirty: false, ahead: 0, behind: 0, ...extra });
-const pr = (extra = {}) => ({ number: 42, state: "OPEN", draft: false, checks: "none", ...extra });
+const pr = (extra = {}) => ({ number: 42, state: "OPEN", draft: false, checks: "none", merge: null, ...extra });
 
 test("counted files use the count, the singular and the truncated form", () => {
   assert.equal(gitFactsSentence(facts({ files: 0, dirty: true })), "You're on feature/x, no uncommitted changes, pushed.");
@@ -64,6 +64,11 @@ test("check states read as passing, failing and running, and none is left out", 
   assert.equal(gitFactsSentence(facts({ pullRequest: pr({ checks: "passing" }) })), "You're on feature/x, no uncommitted changes, pushed, PR 42 open, checks passing.");
   assert.equal(gitFactsSentence(facts({ pullRequest: pr({ checks: "failing" }) })), "You're on feature/x, no uncommitted changes, pushed, PR 42 open, checks failing.");
   assert.equal(gitFactsSentence(facts({ pullRequest: pr({ checks: "pending" }) })), "You're on feature/x, no uncommitted changes, pushed, PR 42 open, checks running.");
+});
+
+test("what GitHub says about the merge comes last", () => {
+  assert.equal(gitFactsSentence(facts({ pullRequest: pr({ checks: "passing", merge: "ready" }) })), "You're on feature/x, no uncommitted changes, pushed, PR 42 open, checks passing, ready to merge.");
+  assert.equal(gitFactsSentence(facts({ pullRequest: pr({ merge: "conflicts" }) })), "You're on feature/x, no uncommitted changes, pushed, PR 42 open, has conflicts.");
 });
 
 test("no pull request says so, and an unknown one is left out", () => {

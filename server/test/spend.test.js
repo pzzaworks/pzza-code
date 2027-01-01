@@ -112,7 +112,7 @@ test("existing parse caches are repriced without discarding their token buckets 
     await fs.writeFile(file, '\\n');
     const stat = await fs.stat(file);
     await fs.writeFile(path.join(root, 'pzzacode', 'spend-cache.json'), JSON.stringify({
-      version: 2,
+      version: 3,
       files: { [file]: { mtimeMs: stat.mtimeMs, size: stat.size, parsedBytes: stat.size,
         days: { '2026-09-10': { 'gpt-6-astra': [250000, 100000, 750000, 0, 0] } },
         state: { model: 'gpt-6-astra', previous: [1000000, 750000, 100000] }
@@ -318,4 +318,69 @@ test("incremental transcript scans equal full scans across appends, partial line
   await tick(files.codex);
   const restarted = await check("codex", "truncated and regrown");
   assert.deepEqual(restarted.days["2026-09-10"]["gpt-5.2"], [1200, 12, 0, 0, 0]);
+});
+
+test("yesterday and the daily series follow the calendar across a clock change", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pzza-spend-dst-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = path.join(root, ".codex", "sessions");
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(root, ".codex", "auth.json"), "{}");
+  const at = "2026-03-08T16:00:00Z";
+  await writeFile(path.join(dir, "session.jsonl"), [
+    { timestamp: at, type: "turn_context", payload: { model: "gpt-6-astra" } },
+    { timestamp: at, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 100, cached_input_tokens: 0, output_tokens: 10, reasoning_output_tokens: 0, total_tokens: 110 } } } },
+  ].map((line) => JSON.stringify(line)).join("\n") + "\n");
+  const script = path.join(root, "check.mjs");
+  await writeFile(script, `
+    import { scanSpend } from ${JSON.stringify(new URL("../lib/spend-scan.js", import.meta.url).href)};
+    // Clocks went forward on 2026-03-08; it is 00:30 on the 9th.
+    const [account] = await scanSpend(new Date(2026, 2, 9, 0, 30).getTime());
+    process.stdout.write(JSON.stringify({ yesterday: account.yesterday.tokens, days: account.days.map((entry) => entry.day) }));
+  `);
+  const { stdout } = await execute(process.execPath, [script], {
+    env: { ...process.env, HOME: root, XDG_CONFIG_HOME: root, TZ: "America/New_York" }, timeout: 10_000,
+  });
+  const { yesterday, days } = JSON.parse(stdout);
+  assert.equal(yesterday, 110);
+  assert.deepEqual(days.slice(-3), ["2026-03-07", "2026-03-08", "2026-03-09"]);
+  assert.equal(new Set(days).size, days.length);
+});
+
+test("a forked Codex session counts only what it used itself", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pzza-spend-fork-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { parseTranscript } = await import("../lib/spend-scan.js");
+  const { appendFile, stat, utimes } = await import("node:fs/promises");
+  const FORKED = Date.parse("2026-09-10T09:00:00Z");
+  // Codex names a turn with a UUIDv7, which starts with its time, and writes copied records with new times.
+  const turn = (at) => { const hex = at.toString(16).padStart(12, "0"); return `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-000000000001`; };
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-09-10T09:00:01Z", type, payload });
+  const meta = (extra) => line("session_meta", { id: "child", timestamp: new Date(FORKED).toISOString(), ...extra });
+  const context = (at) => line("turn_context", { model: "gpt-5.4", cwd: "/Users/dev/api", turn_id: turn(at) });
+  const usage = ([input, cached, output]) => ({ input_tokens: input, cached_input_tokens: cached, output_tokens: output, total_tokens: input + output });
+  const tokens = (total, last) => line("event_msg", { type: "token_count", info: { total_token_usage: usage(total), last_token_usage: usage(last), model_context_window: 200_000 } });
+  const own = [context(FORKED + 5000), tokens([1300, 0, 130], [300, 0, 30]), tokens([1700, 0, 170], [400, 0, 40])];
+  const copied = [meta({ id: "parent" }), context(FORKED - 60_000), tokens([600, 0, 60], [600, 0, 60]), tokens([1000, 0, 100], [400, 0, 40])];
+  const cases = {
+    copied: { lines: [meta({ forked_from_id: "parent" }), ...copied, ...own], used: [700, 70, 0, 0, 0] },
+    referenced: { lines: [meta({ forked_from_id: "parent", history_base: { thread_id: "parent" } }), ...own], used: [700, 70, 0, 0, 0] },
+    unused: { lines: [meta({ forked_from_id: "parent" }), ...copied], used: undefined },
+    // Not a fork: a first total counts in full.
+    plain: { lines: [meta({}), ...own], used: [1700, 170, 0, 0, 0] },
+  };
+  for (const [name, { lines, used }] of Object.entries(cases)) {
+    const file = path.join(root, `${name}.jsonl`);
+    await writeFile(file, "");
+    // Read in one go, and as it grows line by line.
+    let entry, clock = FORKED / 1000;
+    for (const text of lines) {
+      await appendFile(file, `${text}\n`);
+      await utimes(file, ++clock, clock);
+      entry = await parseTranscript("codex", file, await stat(file), entry && JSON.parse(JSON.stringify(entry)));
+    }
+    const full = await parseTranscript("codex", file, await stat(file), undefined);
+    assert.deepEqual(full.days["2026-09-10"]?.["gpt-5.4"], used, name);
+    assert.deepEqual(entry.days, full.days, `${name}: as it grows`);
+  }
 });

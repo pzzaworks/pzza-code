@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { PartyPopper, type LucideIcon } from "lucide-react";
 import { SetupSummary } from "./SetupSteps";
 import "./OnboardingTour.css";
 import { markOnboardingDone } from "./progress";
@@ -19,8 +18,6 @@ interface Step {
   body: string;
   // Candidate anchors in preference order; the step is skipped when none is visible.
   targets?: string[];
-  // The closing card's header icon.
-  icon?: LucideIcon;
   // Interactive content shown in the wide, centered card.
   content?: ComponentType;
 }
@@ -30,21 +27,21 @@ const ALL_STEPS: Step[] = [
     id: "workspaces",
     phase: "tour",
     title: "Workspaces",
-    body: "Browser-style tabs group your sessions into contexts, one project per workspace. All shows every tile at once. Click a tab for its name, color and grid columns.",
-    targets: ['[data-tour="workspaces"]', ".ws-tabs"],
+    body: "One tab per project, with its sessions inside. All shows every tile at once. Click the open tab for its name, color and grid columns, and drag a tile onto a tab to move it there.",
+    targets: ['[data-tour="workspaces"]'],
   },
   {
     id: "new-session",
     phase: "tour",
     title: "New session",
-    body: "Open a terminal on any device, or jump back into a tmux window you left running somewhere else.",
+    body: "Pick a terminal or an agent, say what it should do, and choose the folder and device. Sessions you left running are listed there too.",
     targets: ['[data-tour="new-session"]'],
   },
   {
     id: "quick-chat",
     phase: "tour",
     title: "Quick Chat",
-    body: "A dropdown chat with your saved agent. Hiding it never stops the conversation - it keeps running on its device.",
+    body: "A chat with your saved agent, one click away. Hiding it never stops the conversation - it keeps running on its device.",
     targets: ['[data-tour="quick-chat"]'],
   },
   {
@@ -58,9 +55,9 @@ const ALL_STEPS: Step[] = [
     id: "canvas",
     phase: "tour",
     title: "Session tiles",
-    body: "Every tile is a live terminal. Click to work in it, drag headers to reorder, and find every control in the tile's top-right corner.",
+    body: "Every tile is a live terminal. Click to work in it, drag headers to reorder, and find the rest in the … menu at its top right.",
     // File tiles are editors, not terminals: the step points at a session tile.
-    targets: [".tile:not(.tile-off):not(.tile-file) .tile-head", ".empty-session-create"],
+    targets: [".tile:not(.tile-off):not(.tile-file) .tile-head", ".empty-session-window"],
   },
   {
     id: "settings",
@@ -72,9 +69,8 @@ const ALL_STEPS: Step[] = [
   {
     id: "done",
     phase: "done",
-    icon: PartyPopper,
     title: "You're all set",
-    body: "Open your first terminal with New session. Close the app any time - everything keeps running on its device.",
+    body: "Close the app whenever you like: what runs keeps running on its device.",
     content: SetupSummary,
   },
 ];
@@ -282,7 +278,6 @@ export function OnboardingTour({ open, onClose }: { open: boolean; onClose: () =
 
   // Setup and closing steps: one wide card that stays put while its content
   // slides between steps.
-  const Icon = step.icon;
   return createPortal(
     <div className="tour-root pzza-portal" role="dialog" aria-modal="true" aria-label={step.title}>
       <div className="tour-dim tour-dim-full" />
@@ -291,7 +286,6 @@ export function OnboardingTour({ open, onClose }: { open: boolean; onClose: () =
           initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={motionProps.transition}>
           <motion.div className="tour-card-main" key={step.id} {...motionProps}>
             <header className="tour-head">
-              {Icon ? <span className="tour-head-icon" aria-hidden="true"><Icon size={step.phase === "done" ? 24 : 18} strokeWidth={1.9} /></span> : null}
               <div className="tour-head-copy">
                 <h2 className="tour-head-title">{step.title}</h2>
                 <p className="tour-head-text">{step.body}</p>

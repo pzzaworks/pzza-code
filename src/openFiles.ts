@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { closeHubs } from "./ui/hubStack";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 import { HAS_TAURI } from "./tauriEnv";
@@ -6,7 +7,7 @@ import { IS_MAC } from "./shortcuts";
 import { fileBaseName, fileFolder, isFileTile, isFolderTile, useStore, validFilePath } from "./state/store";
 import { THIS_MAC, deviceForHost } from "./devices";
 import { existingWorkspaceId } from "./workspaces";
-import { createSessionInApp, creationIdle, enqueueLaunch, sessionNameBase, takenSessionNames, uniqueSessionName } from "./sessionActions";
+import { createSessionInApp, creationIdle, enqueueLaunch, sessionNameBase, sessionNamesInUse, uniqueSessionName } from "./sessionActions";
 import { fetchDoctor, fetchGitChanges } from "./serverApi";
 import { notify } from "./state/notifications";
 import { confirmEditorDiscard } from "./editorChanges";
@@ -150,14 +151,14 @@ const APP_DEPENDENCIES: OpenFileDependencies = {
   reveal: id => useStore.getState().revealTile(id),
   ready: localAgentReady,
   repositoryRoot: async folder => (await fetchGitChanges("", folder, AbortSignal.timeout(GIT_ROOT_TIMEOUT_MS))).root,
-  addTile: (path, root) => useStore.getState().openFileTile(path, root, targetWorkspace()),
+  addTile: (path, root) => { closeHubs(); return useStore.getState().openFileTile(path, root, targetWorkspace()); },
 };
 
 const FOLDER_DEPENDENCIES: OpenFolderDependencies = {
   openTile: folderTileFor,
   reveal: id => useStore.getState().revealTile(id),
   ready: localAgentReady,
-  addTile: folder => useStore.getState().openFolderTile(folder, targetWorkspace()),
+  addTile: folder => { closeHubs(); return useStore.getState().openFolderTile(folder, targetWorkspace()); },
 };
 
 const failure = (error: unknown, fallback: string) => error instanceof Error ? error.message : typeof error === "string" && error ? error : fallback;
@@ -276,7 +277,7 @@ export interface TerminalDependencies {
   /** Brings the list of sessions on this device up to date. */
   refreshSessions(): Promise<void>;
   /** Session names already used on the device `host` names ("" for this one). */
-  takenNames(host: string): ReadonlySet<string>;
+  takenNames(host: string): Promise<ReadonlySet<string>>;
   /** Creates the session and its tile in `workspaceId` on the device `host` names; resolves to the tile id. */
   createSession(name: string, cwd: string, workspaceId: string, host: string): Promise<string>;
   /** Puts the session tile in the file or folder tile's place, with its editor. */
@@ -299,7 +300,7 @@ export async function convertFileTile(tileId: string, dependencies: TerminalDepe
     if (!target) throw new Error("This tile is no longer open.");
     await dependencies.refreshSessions().catch(() => {});
     // The name is chosen right before creating, so creations never pick the same one.
-    const name = uniqueSessionName(sessionNameBase(target.name, target.kind), dependencies.takenNames(target.host));
+    const name = uniqueSessionName(sessionNameBase(target.name, target.kind), await dependencies.takenNames(target.host));
     return dependencies.createSession(name, target.cwd, target.workspaceId, target.host);
   });
   // Edits made while the session started are asked about again; kept, both tiles stay.
@@ -315,7 +316,7 @@ const TERMINAL_DEPENDENCIES: TerminalDependencies = {
     return work();
   }),
   refreshSessions: () => useStore.getState().loadSessions(),
-  takenNames: host => takenSessionNames(host),
+  takenNames: host => sessionNamesInUse(host),
   createSession: (name, cwd, workspaceId, host) => {
     // A file tile on a device that is no longer configured (or turned off) has nowhere to start one.
     const device = host ? deviceForHost(useStore.getState().activeDevices, host) : THIS_MAC;

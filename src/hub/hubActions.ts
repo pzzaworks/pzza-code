@@ -1,7 +1,7 @@
 import { executeAppControlRuntime } from "../appControlRuntime";
 import { deviceHost, THIS_MAC, type Device } from "../devices";
 import { configureRemoteDesktop, openSaved } from "../panels/RdpMenu";
-import { createSessionInApp, creationIdle, enqueueLaunch, takenSessionNames, uniqueSessionName } from "../sessionActions";
+import { createSessionInApp, creationIdle, enqueueLaunch, sessionNamesInUse, uniqueSessionName } from "../sessionActions";
 import { useDeviceHub } from "../state/deviceHub";
 import { HAS_TAURI } from "../tauriEnv";
 import { applyForwarding, forwardingHost, useForwardConfig, withForwardsReleased } from "../state/forwarding";
@@ -25,7 +25,7 @@ export async function openNewSessionOn(device: Device): Promise<void> {
   const host = deviceHost(device);
   await enqueueLaunch(async () => {
     await creationIdle();
-    const name = uniqueSessionName(NEW_SESSION_NAME, takenSessionNames(host));
+    const name = uniqueSessionName(NEW_SESSION_NAME, await sessionNamesInUse(host));
     return createSessionInApp({ name, deviceId: device.id });
   });
   closeHub();

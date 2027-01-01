@@ -2,6 +2,7 @@ import { useStore } from "../state/store";
 import { deviceHost } from "../devices";
 import { accountSpendKey, usageAccountKey, usageSelection, usageWindowKey } from "../usageFallback";
 import { Switch } from "../ui/Switch";
+import { timeAgo } from "../ui/timeAgo";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { AsyncButton } from "../ui/AsyncButton";
 import { Dropdown } from "../ui/Dropdown";
@@ -108,8 +109,8 @@ function Bar({ label, w, mode, pin }: { label: string; w: UsageWindow | null; mo
             type="button"
             className={`usage-pin ${pin.pinned ? "on" : ""} ${pin.auto ? "is-auto" : ""}`}
             aria-pressed={pin.pinned}
-            aria-label={`Show ${pin.account} ${label} in the menu bar`}
-            title={pin.pinned ? "Shown in the menu bar. Click to go back to Auto" : pin.auto ? "Shown in the menu bar automatically (highest usage). Click to keep showing this one" : "Show this limit in the menu bar"}
+            aria-label={`Show ${pin.account} ${label} beside the gauge`}
+            title={pin.pinned ? "Shown beside the gauge. Click to go back to Auto" : pin.auto ? "Shown beside the gauge automatically (highest usage). Click to keep showing this one" : "Show this limit beside the gauge"}
             onClick={pin.onToggle}
           >
             {pin.auto ? <span className="usage-pin-auto">Auto</span> : null}
@@ -193,7 +194,8 @@ export function UsageMenu() {
   const [spinning, setSpinning] = useState(false);
   const showSpinner = useDelayedLoading(loading);
   useEffect(() => { if (showSpinner) setSpinning(true); }, [showSpinner]);
-  const [fixing, setFixing] = useState<number | null>(null);
+  const [fixing, setFixing] = useState<string | null>(null);
+  const [fixFailure, setFixFailure] = useState<{ key: string; text: string } | null>(null);
 
   const changeMode = (m: Mode) => setUsageMode(m);
 
@@ -222,18 +224,19 @@ export function UsageMenu() {
   }, [devices]);
   useEffect(() => load(false), [load]);
 
-  // One-click repair for local Claude token errors: runs the CLI once (the
-  // documented manual fix) and reloads usage. Remote accounts use the header
-  // refresh instead - this endpoint only repairs the local device.
-  const fix = useCallback(async (index: number, provider: string) => {
-    setFixing(index);
+  // One-click renewal of a lapsed Claude sign-in: runs the CLI once for that
+  // account (the documented manual fix) and reloads usage. Only for accounts of
+  // this device; on another one the agent there has to run.
+  const fix = useCallback(async (key: string, account: AccountUsage) => {
+    setFixing(key);
+    setFixFailure(null);
     try {
-      await fixUsage(provider);
-      load(true);
-    } catch {
-      load(true);
+      await fixUsage(account.provider, account.label);
+    } catch (error) {
+      setFixFailure({ key, text: error instanceof Error ? error.message : "The sign-in could not be renewed." });
     } finally {
-      setFixing(current => (current === index ? null : current));
+      setFixing(null);
+      load(true);
     }
   }, [load]);
 
@@ -242,15 +245,17 @@ export function UsageMenu() {
       <div className="usage-head menu-head">
         <span className="menu-head-title">Agent usage</span>
         <div className="usage-tools">
-          <div className="usage-seg" role="group" title="Show remaining or used">
+          <div className="usage-seg" role="group" aria-label="Show remaining or used" title="Show remaining or used">
             <button
               className={mode === "left" ? "on" : ""}
+              aria-pressed={mode === "left"}
               onClick={() => changeMode("left")}
             >
               Left
             </button>
             <button
               className={mode === "used" ? "on" : ""}
+              aria-pressed={mode === "used"}
               onClick={() => changeMode("used")}
             >
               Used
@@ -265,7 +270,7 @@ export function UsageMenu() {
         <div className="usage-empty">
           {showSpinner ? <Loader2 size={15} className="sw-spin" /> : null} Loading...
         </div>
-      ) : failed ? (
+      ) : failed && accounts.length === 0 && others.length === 0 ? (
         <div className="usage-empty">
           <AlertTriangle size={15} className="sw-warn" /> Agent unreachable.
         </div>
@@ -273,10 +278,13 @@ export function UsageMenu() {
         <div className="usage-empty muted">No agent accounts or local agent usage found on available devices.</div>
       ) : (
         <>
-        {accounts.map((acc, i) => {
+        {failed ? <div className="muted usage-stale" role="status">Could not refresh just now. These are the last limits read.</div> : null}
+        {accounts.map(acc => {
           const p = agentBrand(acc.provider, acc.label);
+          const key = usageAccountKey(acc);
+          const readAt = acc.usage?.updatedAt;
           return (
-            <div className="usage-card" key={i}>
+            <div className="usage-card" key={key}>
               <div className="usage-card-head" title={[p.name, acc.plan?.replace(/_/g, " "), acc.email || acc.keyHint, acc.sourceName].filter(Boolean).join(" · ")}>
                 <span className="usage-brand" style={{ color: p.color }}>
                   <AgentIcon id={acc.provider} size={15} />
@@ -291,24 +299,28 @@ export function UsageMenu() {
                 {acc.sourceName ? <span className="usage-plan" title={`Usage from ${acc.sourceHost}`}>{acc.sourceName}</span> : null}
               </div>
               {acc.error ? (
-                <>
-                  <div className="usage-err">{acc.error}</div>
-                  {acc.provider === "claude" && !acc.sourceHost && /token/i.test(acc.error) ? (
-                    <AsyncButton className="btn btn-sm" loading={fixing === i} disabled={fixing !== null} onClick={() => void fix(i, acc.provider)}>
-                      Run Claude to refresh
-                    </AsyncButton>
-                  ) : null}
-                </>
+                <div className="usage-err">{acc.error}</div>
               ) : (
                 <>
                   {acc.usage?.stale && (
-                    <div className="muted usage-stale" role="status">
-                      {acc.usage.source === "session"
-                        ? `Usage service unreachable. Showing the limits ${p.name} recorded${acc.usage.updatedAt ? ` at ${new Date(acc.usage.updatedAt).toLocaleTimeString()}` : ""}.`
-                        : `Showing last successful usage${acc.usage.updatedAt ? ` from ${new Date(acc.usage.updatedAt).toLocaleTimeString()}` : ""}.`}
-                      {acc.usage.retryAt ? ` Retrying after ${new Date(acc.usage.retryAt).toLocaleTimeString()}.` : ""}
+                    <div className="muted usage-stale" role="status" title={readAt ? `Read ${new Date(readAt).toLocaleString()}` : undefined}>
+                      {acc.lapsed
+                        ? `The sign-in ran out${acc.sourceName ? ` on ${acc.sourceName}` : ""}. Last read ${readAt ? timeAgo(readAt, Date.now()) : "earlier"}.`
+                        : acc.usage.source === "session"
+                        ? `Usage service unreachable. Limits as ${p.name} noted them ${readAt ? timeAgo(readAt, Date.now()) : "earlier"}.`
+                        : `Could not be read just now. Last read ${readAt ? timeAgo(readAt, Date.now()) : "earlier"}.`}
+                      {acc.usage.retryAt ? ` Next try at ${new Date(acc.usage.retryAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.` : ""}
+                      {acc.lapsed && acc.sourceHost ? ` It renews when ${p.name} runs there.` : ""}
                     </div>
                   )}
+                  {acc.lapsed && !acc.sourceHost ? (
+                    <div className="usage-renew">
+                      <AsyncButton className="btn btn-sm" icon={RefreshCw} iconSize={12} loading={fixing === key} disabled={fixing !== null} title={`Runs ${p.name} once with a one-word prompt, which renews the sign-in`} onClick={() => void fix(key, acc)}>
+                        Renew sign-in
+                      </AsyncButton>
+                      {fixFailure?.key === key ? <span className="usage-err" role="alert">{fixFailure.text}</span> : null}
+                    </div>
+                  ) : null}
                   <Bar label="5h" w={acc.usage?.five_hour ?? null} mode={mode} pin={pinFor(acc, usageWindowKey("5h"))} />
                   <Bar label="Weekly" w={acc.usage?.seven_day ?? null} mode={mode} pin={pinFor(acc, usageWindowKey("weekly"))} />
                   {acc.usage?.scoped.map((s) => (

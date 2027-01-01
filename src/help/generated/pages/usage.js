@@ -12,7 +12,7 @@ function _createMdxContent(props) {
     children: [_jsx(UsageDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Agent usage"
-      }), " in the menu bar to see every account's limits; accounts are found on their own. Claude and Codex show their ", _jsx(_components.strong, {
+      }), " in the top bar to see every account's limits; accounts are found on their own. Claude and Codex show their ", _jsx(_components.strong, {
         children: "5h"
       }), " and ", _jsx(_components.strong, {
         children: "Weekly"
@@ -30,7 +30,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Turn on ", _jsx(_components.strong, {
         children: "Show percentage"
-      }), " to keep one limit in the menu bar. On ", _jsx(_components.strong, {
+      }), " to keep one limit beside its icon. On ", _jsx(_components.strong, {
         children: "Auto"
       }), " it is the tightest limit across your accounts; click the dot next to any other limit to pin that one instead."]
     }), "\n", _jsxs(_components.p, {

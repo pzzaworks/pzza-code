@@ -1,6 +1,6 @@
-// The menu bar's tools, the session top bar's items and the session status
+// The top bar's tools, the session top bar's items and the session status
 // bar (whole or per item) that can be turned off in Settings > General >
-// Menu & session bars. New session and Settings always stay in the menu bar,
+// Menu & session bars. New session and Settings always stay,
 // a session's title and Close in its top bar. Everything is shown unless the
 // user hides it.
 
@@ -20,6 +20,7 @@ export const SESSION_HEADER_ITEMS = [
   { id: "header:shortcut", label: "Shortcut" },
   { id: "header:mic", label: "Dictation" },
   { id: "header:code", label: "Code" },
+  { id: "header:page", label: "Page" },
   { id: "header:worktrees", label: "Worktrees" },
   { id: "header:checkpoints", label: "Checkpoints" },
   { id: "header:move", label: "Move" },
@@ -36,6 +37,7 @@ export const STATUS_BAR_ITEMS = [
   { id: "status:session", label: "Session name" },
   { id: "status:git", label: "Git" },
   { id: "status:worktree", label: "Worktree" },
+  { id: "status:ports", label: "Served ports" },
   { id: "status:usage", label: "Session usage" },
   { id: "status:account", label: "Account" },
   { id: "status:path", label: "Folder" },

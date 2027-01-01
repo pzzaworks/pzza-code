@@ -1,11 +1,11 @@
 /* Devices hub > Files: a path bar, the tree and the picked item's details. */
-.fm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; box-sizing: border-box; padding: 14px 18px 18px; container-type: inline-size; font-size: var(--fs-md); }
+.fm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; box-sizing: border-box; padding: 18px var(--dh-side, 18px) 18px; container-type: inline-size; font-size: var(--fs-md); }
 
 .fm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fm-roots { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); background: var(--surface-alt); }
+.fm-roots { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .fm-roots > button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); padding: 4px 9px; font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
 .fm-roots > button:hover { color: var(--text); }
-.fm-roots > button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px #00000012; }
+.fm-roots > button[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); }
 .fm-go { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; }
 .fm-go .field-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-sm); font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
 .fm-icon-btn { width: 30px; padding: 0; }
@@ -20,8 +20,8 @@
 
 .fm-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
-.fm-panes { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 320px); flex: 1; min-height: 0; border: 1px solid var(--hairline); border-radius: var(--r-md); overflow: hidden; }
-.fm-tree { min-height: 0; overflow: auto; padding: 6px; border-right: 1px solid var(--divider); background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.fm-panes { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 320px); flex: 1; min-height: 0; border-top: 1px solid var(--divider); overflow: hidden; }
+.fm-tree { min-height: 0; overflow: auto; padding: 8px 8px 8px 0; border-right: 1px solid var(--divider); }
 .fm-details { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; overflow: auto; padding: 14px 16px; }
 
 .fm-title { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }

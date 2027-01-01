@@ -77,7 +77,7 @@ export function refreshGitRemote(host: string, path: string): void {
     const [entryHost, entryPath] = JSON.parse(key) as [string, string, string];
     if (entryHost !== host || (entryPath !== path && !entryPath.startsWith(prefix))) continue;
     clearTimeout(entry.timer);
-    void pollRemote(key, host, path);
+    void pollRemote(key, host, entryPath);
   }
 }
 

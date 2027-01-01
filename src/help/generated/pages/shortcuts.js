@@ -91,6 +91,14 @@ function _createMdxContent(props) {
       }), _jsxs("tr", {
         children: [_jsx("td", {
           children: _jsx(Kbd, {
+            children: "⌘E"
+          })
+        }), _jsx("td", {
+          children: "From the terminal to the editor, page or buttons of its tile, and back"
+        })]
+      }), _jsxs("tr", {
+        children: [_jsx("td", {
+          children: _jsx(Kbd, {
             children: "⇧⌘T"
           })
         }), _jsx("td", {
@@ -122,7 +130,11 @@ function _createMdxContent(props) {
         })]
       })]
     }), "\n", _jsxs(_components.p, {
-      children: ["On macOS ⌥ is Option and ⌃ is Control. On other systems ⌘ reads Ctrl and ⌥ reads Alt, and ", _jsx(_components.strong, {
+      children: ["On macOS ⌥ is Option and ⌃ is Control. On other systems ⌘ reads Ctrl and ⌥ reads Alt, ", _jsx(Kbd, {
+        children: "⌘E"
+      }), " is ", _jsx(Kbd, {
+        children: "Ctrl Shift E"
+      }), ", and ", _jsx(_components.strong, {
         children: "Open File"
       }), " and ", _jsx(_components.strong, {
         children: "Open Folder"

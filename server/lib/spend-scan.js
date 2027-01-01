@@ -21,7 +21,7 @@ const SPEND_WINDOW_DAYS = 30;
 // is resumed from the last complete line instead of re-read. A corrupt, missing
 // or older-format cache just means a cold scan.
 const CACHE_FILE = path.join(STATE_DIR, "spend-cache.json");
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 let memCache = null;
 
 function loadFileCache() {
@@ -178,10 +178,16 @@ async function rootDays(adapter, root, horizon, cache, nextCache, changes) {
   return days;
 }
 
+// The calendar day so many days before a moment: a day can have 23 or 25 hours.
+function dayBefore(now, days) {
+  const at = new Date(now);
+  return localDay(new Date(at.getFullYear(), at.getMonth(), at.getDate() - days).getTime());
+}
+
 // All discovery, parsing, and disk cache work runs in the scan worker.
 export async function scanSpend(now) {
   const dayToday = localDay(now);
-  const dayYesterday = localDay(now - 86400000);
+  const dayYesterday = dayBefore(now, 1);
   const horizon = now - SPEND_WINDOW_DAYS * 86400000;
 
   const cache = loadFileCache();
@@ -212,7 +218,7 @@ export async function scanSpend(now) {
     // the bars line up on a calendar.
     const series = [];
     for (let i = SPEND_WINDOW_DAYS - 1; i >= 0; i--) {
-      const day = localDay(now - i * 86400000);
+      const day = dayBefore(now, i);
       const total = emptySpendWindow();
       for (const [model, buckets] of Object.entries(days[day] || {})) addSpend(total, buckets, model, day);
       series.push({ day, ...total });

@@ -2,6 +2,7 @@
 // private HOME folder on this machine, and "ssh" to it runs the remote
 // command with a local shell as that device.
 import assert from "node:assert/strict";
+import { remoteScript } from "./remote-script.js";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises";
@@ -53,7 +54,7 @@ export function network(devices) {
     assert.equal(cmd, "ssh", "both devices are remote");
     const host = args.at(-2);
     assert.ok(homes.has(host), `unknown host ${host}`);
-    calls.push({ host, command: args.at(-1) });
+    calls.push({ host, command: remoteScript(args.at(-1)) });
     return [host, args.at(-1)];
   };
   const exec = (cmd, args, options, callback) => {

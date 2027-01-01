@@ -176,10 +176,10 @@ PM="$(detect_package_manager)"
 
 # Commands the agent runs: tmux and python3 for sessions, ss and lsof for the
 # port list and forwarding, ps for process details, git for Sync, curl for the
-# health check and the Node.js download (tar and gzip unpack it). On Linux,
-# node-pty has no prebuilt binary and npm compiles it, with make, a C++
-# compiler and python3. macOS ships all of them except tmux (node-pty brings
-# prebuilt binaries there).
+# health check and the Node.js download (tar and gzip unpack it). node-pty
+# brings prebuilt binaries; on a Linux they do not run on (musl, an old glibc,
+# another processor) it is compiled, with make, a C++ compiler and python3.
+# macOS ships all of them except tmux.
 required_commands() {
   if [ "$OS" = Darwin ]; then
     echo tmux
@@ -557,7 +557,12 @@ install_deps "$SCRIPT_DIR/mcp" "mcp"
 # npm can succeed without building node-pty's native module (an npm that skips
 # install scripts, a build that failed quietly); the agent cannot open a
 # terminal without it, so load it before calling the install done.
-if ! pty_error="$(cd "$SCRIPT_DIR/server" && node -e 'require("node-pty")' 2>&1)"; then
+pty_loads() { (cd "$SCRIPT_DIR/server" && node -e 'require("node-pty")' 2>&1); }
+if [ "$OS" = Linux ] && ! pty_loads >/dev/null; then
+  warn "node-pty has no ready build for this system, compiling it"
+  (cd "$SCRIPT_DIR/server" && npm_config_build_from_source=true npm rebuild node-pty --loglevel=error) || true
+fi
+if ! pty_error="$(pty_loads)"; then
   err "node-pty does not load, so the agent cannot open terminals:"
   # The reason is Node's "Error: ..." line; the stack frames after it are noise.
   grep -m 1 -E 'Error' <<<"$pty_error" || head -n 5 <<<"$pty_error"

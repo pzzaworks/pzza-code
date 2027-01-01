@@ -92,12 +92,13 @@ export async function inspectSkillSource({ sourceUrl, subpath = "", ref } = {}, 
   const request = async (suffix, limit = 4 * 1024 * 1024) => {
     const signal = AbortSignal.any([deadline.signal, AbortSignal.timeout(15000), ...(deps.signal ? [deps.signal] : [])]);
     const response = await fetcher(`https://api.github.com/repos/${owner}/${repo}${suffix ? `/${suffix}` : ""}`, {
-      redirect: "error", signal,
+      redirect: "manual", signal,
       headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "PzzaCode-Skill-Import" },
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       if (response.status === 403 || response.status === 429) throw skillImportError("GitHub denied the request or its rate limit was reached. Wait before retrying and check the public source.", 429, "SOURCE_RATE_LIMIT");
+      if (response.status === 301 || response.status === 307) throw skillImportError("This repository was renamed or moved. Use its current address.", 404, "SOURCE_NOT_FOUND");
       if (response.status === 404) throw skillImportError("The public repository or reference was not found. Check the source URL and branch.", 404, "SOURCE_NOT_FOUND");
       throw skillImportError("GitHub could not provide the public skill source. Retry later.", 502, "SOURCE_UNAVAILABLE");
     }

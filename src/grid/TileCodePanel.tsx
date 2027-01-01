@@ -9,7 +9,7 @@ import { useEditorLanguage } from "./editorLanguageLoader";
 import { Eye, FolderOpen, Loader2, PanelLeft, Pencil, Save, X } from "lucide-react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { deleteFile, fileRawUrl, FileChangedOnDiskError, listDir, moveFile, readFile, writeFile, type GitChangedFile } from "../serverApi";
+import { deleteFile, fetchFileStat, fileRawUrl, FileChangedOnDiskError, listDir, moveFile, readFile, writeFile, type GitChangedFile } from "../serverApi";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { sessionTileById, tileCodeView, useStore } from "../state/store";
 import { FolderTree } from "./FileTree";
@@ -20,12 +20,18 @@ import { beginFileMutation, editorLocked, fileMutationPending, notifyFileMutatio
 import { copyImageToClipboard } from "../imageClipboard";
 import { openUrl } from "../forward";
 import { CodeLayoutButtons } from "./CodeLayoutButtons";
+import { firstToRead } from "./changeOrder";
 import { createEditorAppController, registerEditorAppControl } from "../appControlEditor";
 import { SplitHandle } from "../ui/SplitHandle";
 import { IS_MAC } from "../shortcuts";
 import { activityAgent, useSessionActivity } from "../ui/LiveSessionIcon";
 import { broadcastLine } from "../terminal/broadcast";
-import { InlineBlameToggle, useEditorAssist } from "./editorAssist";
+import { EditorToggles, useEditorAssist } from "./editorAssist";
+import { useEditorWrap } from "./editorWrap";
+import { useEditorLine } from "./editorLine";
+import { keepEditorPlace } from "./editorPlace";
+import { showNewText, useOpenFileWatch, type DiskState } from "./openFileWatch";
+import { normalizeLines, withLineBreaks } from "./lineBreaks";
 import { useCodePickers } from "../code/CodePickers";
 
 
@@ -318,6 +324,11 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
   // True while the user's own Save runs: only then is overwriting asked about
   // (app control gets an error and can reload the file instead).
   const interactiveSave = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [diskState, setDiskState] = useState<DiskState | null>(null);
+  // A picture or PDF is loaded anew when its file changes.
+  const [rawVersion, setRawVersion] = useState("");
+  const rawSeen = useRef("");
   const copying = useRef(false);
   const changeContent = useCallback((value: string, changed: boolean) => {
     snapshot.current.content = value;
@@ -326,6 +337,14 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
     setContent(value);
     setDirty(changed);
   }, []);
+  // The text as it is on disk: edits taken back to it leave nothing to save.
+  const saved = useRef<{ content: string; text: string } | null>(null);
+  const savedText = () => {
+    const content = diskBase.current?.content;
+    if (content === undefined) return null;
+    if (saved.current?.content !== content) saved.current = { content, text: normalizeLines(content) };
+    return saved.current.text;
+  };
   const preservedPath = useRef<string | null>(null);
   const answerDiscard = (answer: boolean) => {
     discardResolve.current?.(answer);
@@ -340,6 +359,11 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
       setDiscardOpen(true);
     });
   }, []);
+  useEditorLine(tileId, useCallback((target, line) => {
+    setDiffTarget(null);
+    setPreview(false);
+    setJump({ token: Math.random(), path: target, line });
+  }, []));
   const navigate = async (action: () => void) => { if (await requestDiscard()) action(); };
   const viewRef = useRef<EditorView | null>(null);
   // Bumped when CodeMirror mounts a view, which lands a render after the editor is shown.
@@ -381,7 +405,9 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
   const isImage = !!path && /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i.test(path);
   const isPdf = !!path && /\.pdf$/i.test(path);
   const isBinary = isImage || isPdf;
+  const rawUrl = path && isBinary ? `${fileRawUrl(path, host)}${rawVersion ? `&version=${encodeURIComponent(rawVersion)}` : ""}` : undefined;
 
+  useEffect(() => { setDiskState(null); setRawVersion(""); rawSeen.current = ""; }, [path, host]);
   useEffect(() => {
     if (path && preservedPath.current === path) {
       preservedPath.current = null;
@@ -413,7 +439,7 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
         if (!alive) return;
         if (r.tooLarge) setError("File is too large to open here.");
         else if (r.binary) setError(NOT_TEXT);
-        else { loadedKey.current = bufferKey; diskBase.current = { host, path, content: r.content, sha256: r.sha256 }; changeContent(r.content, false); }
+        else { loadedKey.current = bufferKey; diskBase.current = { host, path, content: r.content, sha256: r.sha256 }; changeContent(normalizeLines(r.content), false); }
       })
       .catch((e) => alive && setError(String(e?.message || e)))
       .finally(() => alive && setLoaded(true));
@@ -422,18 +448,62 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
     };
   }, [path, host]);
 
+  const reloadOpenFile = async (path: string) => {
+    const result = await readFile(path, host);
+    if (locRef.current.path !== path || locRef.current.host !== host) return;
+    if (result.tooLarge || result.binary) throw new Error(result.tooLarge ? "The new version is too large to open here." : NOT_TEXT);
+    showVersion(path, result.content, result.sha256);
+  };
+  const showVersion = (path: string, text: string, sha256?: string) => {
+    diskBase.current = { host, path, content: text, sha256 };
+    const value = normalizeLines(text);
+    if (viewRef.current?.dom.isConnected) showNewText(viewRef.current, value);
+    snapshot.current.error = null;
+    setError(null);
+    changeContent(value, false);
+    setDiskState(null);
+    setChangesNonce((nonce) => nonce + 1);
+  };
+  useOpenFileWatch({
+    host, path,
+    onScreen: () => panelRef.current?.offsetParent != null,
+    onDeleted: () => setDiskState("deleted"),
+    onTouched: async (version) => {
+      if (!path) return true;
+      if (isBinary) {
+        // The first look only says which version is already on screen.
+        if (rawSeen.current && rawSeen.current !== version) setRawVersion(version);
+        rawSeen.current = version;
+        setDiskState(null);
+        return true;
+      }
+      const base = diskBase.current;
+      if (!base || base.path !== path || snapshot.current.saving || fileMutationPending(host, path)) return false;
+      const result = await readFile(path, host);
+      // Saved, reloaded or moved on while it was read: looked at once more.
+      if (diskBase.current !== base || snapshot.current.saving) return false;
+      if (result.tooLarge || result.binary) { setDiskState("changed"); return true; }
+      if (result.content === base.content) { setDiskState(null); return true; }
+      // The user's edits stay, unless the new version says just the same.
+      if (!snapshot.current.dirty || normalizeLines(result.content) === snapshot.current.content) showVersion(path, result.content, result.sha256);
+      else setDiskState("changed");
+      return true;
+    },
+  });
+
   // Highlighting by file name first (Dockerfile, Makefile, .env, ...), then
   // extension. The text shows once both the file and its language are in.
   const highlighting = useEditorLanguage(isBinary ? null : path);
   const shown = loaded && highlighting.ready;
   // Git change gutter, inline blame and the selection action bar.
   const assist = useEditorAssist({ tileId, host, path, root, reload: changesNonce, agentRunning });
+  const wraps = useEditorWrap(path);
   const extensions = useMemo(() => {
     // Cmd/Ctrl+F find panel plus selection-match highlights, alongside the
     // go-to-definition hover field.
-    const base = [gotoHoverField, keymap.of(searchKeymap), highlightSelectionMatches(), ...assist];
+    const base = [gotoHoverField, keymap.of(searchKeymap), highlightSelectionMatches(), ...(wraps ? [EditorView.lineWrapping] : []), ...assist];
     return highlighting.language ? [...base, highlighting.language] : base;
-  }, [highlighting.language, assist]);
+  }, [highlighting.language, assist, wraps]);
 
   const html = useMemo(
     () => (preview && isMd ? DOMPurify.sanitize(marked.parse(content) as string) : ""),
@@ -473,7 +543,11 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
     // the write itself recreates it or reports the failure.
     const checkDisk = async (path: string, base: { content: string; sha256?: string }): Promise<{ changed: boolean; versioned: boolean }> => {
       let current: Awaited<ReturnType<typeof readFile>>;
-      try { current = await readFile(path, host); } catch { return { changed: false, versioned: true }; }
+      try { current = await readFile(path, host); } catch {
+        // Gone from disk: there is no version to hold the write to.
+        const gone = await fetchFileStat(path, host).then(() => false, (cause: unknown) => cause instanceof Error && (cause as Error & { status?: number }).status === 404);
+        return { changed: false, versioned: !gone };
+      }
       if (current.tooLarge || current.binary) return { changed: true, versioned: false };
       if (current.sha256 && base.sha256) return { changed: current.sha256 !== base.sha256, versioned: true };
       return { changed: current.content !== base.content, versioned: false };
@@ -510,20 +584,31 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
           } else if (disk && !disk.versioned) {
             expected = undefined;
           }
+          const text = base ? withLineBreaks(content, base.content) : content;
           let written: { sha256?: string };
           try {
-            written = await writeFile(path, content, host, expected);
+            written = await writeFile(path, text, host, expected);
           } catch (cause) {
             if (!(cause instanceof FileChangedOnDiskError)) throw cause;
             if (!await overwriteApproved(path)) throw new Error(NOT_SAVED_CHANGED);
-            written = await writeFile(path, content, host);
+            written = await writeFile(path, text, host);
           }
-          diskBase.current = { host, path, content, sha256: written.sha256 };
+          if (locRef.current.path === path && locRef.current.host === host) {
+            diskBase.current = { host, path, content: text, sha256: written.sha256 };
+            // Edited (or undone) while it was written: compared with what the disk has now.
+            const unsaved = snapshot.current.content !== savedText();
+            snapshot.current.dirty = unsaved;
+            setDirty(unsaved);
+          }
+          setDiskState(null);
           snapshot.current.error = null; setError(null);
           setChangesNonce((value) => value + 1);
         } catch (cause) {
           const message = cause instanceof Error ? cause.message : "File save failed.";
-          snapshot.current.error = message; setError(message);
+          // The user's own No needs no error: the note above the text says it.
+          const declined = interactiveSave.current && message === NOT_SAVED_CHANGED;
+          if (declined) setDiskState("changed");
+          snapshot.current.error = declined ? null : message; setError(snapshot.current.error);
           throw cause;
         }
       },
@@ -532,8 +617,8 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
         if (result.tooLarge) throw new Error("File is too large to open here.");
         if (result.binary) throw new Error(NOT_TEXT);
         diskBase.current = { host, path, content: result.content, sha256: result.sha256 };
-        snapshot.current.error = null; setError(null);
-        return result.content;
+        snapshot.current.error = null; setError(null); setDiskState(null);
+        return normalizeLines(result.content);
       },
       close: () => closeTileFile(tileId),
       view: settings => {
@@ -574,7 +659,10 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
   const save = useCallback(async () => {
     interactiveSave.current = true;
     try { await controller.execute("editor_save", { expectedRevision: revision.current.value }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "File save failed."); }
+    catch (cause) {
+      const message = cause instanceof Error ? cause.message : "File save failed.";
+      if (message !== NOT_SAVED_CHANGED) setError(message);
+    }
     finally { interactiveSave.current = false; }
   }, [controller]);
 
@@ -705,11 +793,13 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
       viewRef.current.dom.removeEventListener("mouseleave", onEditorMouseLeave);
     }
     viewRef.current = view;
+    // Before the line asked for from outside, which goes first.
+    if (snapshot.current.path) keepEditorPlace(view, tileId, host, snapshot.current.path);
     setViewGeneration((value) => value + 1);
     view.dom.addEventListener("click", onEditorClick);
     view.dom.addEventListener("mousemove", onEditorMouseMove);
     view.dom.addEventListener("mouseleave", onEditorMouseLeave);
-  }, [onEditorClick, onEditorMouseMove]);
+  }, [onEditorClick, onEditorMouseMove, tileId, host]);
   useEffect(() => () => {
     viewRef.current?.dom.removeEventListener("click", onEditorClick);
     viewRef.current?.dom.removeEventListener("mousemove", onEditorMouseMove);
@@ -736,7 +826,8 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
     const view = viewRef.current;
     if (!view || !view.dom.isConnected || view.state.doc.lines === 0) return;
     const at = view.state.doc.line(Math.max(1, Math.min(jump.line, view.state.doc.lines)));
-    view.dispatch({ selection: { anchor: at.from }, scrollIntoView: true });
+    // In the middle, with the code around it in view.
+    view.dispatch({ selection: { anchor: at.from }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
     view.focus();
     setJump(null);
   }, [jump, shown, path, content, viewGeneration]);
@@ -754,6 +845,15 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
   useEffect(() => { setDiffTarget(null); }, [root, host]);
   const changesReveal = useStore((s) => s.changesReveal[tileId] ?? 0);
   useEffect(() => { if (sideView === "changes") setTreeOpen(true); }, [sideView, changesReveal]);
+  // Changes opened with nothing to show starts on the first changed file, and
+  // stays empty once the user closed the diff.
+  const diffClosed = useRef(false);
+  useEffect(() => { diffClosed.current = false; }, [sideView, changesReveal, root, host]);
+  const firstChange = useMemo(() => firstToRead(gitChanges.changes?.files ?? []), [gitChanges.changes]);
+  const changesRoot = gitChanges.changes?.root;
+  useEffect(() => {
+    if (sideView === "changes" && !path && !diffTarget && !diffClosed.current && firstChange && changesRoot) setDiffTarget({ file: firstChange, root: changesRoot });
+  }, [sideView, changesReveal, path, diffTarget, firstChange, changesRoot]);
   const showChange = (file: GitChangedFile, repoRoot: string) => void navigate(() => {
     if (snapshot.current.path) closeTileFile(tileId);
     setDiffTarget({ file, root: repoRoot });
@@ -808,7 +908,7 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
   }
 
   return (
-    <div className="tile-code">
+    <div className="tile-code" ref={panelRef}>
       <div className="tile-code-bar">
         <button
           className={`tile-btn ${treeOpen ? "tile-btn-on" : ""}`}
@@ -847,7 +947,7 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
               title="Close diff"
               aria-label="Close diff"
               onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => setDiffTarget(null)}
+              onClick={() => { diffClosed.current = true; setDiffTarget(null); }}
             >
               <X size={12} />
             </button>
@@ -885,7 +985,7 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
           <span className="tile-code-path" title={root}>{baseName(root)}</span>
         )}
         <div className="tile-head-spacer" />
-        {path && !isBinary && !showDiff ? <InlineBlameToggle /> : null}
+        {path && !isBinary && !showDiff ? <EditorToggles path={path} /> : null}
         {isMd ? (
           <button
             className={`tile-btn ${preview ? "tile-btn-on" : ""}`}
@@ -901,6 +1001,14 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
       </div>
 
       {error && dirty ? <div className="code-status code-err" role="alert">{error}</div> : null}
+      {diskState && path && !showDiff ? (
+        <div className="code-disk-note" role="status">
+          <span>{diskState === "deleted" ? `${baseName(path)} is no longer on disk.` : `${baseName(path)} changed on disk. Your edits are still here.`}</span>
+          {diskState === "deleted"
+            ? <button type="button" className="btn btn-sm" onClick={() => void navigate(() => closeTileFile(tileId))}>Close file</button>
+            : <button type="button" className="btn btn-sm" onClick={() => void navigate(() => { void reloadOpenFile(path).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "The file could not be read.")); })}>Load new version</button>}
+        </div>
+      ) : null}
       {jumpStatus ? <div className="code-status muted" role="status">{jumpStatus}</div> : null}
       <div className="code-split">
         {treeOpen ? (
@@ -961,18 +1069,18 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
             <CodeDiffView state={gitDiff} file={diffTarget.file} theme={editorTheme} ask={diffAsk} />
           ) : !path ? (
             <div className="code-status muted">
-              {sideView === "changes" ? "Pick a changed file to review it." : "Pick a file from the tree to edit it."}
+              {sideView !== "changes" ? "Pick a file from the tree to edit it." : gitChanges.status !== "ready" ? null : firstChange ? "Pick a file from the list to see its changes." : "No changes to review."}
             </div>
           ) : isImage ? (
             <div className="code-preview code-preview-img">
-              <img ref={imageRef} crossOrigin="anonymous" src={fileRawUrl(path, host)} alt={baseName(path)} />
+              <img ref={imageRef} crossOrigin="anonymous" src={rawUrl} alt={baseName(path)} />
               <div className="image-copy-actions">
                 <button className="btn btn-sm" type="button" disabled={copyingImage} onClick={() => { void copyImage().catch(() => {}); }}>{copyingImage ? "Copying image…" : "Copy image"}</button>
                 {copyStatus ? <span role="status">{copyStatus}</span> : null}
               </div>
             </div>
           ) : isPdf ? (
-            <iframe className="code-preview-pdf" src={fileRawUrl(path, host)} title={baseName(path)} />
+            <iframe className="code-preview-pdf" src={rawUrl} title={baseName(path)} />
           ) : !shown ? (
             <div className="code-status">
               <Loader2 size={16} className="sw-spin" /> Loading…
@@ -992,7 +1100,7 @@ export function TileCodePanel({ tileId }: { tileId: string }) {
               editable={!locked}
               onCreateEditor={handleCreateEditor}
               onChange={(v) => {
-                changeContent(v, true);
+                changeContent(v, v !== savedText());
               }}
             />
           )}

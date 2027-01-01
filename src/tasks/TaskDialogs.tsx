@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CircleCheck, GitCommitHorizontal, LoaderCircle, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { AgentIcon } from "../icons/AgentIcon";
+import { forgetDraftText, useDraftText } from "../state/draftText";
 import { Modal } from "../ui/Modal";
 import { fetchGitChanges, type GitChangedFile } from "../serverApi";
 import { previewTaskDiscard, type DiscardPreview } from "./taskApi";
 import { findCandidate, useTasks, useTasksUi, type TaskCandidate } from "./taskStore";
 import { commitCandidate, discardCandidate } from "./taskActions";
-import { agentName } from "./TaskParts";
+import { attemptName } from "./TaskParts";
 
 // The steps of a task that need a closer look: committing an attempt's
 // worktree (a dialog over the Tasks window)
@@ -21,7 +22,8 @@ function useCommit(taskId: string, candidateId: string, onDone: () => void) {
   const found = findCandidate(taskId, candidateId);
   const task = found?.task;
   const candidate = found?.candidate;
-  const [message, setMessage] = useState(task?.title.slice(0, 300) ?? "");
+  const draft = `commit:${taskId}:${candidateId}`;
+  const [message, setMessage] = useDraftText(draft, task?.title.slice(0, 300));
   const [files, setFiles] = useState<GitChangedFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,6 +46,7 @@ function useCommit(taskId: string, candidateId: string, onDone: () => void) {
     setError(null);
     try {
       const sha = await commitCandidate(task, candidate, message);
+      forgetDraftText(draft);
       onDone();
       useTasksUi.getState().say({ text: `Committed ${committed.length} ${committed.length === 1 ? "file" : "files"} as ${sha.slice(0, 7)}.`, failed: false });
     } catch (cause) {
@@ -59,7 +62,7 @@ function useCommit(taskId: string, candidateId: string, onDone: () => void) {
           <GitCommitHorizontal size={16} className="muted-icon" aria-hidden="true" />
           <input className="ns-input" value={message} maxLength={300} aria-label="Commit message" disabled={busy} autoFocus
             onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setMessage(event.target.value.replace(/[\r\n]+/g, " "))}
+            onChange={(event) => setMessage(event.target.value.replace(/[\u0000-\u001f\u007f]+/g, " "))}
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void commit(); } }} />
         </div>
       </div>
@@ -67,7 +70,7 @@ function useCommit(taskId: string, candidateId: string, onDone: () => void) {
       {files ? (
         <div className="task-file-card">
           <p className="set-note">{committed.length} {committed.length === 1 ? "file" : "files"} will be committed with git add -A; hooks run as usual.</p>
-          <ul className="cp-confirm-files">{committed.slice(0, 12).map((file) => <li key={file.path}><span className={`code-changes-status code-changes-status-${file.status}`} aria-hidden="true">{STATUS_MARK(file.status)}</span><span className="cp-confirm-path" title={file.path}>{file.path}</span></li>)}</ul>
+          <ul className="cp-confirm-files">{committed.slice(0, 12).map((file) => <li key={file.path}><span className={`code-changes-status code-changes-status-${file.status}`} aria-hidden="true">{STATUS_MARK(file.status)}</span><span className="cp-confirm-path" title={file.path}><bdi dir="ltr">{file.path}</bdi></span></li>)}</ul>
           {committed.length > 12 ? <p className="set-note">and {committed.length - 12} more</p> : null}
           {excluded.length ? <p className="set-note">Left out, copied by the worktree setup: {excluded.map((file) => file.path).join(", ")}</p> : null}
         </div>
@@ -80,7 +83,7 @@ function useCommit(taskId: string, candidateId: string, onDone: () => void) {
       {busy ? <LoaderCircle size={12} className="sw-spin" aria-hidden="true" /> : <GitCommitHorizontal size={12} aria-hidden="true" />}Commit
     </button>
   );
-  return { exists: !!task && !!candidate, body, button, busy };
+  return { exists: !!task && !!candidate, body, button, busy, forget: () => forgetDraftText(draft) };
 }
 
 /** Commit as a dialog over the task window. */
@@ -91,7 +94,7 @@ export function CommitDialog({ taskId, candidateId, onClose }: { taskId: string;
     <Modal open onClose={onClose} title="Commit the changes" icon={GitCommitHorizontal} size="md" className="cp-confirm" pending={commit.busy}>
       {commit.body}
       <div className="modal-actions">
-        <button type="button" className="btn" onClick={onClose} disabled={commit.busy}>Cancel</button>
+        <button type="button" className="btn" onClick={() => { commit.forget(); onClose(); }} disabled={commit.busy}>Cancel</button>
         {commit.button}
       </div>
     </Modal>
@@ -139,9 +142,9 @@ export function DiscardDialog({ request, onClose }: { request: DiscardRequest; o
       try {
         // A worktree that could not be read is kept; only its session closes.
         const outcome = await discardCandidate(task, candidate, state?.status === "ready" && !state.preview.locked ? state.preview : null);
-        if (outcome === "kept") kept.push(agentName(candidate));
+        if (outcome === "kept") kept.push(attemptName(task, candidate));
       } catch (cause) {
-        failures.push(`${agentName(candidate)}: ${cause instanceof Error ? cause.message : "could not discard"}`);
+        failures.push(`${attemptName(task, candidate)}: ${cause instanceof Error ? cause.message : "could not discard"}`);
         retry.push(candidate);
       }
     }
@@ -160,18 +163,18 @@ export function DiscardDialog({ request, onClose }: { request: DiscardRequest; o
       failed: false,
     });
   };
-  const title = request.afterLanding ? `Discard the other ${candidates.length === 1 ? "attempt" : `${candidates.length} attempts`}?` : `Discard ${candidates.length === 1 ? agentName(candidates[0]) : `${candidates.length} attempts`}?`;
+  const title = request.afterLanding ? `Discard the other ${candidates.length === 1 ? "attempt" : `${candidates.length} attempts`}?` : `Discard ${candidates.length === 1 ? attemptName(task, candidates[0]) : `${candidates.length} attempts`}?`;
   return (
     <Modal open onClose={onClose} title={title} icon={TriangleAlert} role="alertdialog" size="md" className="cp-confirm" pending={busy} initialFocusRef={cancel} describedBy={description}>
       <p id={description} className="cp-confirm-lead">
-        {request.afterLanding ? "The pick has landed. " : ""}Each session closes and its worktree folder and pzza/ branch are deleted. {unmerged ? `The commits and changes listed below are not in ${task.base} and are deleted for good.` : `Every branch is already in ${task.base}, so no commits or changes are lost.`}{ignoredDeleted ? " The ignored files listed below (dependencies, build output, local settings) are deleted with their worktree." : ""}
+        {request.afterLanding ? "The pick has landed. " : ""}{candidates.length === 1 ? "Its" : "Each"} session closes and its worktree folder and pzza/ branch are deleted. {unmerged ? `The commits and changes listed below are not in ${task.base} and are deleted for good.` : `${candidates.length === 1 ? "The branch is" : "Every branch is"} already in ${task.base}, so no commits or changes are lost.`}{ignoredDeleted ? " The ignored files listed below (dependencies, build output, local settings) are deleted with their worktree." : ""}
       </p>
       {candidates.map((candidate) => {
         const state = previews[candidate.id];
         return (
-          <section key={candidate.id} className="task-discard-item" aria-label={agentName(candidate)}>
+          <section key={candidate.id} className="task-discard-item" aria-label={attemptName(task, candidate)}>
             <div className="cp-detail-meta">
-              <span className="cp-detail-agent"><AgentIcon id={candidate.agent.id} size={12} />{agentName(candidate)}</span>
+              <span className="cp-detail-agent"><AgentIcon id={candidate.agent.id} size={12} />{attemptName(task, candidate)}</span>
               <code className="cp-detail-branch">{state?.status === "ready" ? state.preview.branch : candidate.branch}</code>
             </div>
             {!state || state.status === "loading" ? <p className="cp-note"><LoaderCircle size={14} className="sw-spin" aria-hidden="true" /> Checking for unmerged work…</p>
@@ -181,13 +184,13 @@ export function DiscardDialog({ request, onClose }: { request: DiscardRequest; o
                     <>
                       {!state.preview.commits.length && !state.preview.uncommitted.length ? <p className="cp-confirm-safe"><CircleCheck size={13} aria-hidden="true" />No unmerged commits or uncommitted changes.</p> : null}
                       {state.preview.commits.length || state.preview.uncommitted.length || state.preview.ignored.length ? (
-                        <ul className="cp-confirm-files task-loss" aria-label={`What ${agentName(candidate)} would lose`}>
+                        <ul className="cp-confirm-files task-loss" aria-label={`What ${attemptName(task, candidate)} would lose`}>
                           {state.preview.commits.length ? <li className="cp-confirm-more">{state.preview.commits.length} {state.preview.commits.length === 1 ? "commit" : "commits"} not in {state.preview.base ?? task.base}</li> : null}
-                          {state.preview.commits.slice(0, MAX_LISTED).map((commit) => <li key={commit.sha}><code className="cp-confirm-action">{commit.sha.slice(0, 7)}</code><span className="cp-confirm-path" title={commit.subject}>{commit.subject}</span></li>)}
+                          {state.preview.commits.slice(0, MAX_LISTED).map((commit) => <li key={commit.sha}><code className="cp-confirm-action">{commit.sha.slice(0, 7)}</code><span className="task-loss-subject" title={commit.subject}>{commit.subject}</span></li>)}
                           {state.preview.uncommitted.length ? <li className="cp-confirm-more">{state.preview.uncommitted.length}{state.preview.truncated ? "+" : ""} uncommitted {state.preview.uncommitted.length === 1 ? "change" : "changes"}</li> : null}
-                          {state.preview.uncommitted.slice(0, MAX_LISTED).map((file) => <li key={file.path}><span className={`code-changes-status code-changes-status-${file.status}`} aria-hidden="true">{STATUS_MARK(file.status)}</span><span className="cp-confirm-path" title={file.path}>{file.path}</span></li>)}
+                          {state.preview.uncommitted.slice(0, MAX_LISTED).map((file) => <li key={file.path}><span className={`code-changes-status code-changes-status-${file.status}`} aria-hidden="true">{STATUS_MARK(file.status)}</span><span className="cp-confirm-path" title={file.path}><bdi dir="ltr">{file.path}</bdi></span></li>)}
                           {state.preview.ignored.length ? <li className="cp-confirm-more">{state.preview.ignored.length}{state.preview.truncated ? "+" : ""} ignored {state.preview.ignored.length === 1 ? "file or folder" : "files and folders"}, deleted with the worktree</li> : null}
-                          {state.preview.ignored.slice(0, MAX_LISTED).map((entry) => <li key={`ignored:${entry}`}><span className="cp-confirm-path" title={entry}>{entry}</span></li>)}
+                          {state.preview.ignored.slice(0, MAX_LISTED).map((entry) => <li key={`ignored:${entry}`}><span className="cp-confirm-path" title={entry}><bdi dir="ltr">{entry}</bdi></span></li>)}
                         </ul>
                       ) : null}
                     </>

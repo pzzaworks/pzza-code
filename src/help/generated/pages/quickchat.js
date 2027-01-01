@@ -12,9 +12,11 @@ function _createMdxContent(props) {
     children: [_jsx(QuickChatDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Quick Chat is an agent in a dropdown. Press ", _jsx(_components.strong, {
         children: "Quick Chat"
-      }), " in the menu bar and your saved agent is ready to answer, without a new tile or a change to your layout. Click outside it or press ", _jsx(_components.strong, {
+      }), " in the top bar and your saved agent is ready to answer, without a new tile or a change to your layout. Click outside it or press ", _jsx(_components.strong, {
         children: "Hide chat"
-      }), " to put it away: the chat keeps running, and reopening it, even after restarting the app, picks up the same conversation."]
+      }), " to put it away: the chat keeps running, and reopening it, even after restarting the app, picks up the same conversation. ", _jsx(_components.strong, {
+        children: "New chat"
+      }), " in its header ends that one and opens a fresh one; it asks first while the agent is working."]
     }), "\n", _jsxs(_components.p, {
       children: ["Choose its ", _jsx(_components.strong, {
         children: "Profile"

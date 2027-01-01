@@ -513,7 +513,7 @@ function _createMdxContent(props) {
       id: "answer-from-notifications",
       children: "Answer from Notifications"
     }), "\n", _jsx(NotificationsDemo, {}), "\n", _jsx(_components.p, {
-      children: "PzzaCode reads the approval prompts of Claude Code, Codex, OpenCode and other agents it runs straight from the tile's screen. When an agent waits in a hidden tile, in another workspace or next to other agents, it gets a notice behind the bell in the menu bar, with approvals still waiting on top."
+      children: "PzzaCode reads the approval prompts of Claude Code, Codex, OpenCode and other agents it runs straight from the tile's screen. When an agent waits in a hidden tile, in another workspace or next to other agents, its workspace tab counts it, and a notice behind the bell lets you answer from there."
     }), "\n", _jsxs(_components.p, {
       children: ["The notice says what the agent wants to do (the command, the file or the URL) and offers the same choices its terminal does: allow, allow without asking again where the agent offers that, or decline. Want to say no with a reason? ", _jsx(_components.strong, {
         children: "Tell Claude instead"
@@ -530,8 +530,10 @@ function _createMdxContent(props) {
         children: [_jsx(Kbd, {
           children: "⌘J"
         }), " jumps to the next tile waiting on you, across workspaces, and reveals it if it is hidden."]
-      }), "\n", _jsx(_components.li, {
-        children: "A tile's status dot turns green when it is waiting on you, even for agents whose prompt is not read as buttons."
+      }), "\n", _jsxs(_components.li, {
+        children: ["A tile gets a frame and the words ", _jsx(_components.strong, {
+          children: "Needs you"
+        }), " when it is waiting on you, even for agents whose prompt is not read as buttons."]
       }), "\n", _jsx(_components.li, {
         children: "With system alerts on, you get one while PzzaCode is in the background."
       }), "\n", _jsxs(_components.li, {

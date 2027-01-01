@@ -21,7 +21,10 @@ import type { BackdropScene } from "./Backdrop";
 import { Shot, THIS_MAC } from "./Chrome";
 import type { DevicesView } from "./DevicesPanel";
 import { windowPanels } from "./Dropdowns";
+import { RaceWindow } from "./TaskWindow";
+import { windowViewport } from "../docs/git/Modal";
 import { ActiveCanvas, ToolsBar, WorkspaceTabs, type ToolId } from "./Interactive";
+import type { Edits } from "../docs/git/TileFooter";
 
 /* Card scenes show a 1440 x 900 window, the size it gets on a 1080p display,
    framed on the part the section is about. No card edge cuts the UI: a left
@@ -69,6 +72,7 @@ export type Box = { left: number; top: number; width: number; height: number };
  */
 export function AppWindow({
   open,
+  hub,
   agentMenu,
   devicesView,
   version,
@@ -76,6 +80,8 @@ export function AppWindow({
   children,
 }: {
   open?: ToolId;
+  /** The tool whose window is open over the sessions. */
+  hub?: ToolId;
   agentMenu?: boolean;
   devicesView?: DevicesView;
   version?: string;
@@ -87,8 +93,14 @@ export function AppWindow({
       <TopBar>
         <Brand version={version} />
         <WorkspaceTabs />
-        <ToolsBar initial={open} panels={windowPanels({ height: box.height, agentMenu, devicesView })} />
+        <ToolsBar initial={open ?? hub} narrow={box.width <= 1080} panels={windowPanels({ height: box.height, agentMenu, devicesView })} />
       </TopBar>
+      {hub ? (
+        <ActiveCanvas
+          style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr" }}
+          tiles={[<SessionTile key="api" id="api" capture="api-86" kbd="⌘1" />, <SessionTile key="web" id="web" capture="web-86" kbd="⌘2" />]}
+        />
+      ) : null}
       {children}
     </Window>
   );
@@ -111,19 +123,24 @@ export function SessionTile({
   capture,
   kbd,
   stat,
+  since,
   footer = true,
+  edits,
   replay,
 }: {
   id: SessionId;
   capture: CaptureId;
   kbd: string;
-  stat?: "notify";
+  stat?: "done";
   footer?: boolean;
+  since?: string;
+  /** What its folder has changed and not committed, in the footer. */
+  edits?: Edits;
   replay?: Replay;
 }) {
-  const strip: StripInfo = { session: id, branch: "main", path: SESSIONS[id].path, started: SESSIONS[id].started };
+  const strip: StripInfo = { session: id, branch: "main", edits, path: SESSIONS[id].path, started: SESSIONS[id].started };
   return (
-    <Tile title={id} agent="claude" stat={stat} kbd={kbd} device={THIS_MAC} strip={footer ? strip : undefined} working={!!replay?.working}>
+    <Tile title={id} agent="claude" stat={stat} since={since} kbd={kbd} device={THIS_MAC} strip={footer ? strip : undefined} working={!!replay?.working}>
       <Term>
         <AnsiScreen id={capture} replay={replay} />
       </Term>
@@ -133,7 +150,7 @@ export function SessionTile({
 
 /* ------------------------------------------------------------------ hero -- */
 
-/** The hero's sessions, with the verb each one's captured status line ends on
+/** The hero's sessions and what each folder has changed, with the verb each one's captured status line ends on
     ("Worked for 9s" was "Working…") and its pacing in the loop: when it
     starts after the round begins, how long it thinks before its first line,
     and how fast its lines come out, so the four run at once but finish apart. */
@@ -141,16 +158,16 @@ const HERO_TILES: {
   id: SessionId;
   capture: CaptureId;
   kbd: string;
-  stat?: "notify";
+  edits: Edits;
   verb: string;
   startMs: number;
   thinkMs: number;
   lineMs: number;
 }[] = [
-  { id: "api", capture: "api-86", kbd: "⌘1", verb: "Working", startMs: 0, thinkMs: 1500, lineMs: 150 },
-  { id: "web", capture: "web-86", kbd: "⌘2", stat: "notify", verb: "Crunching", startMs: 300, thinkMs: 2200, lineMs: 120 },
-  { id: "release", capture: "release-86", kbd: "⌘3", verb: "Churning", startMs: 650, thinkMs: 1200, lineMs: 180 },
-  { id: "docs", capture: "docs-86", kbd: "⌘4", verb: "Sautéing", startMs: 1000, thinkMs: 1900, lineMs: 140 },
+  { id: "api", capture: "api-86", kbd: "⌘1", edits: { added: 24, removed: 3 }, verb: "Working", startMs: 0, thinkMs: 1500, lineMs: 150 },
+  { id: "web", capture: "web-86", kbd: "⌘2", edits: { added: 53, removed: 6 }, verb: "Crunching", startMs: 300, thinkMs: 2200, lineMs: 120 },
+  { id: "release", capture: "release-86", kbd: "⌘3", edits: { added: 24, removed: 3 }, verb: "Churning", startMs: 650, thinkMs: 1200, lineMs: 180 },
+  { id: "docs", capture: "docs-86", kbd: "⌘4", edits: { added: 12, removed: 0 }, verb: "Sautéing", startMs: 1000, thinkMs: 1900, lineMs: 140 },
 ];
 
 // The loop's pacing: every agent works at once on the round's clock, which
@@ -174,12 +191,18 @@ const NO_REPLAYS: HeroReplays = HERO_TILES.map(() => null);
 /**
  * The hero's grid at work: all four sessions run at once, and in each one
  * Claude Code writes its last answer again, the spinner and elapsed time on
- * its working line, until the done line comes back. A click or keystroke in
- * the grid stops the loop and leaves the visitor in charge, as in the app.
+ * its working line, until the done line comes back. One that finishes out of
+ * focus says Done in its header until you look at it. A click or keystroke
+ * in the window stops the loop and leaves the visitor in charge, as in the app.
  */
 function HeroCanvas() {
   const canvas = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set([0]));
+  const activate = (index: number) => {
+    setActive(index);
+    setSeen((current) => (current.has(index) ? current : new Set([...current, index])));
+  };
   const [replays, setReplays] = useState<HeroReplays>(NO_REPLAYS);
   const [stopped, setStopped] = useState(false);
   const [now, setNow] = useState(0);
@@ -258,14 +281,18 @@ function HeroCanvas() {
     };
   };
 
+  const sessions = HERO_TILES.map((tile, index) => {
+    const working = !!replays[index]?.working;
+    return { ...tile, working, done: !working && !seen.has(index) };
+  });
   return (
     <ActiveCanvas
       canvasRef={canvas}
       active={active}
-      onActivate={setActive}
+      onActivate={activate}
       style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
-      tiles={HERO_TILES.map((tile, index) => (
-        <SessionTile key={tile.id} id={tile.id} capture={tile.capture} kbd={tile.kbd} stat={tile.stat} replay={replayFor(index)} />
+      tiles={sessions.map((tile, index) => (
+        <SessionTile key={tile.id} id={tile.id} capture={tile.capture} kbd={tile.kbd} edits={tile.edits} stat={tile.done ? "done" : undefined} since="now" replay={replayFor(index)} />
       ))}
     />
   );
@@ -287,40 +314,19 @@ export function HeroShot({ version }: { version?: string }) {
 
 export const TASK_SLUG = "add-search-to-the-notes-page";
 
+const RACE = { width: 920, height: 690 };
+const RACE_BOX = { left: 12, top: 12, width: RACE.width - 24, height: RACE.height - 24 };
+
 export function TasksShot() {
-  // The race's three attempts beside the session they started from, in the
-  // right half of a 2 x 2 grid: the first attempt under the open Tasks panel,
-  // the third below it.
+  // The Tasks window with a race of three attempts open. Wide enough for the
+  // list and the picked task side by side.
   return (
-    <Shot id="tasks" width={CORNER.width} height={CORNER.height}>
-      <AppWindow open="tasks">
-        <ActiveCanvas
-          initial={1}
-          style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
-          tiles={[
-            <SessionTile key="web" id="web" capture="web-86" kbd="⌘1" />,
-            // The three attempts, each a Claude Code session on its own worktree.
-            ...([1, 2, 3] as const).map((n) => {
-              const name = `${TASK_SLUG}-claude-${n}`;
-              return (
-                <Tile
-                  key={name}
-                  title={name}
-                  agent="claude"
-                  stat="notify"
-                  kbd={`⌘${n + 1}`}
-                  device={THIS_MAC}
-                  strip={{ session: name, branch: `pzza/${name}`, dirty: true, worktree: true, path: `~/fieldnotes/web.worktrees/${name}` }}
-                >
-                  <Term>
-                    <AnsiScreen id={`att-${n}`} />
-                  </Term>
-                </Tile>
-              );
-            }),
-          ]}
-        />
+    <Shot id="tasks" width={RACE.width} height={RACE.height} className="git-code-scene">
+      <div style={{ display: "contents", ...windowViewport(RACE_BOX.width, RACE_BOX.height) }}>
+      <AppWindow hub="tasks" box={RACE_BOX}>
+        <RaceWindow />
       </AppWindow>
+      </div>
     </Shot>
   );
 }
@@ -345,10 +351,15 @@ export function BroadcastShot() {
 
 /* ---------------------------------------------------------------- agents -- */
 
+/** The New session window over the grid, with room under it for the list of agents. */
+const FORM = { width: 860, height: 640 };
+const FORM_BOX = { left: 12, top: 12, width: FORM.width - 24, height: FORM.height - 24 };
+
 export function AgentsShot() {
   return (
-    <Shot id="agents" width={CORNER.width} height={CORNER.height}>
-      <AppWindow open="new" agentMenu>
+    <Shot id="agents" width={FORM.width} height={FORM.height}>
+      <div style={{ display: "contents", ...windowViewport(FORM_BOX.width, FORM_BOX.height) }}>
+      <AppWindow open="new" agentMenu box={FORM_BOX}>
         <ActiveCanvas
           initial={1}
           style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
@@ -360,6 +371,7 @@ export function AgentsShot() {
           ]}
         />
       </AppWindow>
+      </div>
     </Shot>
   );
 }
@@ -399,8 +411,8 @@ export function NotificationsShot() {
         <ActiveCanvas
           style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
           tiles={[
-            <SessionTile key="web" id="web" capture="web-86" kbd="⌘1" stat="notify" />,
-            <SessionTile key="api" id="api" capture="api-86" kbd="⌘2" stat="notify" />,
+            <SessionTile key="web" id="web" capture="web-86" kbd="⌘1" stat="done" />,
+            <SessionTile key="api" id="api" capture="api-86" kbd="⌘2" stat="done" />,
             <SessionTile key="release" id="release" capture="release-86" kbd="⌘3" />,
             <SessionTile key="docs" id="docs" capture="docs-86" kbd="⌘4" />,
           ]}

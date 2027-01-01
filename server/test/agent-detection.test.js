@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ACTIVITY_PROBE_SCRIPT, detectSessionActivity, processAgentCommand, processStartTimes, readClaudeSessionFile } from "../lib/session-activity.js";
+import { ACTIVITY_PROBE_SCRIPT, detectSessionActivity, macProcessSelectors, processAgentCommand, processStartTimes, readClaudeSessionFile } from "../lib/session-activity.js";
 import { SESSION_AGENTS, agentProcessRules, matchAgentProcess } from "../lib/session-agents.js";
 
 const node = (entrypoint, ...rest) => ({ command: "node", executable: "/usr/bin/node", entrypoint, args: ["node", entrypoint, ...rest] });
@@ -265,6 +265,14 @@ test("start times for a snapshot without them are ps lstart in the C locale and 
   assert.deepEqual([...await processStartTimes(execute, [20, 21, 20, -1])], [[20, "Thu Nov 5 05:54:42 2026"]]);
   assert.deepEqual(call, { command: "ps", args: ["-o", "pid=,lstart=", "-p", "20,21"], locale: "C", zone: "UTC" });
   assert.deepEqual([...await processStartTimes(async () => "", [20])], []);
+  // Agents and the tool servers they run are soon more than one read takes.
+  const reads = [];
+  const many = async (_command, args) => { const pids = args.at(-1).split(",").map(Number); reads.push(pids.length); return JSON.stringify(pids.map((pid) => ({ pid, modelDeclared: false, accountVariables: { CLAUDE_CONFIG_DIR: `/Users/dev/.claude-${pid}` }, argv: ["claude"] }))); };
+  const selectors = await macProcessSelectors(many, Array.from({ length: 150 }, (_, index) => index + 1));
+  assert.deepEqual(reads, [64, 64, 22]);
+  assert.equal(selectors.size, 150);
+  assert.equal(selectors.get(150).accountVariables.CLAUDE_CONFIG_DIR, "/Users/dev/.claude-150");
+  assert.equal(await macProcessSelectors(async () => "", [1]), null, "a read that failed is not an empty one");
   assert.deepEqual([...await processStartTimes(execute, [])], []);
 });
 

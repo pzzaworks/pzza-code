@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { createRemoteSpend, createRemoteUsage, deviceAgentRequest } from "../lib/device-agent.js";
 
@@ -32,6 +35,61 @@ test("unavailable devices are cooled down and host or endpoint injection is reje
   await assert.rejects(deviceAgentRequest("-x", "/usage"), /Invalid/);
   await assert.rejects(deviceAgentRequest("host", "/file/read?path=private"), /Invalid/);
   await assert.rejects(deviceAgentRequest("host", "/spend?host=other"), /Invalid/);
+});
+
+test("many requests to one device take turns, and one that fails gives its place on", async t => {
+  const open = [];
+  const transport = t.mock.method(childProcess, "execFile", (_command, args, _options, callback) => {
+    open.push({ host: args.at(-2), callback });
+    return { stdin: { on() {}, end() {} } };
+  });
+  syncBuiltinESMExports();
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    const asked = Array.from({ length: 10 }, () => deviceAgentRequest("busy-device", "/usage").then(() => "ok", () => "failed"));
+    const other = deviceAgentRequest("other-device", "/usage");
+    await settle();
+    assert.deepEqual(open.map(item => item.host), [...Array(4).fill("busy-device"), "other-device"]);
+    open.pop().callback(null, "[]");
+    assert.deepEqual(await other, []);
+    let done = 0;
+    while (open.length) {
+      assert.ok(open.length <= 4);
+      open.shift().callback(done++ === 0 ? new Error("refused") : null, "[]");
+      await settle();
+    }
+    assert.deepEqual(await Promise.all(asked), ["failed", ...Array(9).fill("ok")]);
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test("a long order reaches the other device's agent letter for letter", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pzza-device-agent-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "pzzacode"));
+  fs.writeFileSync(path.join(root, "pzzacode", "agent-token"), "local-test", { mode: 0o600 });
+  // Stands in for the agent there and says what it was sent.
+  const agent = path.join(root, "agent.mjs");
+  fs.writeFileSync(agent, "globalThis.fetch = async (_url, { body }) => ({ ok: true, text: async () => body });");
+  const { spawn } = childProcess;
+  const transport = t.mock.method(childProcess, "execFile", (_command, args, _options, callback) => {
+    const child = spawn("sh", ["-c", args.at(-1)], { env: { ...process.env, XDG_CONFIG_HOME: root, NODE_OPTIONS: `--import=${agent}` } });
+    const out = [];
+    child.stdout.on("data", chunk => out.push(chunk));
+    child.on("close", code => callback(code ? new Error("failed") : null, Buffer.concat(out).toString("utf8")));
+    const end = async (input) => {
+      const bytes = Buffer.from(input), at = bytes.indexOf(Buffer.from("🍕")) + 2;
+      child.stdin.write(bytes.subarray(0, at));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      child.stdin.end(bytes.subarray(at));
+    };
+    return { stdin: { on() {}, end: input => void end(input) } };
+  });
+  syncBuiltinESMExports();
+  try { assert.deepEqual(await deviceAgentRequest("far-device", "/bots/ask", { method: "POST", body: { prompt: "Günaydın 🍕" } }), { prompt: "Günaydın 🍕" }); }
+  finally { transport.mock.restore(); syncBuiltinESMExports(); }
 });
 
 test("account summaries use trusted SSH and cannot dispatch device actions", async t => {

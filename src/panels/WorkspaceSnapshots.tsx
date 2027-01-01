@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, ClipboardPaste, Copy, Download, RotateCcw, Save, Trash2, Upload } from "lucide-react";
 import { AsyncButton } from "../ui/AsyncButton";
-import { deleteWorkspaceSnapshot, exportWorkspaceSnapshot, importWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotPreview, untiledSessions, useWorkspaceSnapshots, type PreviewEntry, type PreviewStatus, type RelaunchResult, type UntiledSessions } from "../state/workspaceSnapshots";
+import { confirmAction } from "../ui/ConfirmDialog";
+import { deleteWorkspaceSnapshot, exportWorkspaceSnapshot, importWorkspaceSnapshot, relaunchWorkspaceSnapshot, renameWorkspaceSnapshot, saveWorkspaceSnapshot, snapshotPreview, scanSnapshotSessions, useWorkspaceSnapshots, type PreviewEntry, type PreviewStatus, type RelaunchResult, type SnapshotScan } from "../state/workspaceSnapshots";
 import type { WorkspaceSnapshot } from "../workspaceSnapshots";
 import { fileNamePart, saveTextFile } from "../saveFile";
 
@@ -29,14 +30,14 @@ const canRestore = (entry: PreviewEntry) => entry.status !== "running" && entry.
 function SnapshotPreview({ snapshotId, onDone, onCancel }: { snapshotId: string; onDone: (result: RelaunchResult) => void; onCancel: () => void }) {
   const relaunching = useWorkspaceSnapshots((s) => s.relaunching);
   const [continueChats, setContinueChats] = useState(true);
-  // Null until the devices said which sessions run without a tile.
-  const [untiled, setUntiled] = useState<UntiledSessions | null>(null);
+  // Null until the devices said which sessions run.
+  const [scan, setScan] = useState<SnapshotScan | null>(null);
   useEffect(() => {
     let current = true;
-    void untiledSessions(snapshotId).then((found) => { if (current) setUntiled(found); });
+    void scanSnapshotSessions(snapshotId).then((found) => { if (current) setScan(found); });
     return () => { current = false; };
   }, [snapshotId]);
-  const entries = snapshotPreview(snapshotId, continueChats, untiled ?? undefined);
+  const entries = snapshotPreview(snapshotId, continueChats, scan ?? undefined);
   const [unchecked, setUnchecked] = useState<Set<string>>(() => new Set());
   const chosen = entries.filter((entry) => canRestore(entry) && !unchecked.has(entry.key));
   const toggle = (key: string) => setUnchecked((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
@@ -60,8 +61,8 @@ function SnapshotPreview({ snapshotId, onDone, onCancel }: { snapshotId: string;
       </label>
       <div className="snap-preview-actions">
         <button type="button" className="btn btn-sm" onClick={onCancel} disabled={relaunching !== null}>Cancel</button>
-        <AsyncButton className="btn btn-sm btn-accent" icon={RotateCcw} iconSize={13} loading={relaunching === snapshotId || untiled === null} disabled={relaunching !== null || untiled === null || chosen.length === 0} onClick={() => void run()}>
-          {untiled === null ? "Checking sessions" : chosen.length ? `Restore ${chosen.length}` : "Nothing to restore"}
+        <AsyncButton className="btn btn-sm btn-accent" icon={RotateCcw} iconSize={13} loading={relaunching === snapshotId || scan === null} disabled={relaunching !== null || scan === null || chosen.length === 0} onClick={() => void run()}>
+          {scan === null ? "Checking sessions" : chosen.length ? `Restore ${chosen.length}` : "Nothing to restore"}
         </AsyncButton>
       </div>
     </div>
@@ -80,12 +81,15 @@ function SnapshotRow({ snapshot, open, busy, onToggle, onCopy, onExport, onError
     }
     setRenaming(false);
   };
+  const remove = async () => {
+    if (await confirmAction({ title: "Delete this snapshot?", message: `Delete ${snapshot.name}?`, note: "Its sessions keep running. This cannot be undone.", confirmLabel: "Delete snapshot", danger: true })) deleteWorkspaceSnapshot(snapshot.id);
+  };
   const when = new Date(snapshot.createdAt).toLocaleString([], snapshot.auto ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" });
   return (
     <div className="snap-row">
       <div className="snap-row-copy">
         {renaming ? (
-          <input className="snap-rename" aria-label="Snapshot name" autoFocus maxLength={80} value={draft}
+          <input className="snap-rename" aria-label="Snapshot name" autoFocus data-own-escape="" maxLength={80} value={draft}
             onChange={(e) => setDraft(e.target.value)} onBlur={() => finish(true)}
             onKeyDown={(e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); }} />
         ) : (
@@ -98,7 +102,7 @@ function SnapshotRow({ snapshot, open, busy, onToggle, onCopy, onExport, onError
       <button type="button" className={`snap-icon ${open ? "is-on" : ""}`} title="Restore" aria-label={`Restore ${snapshot.name}`} aria-expanded={open} disabled={busy} onClick={onToggle}><RotateCcw size={14} /></button>
       <button type="button" className="snap-icon" title="Copy to share" aria-label={`Copy ${snapshot.name}`} onClick={onCopy}><Copy size={14} /></button>
       {onExport ? <button type="button" className="snap-icon" title="Export to a file" aria-label={`Export ${snapshot.name}`} onClick={onExport}><Download size={14} /></button> : null}
-      <button type="button" className="snap-icon" title="Delete" aria-label={`Delete ${snapshot.name}`} disabled={busy} onClick={() => deleteWorkspaceSnapshot(snapshot.id)}><Trash2 size={14} /></button>
+      <button type="button" className="snap-icon" title="Delete" aria-label={`Delete ${snapshot.name}`} disabled={busy} onClick={() => void remove()}><Trash2 size={14} /></button>
     </div>
   );
 }

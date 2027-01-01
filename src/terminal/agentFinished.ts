@@ -73,7 +73,7 @@ async function announce(tileId: string, noticeId: string | undefined): Promise<v
   const tile = sessionTileById(state.tiles, tileId);
   if (!tile) return;
   const label = sessionDisplayName(tile, state.tileTitles).replace(/[\x00-\x1f\x7f-\x9f]/g, "").slice(0, 100) || "Agent";
-  const title = `${label} finished · ${filesChangedLabel(changeSummary(changes))}`;
+  const changed = filesChangedLabel(changeSummary(changes));
   const action: NoticeAction = { kind: "review-changes", folder: target.folder };
   // The notice this signal produced, else one still unread from an earlier
   // signal of the same wait: it gains the count instead of a second notice.
@@ -81,12 +81,13 @@ async function announce(tileId: string, noticeId: string | undefined): Promise<v
   const existing = (noticeId ? items.find((item) => item.id === noticeId && !item.read) : undefined)
     ?? items.find((item) => !item.read && item.target?.tileId === tileId && item.action?.kind === "review-changes");
   if (existing) {
-    useNotifications.getState().update(existing.id, { title, action });
+    useNotifications.getState().update(existing.id, { title: `${label} finished · ${changed}`, action });
     return;
   }
   notify({
-    category: "terminal", event: "agent-finished", title, action,
-    body: "The agent stopped and its folder has uncommitted changes. Review them before you commit.",
+    category: "terminal", event: "agent-finished", title: `${label} finished`, action,
+    // Notifications show the start of it beside the session's name.
+    body: `${changed}, not committed yet. Review ${changes.files.length === 1 ? "it" : "them"} before you commit.`,
     target: { tileId }, dedupeKey: `agent-finished:${tileId}`, agent,
     source: label, device: noticeDeviceFor(state.devices, tile.host),
   });

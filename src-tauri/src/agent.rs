@@ -537,11 +537,28 @@ pub(crate) fn probed_login_path() -> Option<&'static str> {
     LOGIN_PATH.probed()
 }
 
+// A shell's startup files may print too (`nvm use` names its version, a login
+// shell can say goodbye), so the answer asked for stands between two marks.
+fn marked(output: &str) -> Option<String> {
+    let mut parts = output.rsplit('\u{1e}');
+    parts.next()?;
+    let answer = parts.next()?.to_string();
+    parts.next().map(|_| answer)
+}
+
+fn shell_path(shell: &str, environment: &[(&str, &str)]) -> Option<String> {
+    // csh takes -l only on its own, and reads its settings without it.
+    let option = if shell.ends_with("/csh") || shell.ends_with("/tcsh") { "-c" } else { "-lc" };
+    let mut command = Command::new(shell);
+    command.arg(option).arg("printf '\\036%s\\036' \"$PATH\"").envs(environment.iter().copied());
+    marked(&bounded_stdout(&mut command, LOGIN_SHELL_TIMEOUT)?)
+}
+
 // Startup files can wait on a network call or a password prompt; past the
 // limit the probe gives up.
 fn probe_login_path() -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-    let login = bounded_stdout(Command::new(&shell).arg("-lc").arg("printf %s \"$PATH\""), LOGIN_SHELL_TIMEOUT);
+    let login = shell_path(&shell, &[]);
     if login.is_none() {
         eprintln!(
             "PzzaCode: the login shell did not report its PATH within {}s; using the common install locations for now",
@@ -601,18 +618,8 @@ fn compose_path(login: Option<&str>) -> String {
 // Find a Node runtime, preferring whatever the login PATH resolves (nvm / fnm /
 // asdf shims and Homebrew), falling back to the common install locations.
 pub(crate) fn find_node(path: &str) -> Option<String> {
-    let found = bounded_stdout(
-        Command::new("/bin/sh")
-            .arg("-lc")
-            .arg("command -v node")
-            .env("PATH", path),
-        NODE_LOOKUP_TIMEOUT,
-    );
-    if let Some(found) = found {
-        let p = found.trim().to_string();
-        if !p.is_empty() {
-            return Some(p);
-        }
+    if let Some(found) = shell_node(path, &[]) {
+        return Some(found);
     }
     for c in [
         "/opt/homebrew/bin/node",
@@ -624,6 +631,13 @@ pub(crate) fn find_node(path: &str) -> Option<String> {
         }
     }
     None
+}
+
+// A node that is a function or an alias of the profile is no file to start.
+fn shell_node(path: &str, environment: &[(&str, &str)]) -> Option<String> {
+    let mut command = Command::new("/bin/sh");
+    command.arg("-lc").arg("printf '\\036%s\\036' \"$(command -v node)\"").env("PATH", path).envs(environment.iter().copied());
+    marked(&bounded_stdout(&mut command, NODE_LOOKUP_TIMEOUT)?).filter(|found| found.starts_with('/'))
 }
 
 // Starts the agent without holding the caller. The credentials are ready at
@@ -956,6 +970,34 @@ mod launch_tests {
         let output = bounded_stdout(Command::new("/bin/sh").args(["-c", "(sleep 5) & printf %s ok"]), Duration::from_secs(5));
         assert_eq!(output.as_deref(), Some("ok"));
         assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn what_a_profile_prints_is_not_part_of_the_answer() {
+        let home = std::env::temp_dir().join(format!("pzza-agent-profile-{}", random_hex(8).unwrap()));
+        std::fs::create_dir_all(home.join("bin")).unwrap();
+        let bin = home.join("bin").to_str().unwrap().to_string();
+        let talk = format!("echo 'Now using node v22'\nexport PATH={bin}:$PATH\n");
+        for file in [".profile", ".zprofile"] {
+            std::fs::write(home.join(file), &talk).unwrap();
+        }
+        std::fs::write(home.join(".zlogout"), "echo bye\n").unwrap();
+        std::fs::write(home.join(".tcshrc"), format!("echo hello\nsetenv PATH {bin}:$PATH\n")).unwrap();
+        let node = home.join("bin/node");
+        std::fs::write(&node, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&node, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let environment = [("HOME", home.to_str().unwrap()), ("ZDOTDIR", home.to_str().unwrap())];
+
+        for shell in ["/bin/sh", "/bin/zsh", "/bin/tcsh"].into_iter().filter(|shell| std::path::Path::new(shell).exists()) {
+            let path = shell_path(shell, &environment).expect(shell);
+            assert_eq!(path.split(':').next(), Some(bin.as_str()), "{shell}");
+        }
+        assert_eq!(shell_node("/usr/bin:/bin", &environment).as_deref(), node.to_str());
+
+        // A profile that wraps node in a function names no file.
+        std::fs::write(home.join(".profile"), "node() { :; }\n").unwrap();
+        assert_eq!(shell_node("/usr/bin:/bin", &environment), None);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

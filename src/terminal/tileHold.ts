@@ -8,6 +8,8 @@ interface HoldTarget {
   recheck(): void;
   /** Whether the terminal is attached and takes input. */
   ready(): boolean;
+  /** Attaches again when the tile shows that its session ended or its connection was lost. */
+  relink(): void;
 }
 
 const targets = new Map<string, HoldTarget>();
@@ -36,6 +38,11 @@ export function holdTile(tileId: string, ms: number): void {
   targets.get(tileId)?.recheck();
   // Past the end, so the check that lets it go again finds the hold over.
   setTimeout(() => targets.get(tileId)?.recheck(), ms + 20);
+}
+
+/** A session with the tile's name was just started: a tile left from an earlier one attaches to it. */
+export function relinkTile(tileId: string): void {
+  targets.get(tileId)?.relink();
 }
 
 /** Holds a tile and waits until its terminal takes input; false when it does not in time. */

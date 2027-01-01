@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { HAS_TAURI } from "../tauriEnv";
-import { fetchPaneLines, fetchPaneMode, fetchPaneScroll, type PaneScroll } from "../serverApi";
+import { fetchPaneHistory, fetchPaneLines, fetchPaneMode, fetchPaneScroll, type PaneScroll } from "../serverApi";
 
 // The tmux pane a tile's keys reach: the active pane of its session's
 // current window, or of its window.
@@ -33,6 +33,12 @@ export async function leavePaneMode(target: PaneTarget): Promise<void> {
 export function paneLines(target: PaneTarget): Promise<string[]> {
   if (HAS_TAURI) return invoke<string[]>("tmux_pane_lines", { host: target.host || null, session: target.session, window: target.window ?? null });
   return fetchPaneLines(target.session, target.window, target.host, AbortSignal.timeout(TIMEOUT_MS));
+}
+
+// The pane's whole history for a search, as its device prints it.
+export function paneHistory(target: PaneTarget): Promise<string> {
+  if (HAS_TAURI) return invoke<string>("tmux_pane_history", { host: target.host || null, session: target.session, window: target.window ?? null });
+  return fetchPaneHistory(target.session, target.window, target.host, AbortSignal.timeout(12_000));
 }
 
 // The pane's scroll for the session scrollbar, after scrolling copy-mode to

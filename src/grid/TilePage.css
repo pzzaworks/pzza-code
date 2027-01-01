@@ -1,0 +1,42 @@
+/* A session's web page beside its terminal. It takes the editor's place. */
+.tile-page-address { display: flex; flex: 1 1 auto; min-width: 60px; }
+.tile-page-address input {
+  width: 100%; min-width: 0; height: 27px; padding: 0 9px;
+  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  background: var(--surface-alt); color: var(--text); font-size: var(--fs-sm);
+}
+.tile-page-address input:focus { border-color: var(--focus-ring); outline: none; }
+.tile-page-address input[aria-invalid="true"] { border-color: var(--danger); }
+.tile-page-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.tile-page-view { display: flex; flex: 1 1 auto; justify-content: center; min-width: 0; overflow: auto; }
+.tile-page-view iframe { flex: 1 1 auto; width: 100%; height: 100%; border: 0; background: #fff; color-scheme: normal; transition: opacity 0.16s ease-out; }
+/* A page without a ground of its own is a white one, so nothing of it shows before it is drawn. */
+.tile-page-view.is-covered iframe { opacity: 0; pointer-events: none; transition: none; }
+/* The app's own ground in the page's place: its logo on its live field, which fills the panel. */
+.tile-page-stage > .tile-page-empty { position: relative; color: var(--text); }
+.tile-page-stage { position: absolute; inset: 0; display: flex; overflow: auto; }
+.tile-page-logo { display: block; width: 56px; height: 56px; margin-bottom: 4px; }
+:root[data-appearance="light"] .tile-page-logo { filter: brightness(0); opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) { .tile-page-view iframe { transition: none; } }
+.tile-page-phone iframe { flex: 0 0 auto; width: min(390px, 100%); border-inline: 1px solid var(--divider); }
+/* One row at every width. A narrow panel is as narrow as a phone already. */
+.tile-page .tile-code-bar { flex-wrap: nowrap; }
+@container code (max-width: 430px) {
+  .tile-page .tile-code-bar > .tile-page-width { display: none; }
+  .tile-page .tile-code-bar { gap: 2px; padding-inline: 5px; }
+  .tile-page .tile-code-bar > .tile-btn { width: 23px; height: 24px; }
+  .tile-page-address input { height: 24px; padding-inline: 7px; }
+}
+/* A click on a tile that is not in use makes it the active one first. */
+.tile-page-idle iframe { pointer-events: none; }
+.tile-page-note { flex: 0 0 auto; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--divider); color: var(--warning-foreground, var(--warning)); font-size: var(--fs-sm); }
+.tile-page-empty { display: flex; flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; max-width: 380px; margin: 0 auto; padding: 20px; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; }
+.tile-page-empty h3 { margin: 0; color: var(--text); font-size: var(--fs-md); font-weight: 600; }
+.tile-page-empty p { margin: 0; text-wrap: pretty; }
+.tile-page-ports { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+/* What the session serves, in the status bar: quiet like its neighbours. */
+.tile-strip-ports > b { color: var(--text); font-weight: 500; }
+.tile-strip-ports > svg:last-child { margin-left: -1px; opacity: 0.7; }
+.tile-ports-menu .ports-box { margin-bottom: 4px; }
+.tile-ports-menu .port-row.is-pickable { cursor: pointer; }
+.tile-ports-error { margin: 0; padding: 4px 10px 8px; color: var(--danger-foreground, var(--danger)); font-size: var(--fs-sm); overflow-wrap: anywhere; }

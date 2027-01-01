@@ -6,7 +6,8 @@
 // sent to a device is fixed text: parameters always travel as JSON or as
 // single-quoted shell arguments, never spliced into the code itself.
 import { execFile } from "node:child_process";
-import { SSH_TOKEN, shQuote } from "./shell.js";
+import { remoteShell } from "./remote-shell.js";
+import { SSH_TOKEN, remoteNodeCommand, shQuote } from "./shell.js";
 import { isJsonObject, readBody } from "./http.js";
 
 // Shared by every probe that talks to another device, so all of them ride the
@@ -15,6 +16,28 @@ export const SSH_MUX_OPTIONS = Object.freeze([
   "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes",
   "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120",
 ]);
+
+// Requests of one kind to one device share a connection with its terminals, and
+// an SSH server takes only a few at a time on one (10 by default). Those above
+// that would each open a connection of their own, which a firewall soon
+// refuses, so they wait for their turn here.
+const AT_ONCE = 4;
+export function createTurns() {
+  const lines = new Map();
+  return async function inTurn(host, work) {
+    let line = lines.get(host);
+    if (!line) { line = { running: 0, waiting: [] }; lines.set(host, line); }
+    // The one that ends hands its place on, so nobody slips in between.
+    if (line.running < AT_ONCE) line.running++;
+    else await new Promise((resolve) => line.waiting.push(resolve));
+    try { return await work(); }
+    finally {
+      const next = line.waiting.shift();
+      if (next) next();
+      else if (--line.running === 0) lines.delete(host);
+    }
+  };
+}
 
 // An error with the HTTP status the route should answer with.
 export class DeviceHubError extends Error {
@@ -78,7 +101,7 @@ export async function runDeviceProbe(host, probe, options, helpers, { timeout = 
     catch { throw new DeviceHubError(503, "The device probe failed."); }
   }
   const script = probeScript(probe, options, helpers);
-  const command = `if command -v node >/dev/null 2>&1; then node -e ${shQuote(script)}; else printf '%s' ${shQuote(NODE_MISSING)}; fi`;
+  const command = remoteNodeCommand(script, `printf '%s' ${shQuote(NODE_MISSING)}`);
   const stdout = await new Promise((resolve, reject) => {
     exec("ssh", [...SSH_MUX_OPTIONS, host, command], { timeout, maxBuffer }, (error, out) => {
       if (error) return reject(transportFailure(error, host) || new DeviceHubError(503, "The device probe failed."));
@@ -97,7 +120,7 @@ export async function runDeviceProbe(host, probe, options, helpers, { timeout = 
 // exit status; rejects only when the device itself could not be reached.
 export function runDeviceShell(host, script, args = [], { timeout = 10_000, maxBuffer = 4 * 1024 * 1024, exec = execFile } = {}) {
   const [command, argv] = host
-    ? ["ssh", [...SSH_MUX_OPTIONS, host, `sh -c ${shQuote(script)} sh ${args.map(shQuote).join(" ")}`]]
+    ? ["ssh", [...SSH_MUX_OPTIONS, host, remoteShell(script, args)]]
     : ["sh", ["-c", script, "sh", ...args]];
   return new Promise((resolve, reject) => {
     exec(command, argv, { timeout, maxBuffer }, (error, stdout, stderr) => {

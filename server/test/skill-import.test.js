@@ -22,7 +22,8 @@ function fixture(entries = [["SKILL.md", Buffer.from("---\nname: demo\n---\nUse 
   ]);
   const fetch = async (url, options) => {
     calls.push(url);
-    assert.equal(options.redirect, "error");
+    // Never followed: the API says where a renamed repository went, a raw file has no reason to move.
+    assert.equal(options.redirect, url.startsWith("https://api.github.com") ? "manual" : "error");
     assert.ok(["https://api.github.com", "https://raw.githubusercontent.com"].includes(new URL(url).origin));
     assert.equal(options.headers.Authorization, undefined);
     assert.ok(options.signal instanceof AbortSignal);
@@ -174,7 +175,7 @@ test("immutable raw downloads retain original ancestor notice paths and validate
 });
 
 test("known import failures are actionable without exposing network diagnostics", async () => {
-  for (const [status, code] of [[403, "SOURCE_RATE_LIMIT"], [429, "SOURCE_RATE_LIMIT"], [404, "SOURCE_NOT_FOUND"], [500, "SOURCE_UNAVAILABLE"]]) {
+  for (const [status, code] of [[403, "SOURCE_RATE_LIMIT"], [429, "SOURCE_RATE_LIMIT"], [404, "SOURCE_NOT_FOUND"], [301, "SOURCE_NOT_FOUND"], [500, "SOURCE_UNAVAILABLE"]]) {
     await assert.rejects(inspectSkillSource(source, { fetch: async () => new Response("Untrusted response details", { status }) }), error => error.code === code && !error.message.includes("Untrusted"));
   }
   await assert.rejects(inspectSkillSource(source, { fetch: async () => { throw new Error("Private network diagnostic"); } }), error => error.status === 502 && error.code === "SOURCE_UNAVAILABLE" && !error.message.includes("Private"));
@@ -187,5 +188,5 @@ test("enforces streamed response limits, forwards cancellation and disallows red
   await assert.rejects(inspectSkillSource(source, { fetch: async () => new Response("{}", { headers: { "content-length": String(5 * 1024 * 1024) } }) }), /size limit/);
   const signal = AbortSignal.abort();
   await assert.rejects(inspectSkillSource(source, { signal, fetch: async (_url, options) => { options.signal.throwIfAborted(); } }), { status: 499, code: "IMPORT_CANCELLED" });
-  await assert.rejects(inspectSkillSource(source, { fetch: async (_url, options) => { assert.equal(options.redirect, "error"); throw new TypeError("Redirect rejected"); } }), { status: 502, code: "SOURCE_UNAVAILABLE" });
+  await assert.rejects(inspectSkillSource(source, { fetch: async (_url, options) => { assert.equal(options.redirect, "manual"); throw new TypeError("Connection failed"); } }), { status: 502, code: "SOURCE_UNAVAILABLE" });
 });

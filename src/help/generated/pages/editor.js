@@ -3,6 +3,7 @@ import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runti
 function _createMdxContent(props) {
   const _components = {
     a: "a",
+    code: "code",
     p: "p",
     strong: "strong",
     ...props.components
@@ -27,13 +28,17 @@ function _createMdxContent(props) {
         children: "Search in folder"
       }), " (", _jsx(Kbd, {
         children: "⇧⌘F"
-      }), ") finds text in all of its files, and ", _jsx(_components.strong, {
+      }), ") finds text in all of its files, or only in those you name with its filter button (", _jsx(_components.code, {
+        children: "src, *.ts, !*.test.ts"
+      }), "), and ", _jsx(_components.strong, {
         children: "Go to symbol"
       }), " (", _jsx(Kbd, {
         children: "⇧⌘O"
       }), ") jumps to a function, class, type or heading in the open file. ", _jsx(Kbd, {
         children: "⌘F"
       }), " finds and replaces inside the file. Hold ⌘, ⌃ or ⌥ and click a name to jump to its definition; clicking a relative import opens that file."]
+    }), "\n", _jsx(_components.p, {
+      children: "Long lines wrap in Markdown and text files and run on in code. The wrap button above the editor changes that, for text and for code separately."
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Inline blame"
@@ -73,7 +78,11 @@ function _createMdxContent(props) {
         children: "Open terminal here"
       }), " in that tile's header starts a session in its folder and keeps the file open beside it."]
     }), "\n", _jsxs(_components.p, {
-      children: ["One thing to know when you and an agent work on the same file: the editor never overwrites the agent's changes silently. If the file changed on disk after you opened it, saving asks you first. Choose ", _jsx(_components.strong, {
+      children: ["You and an agent can work in the same folder. What the agent writes to the open file appears in the editor by itself, with your cursor where it was, and the tree shows files as they come and go. While you have unsaved changes of your own, the editor leaves them alone and tells you that the file changed: ", _jsx(_components.strong, {
+        children: "Load new version"
+      }), " shows the agent's."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["The editor never overwrites the agent's changes silently. If the file changed on disk after you opened it, saving asks you first. Choose ", _jsx(_components.strong, {
         children: "Overwrite"
       }), " to replace the agent's version with yours, or cancel and your edits stay in the editor, unsaved."]
     })]

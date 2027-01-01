@@ -1,11 +1,12 @@
+import { CalendarClock } from "lucide-react";
 import { Segmented } from "../ui/Segmented";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
-import { DateTimePicker, TimePicker } from "../ui/WhenPicker";
-import { addDays } from "../ui/calendar";
+import { DateTimePicker, PanelField, TimePicker } from "../ui/WhenPicker";
+import { addDays, dayDate } from "../ui/calendar";
 import { LOCAL_ZONE, zoneOptions } from "../ui/timeZones";
 import { nextBotRun, wallMoment, wallTime, type BotSchedule } from "../../server/lib/bot-schedule.js";
-import { DAY_NAMES, WEEK, dayAndTime, intervalWords } from "./botWords";
+import { DAY_NAMES, WEEK, dayAndTime, intervalWords, scheduleWords, sentence } from "./botWords";
 
 // When a job runs: now, once later, or again and again.
 
@@ -44,62 +45,87 @@ export function planSchedule(plan: BotPlan, now: number): { when?: BotSchedule; 
   return plan.days.length ? { when: { kind: "weekly", time: plan.time, days: plan.days, ...zone } } : { problem: "Pick at least one day." };
 }
 
-const MODES = [{ value: "now", label: "Now" }, { value: "later", label: "Later" }, { value: "repeat", label: "Repeat" }] as const;
+const KINDS = [{ value: "now", label: "Now" }, { value: "later", label: "Once" }, { value: "days", label: "On days" }, { value: "every", label: "Interval" }] as const;
 const INTERVALS = [15, 30, 60, 120, 180, 240, 360, 480, 720];
+const DAY_SETS = [{ label: "Every day", days: [1, 2, 3, 4, 5, 6, 0] }, { label: "Weekdays", days: [1, 2, 3, 4, 5] }, { label: "Weekend", days: [6, 0] }];
+const sameDays = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((day) => b.includes(day));
 
-export function BotWhen({ plan, onChange, now, scheduleOnly = false }: { plan: BotPlan; onChange: (plan: BotPlan) => void; now: number; scheduleOnly?: boolean }) {
-  const set = (change: Partial<BotPlan>) => onChange({ ...plan, ...change });
-  const quick = [
-    { label: "In an hour", at: wallTime(now + 3600000, plan.zone || undefined) },
-    ...(wallTime(now, plan.zone || undefined).slice(11) < "21:00" ? [{ label: "Tonight 22:00", at: dayAt(now, plan.zone, 0, "22:00") }] : []),
-    { label: "Tomorrow 09:00", at: dayAt(now, plan.zone, 1, "09:00") },
-  ];
-  const { when } = planSchedule(plan, now);
-  const next = when && plan.zone && plan.zone !== LOCAL_ZONE ? nextBotRun(when, now) : null;
-  const zone = (
-    <span className="bot-zone">
-      <Select value={plan.zone} ariaLabel="Time zone" title="Time zone" className="ns-pill" options={zoneOptions(plan.zone)} onChange={(value) => set({ zone: value })} />
-      {next !== null ? <span className="bot-here" aria-live="polite">{dayAndTime(next, now)} here</span> : null}
-    </span>
+/** When a job runs, in a few words on one button; everything there is to pick is in the panel it opens. */
+export function BotWhen({ plan, onChange, now, allowNow = false }: { plan: BotPlan; onChange: (plan: BotPlan) => void; now: number; allowNow?: boolean }) {
+  const { when, problem } = planSchedule(plan, now);
+  const words = problem ?? (when ? sentence(scheduleWords(when, now)) : "Now");
+  return (
+    <PanelField icon={<CalendarClock size={14} aria-hidden="true" />} text={words} label="When" panelLabel="When" className={`bot-when ${problem ? "is-wrong" : ""}`} panelClassName="bot-when-panel">
+      <PlanPanel plan={plan} onChange={onChange} now={now} when={when} allowNow={allowNow} />
+    </PanelField>
   );
+}
+
+function PlanPanel({ plan, onChange, now, when, allowNow }: { plan: BotPlan; onChange: (plan: BotPlan) => void; now: number; when?: BotSchedule; allowNow: boolean }) {
+  const set = (change: Partial<BotPlan>) => onChange({ ...plan, ...change });
+  const zoned = plan.zone || undefined;
+  const today = wallTime(now, zoned);
+  const untilMonday = (8 - dayDate(today.slice(0, 10)).getDay()) % 7 || 7;
+  const quick = [
+    { label: "In an hour", at: wallTime(now + 3600000, zoned) },
+    ...(today.slice(11) < "21:00" ? [{ label: "Tonight", at: dayAt(now, plan.zone, 0, "22:00") }] : []),
+    { label: "Tomorrow morning", at: dayAt(now, plan.zone, 1, "09:00") },
+    ...(untilMonday > 1 ? [{ label: "Monday morning", at: dayAt(now, plan.zone, untilMonday, "09:00") }] : []),
+  ];
+  const kind = plan.mode === "repeat" ? plan.repeat : plan.mode;
+  const next = when && plan.zone && plan.zone !== LOCAL_ZONE ? nextBotRun(when, now) : null;
   // A job saved with another interval keeps it pickable.
   const intervals = [...new Set([...INTERVALS, plan.minutes])].sort((a, b) => a - b);
   return (
-    <div className="bot-when">
-      <Segmented value={plan.mode} options={scheduleOnly ? MODES.slice(1) : MODES} onChange={(mode) => set({ mode })} ariaLabel="When" />
-      {plan.mode === "later" ? (
+    <>
+      <Segmented value={kind} options={allowNow ? KINDS : KINDS.slice(1)} ariaLabel="How often" onChange={(value) => set(value === "now" || value === "later" ? { mode: value } : { mode: "repeat", repeat: value })} />
+      {kind === "later" ? (
         <>
-          <DateTimePicker value={plan.at} min={wallTime(now, plan.zone || undefined)} label="Day and time" onChange={(at) => set({ at })} />
-          {zone}
-          {quick.map((item) => <button key={item.label} type="button" className="bot-quick" onClick={() => set({ at: item.at })}>{item.label}</button>)}
+          <div className="bot-when-quick">
+            {quick.map((item, at) => {
+              const on = plan.mode === "later" && plan.at === item.at;
+              return (
+                <button key={item.label} type="button" aria-pressed={on} data-start={at === 0 ? "" : undefined} onClick={() => set({ mode: "later", at: item.at })}>
+                  {item.label}<span>{item.at.slice(0, 10) === today.slice(0, 10) ? item.at.slice(11) : `${DAY_NAMES[dayDate(item.at.slice(0, 10)).getDay()].slice(0, 3)} ${item.at.slice(11)}`}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="bot-when-row"><span>Another time</span><DateTimePicker value={plan.at} min={today} label="Day and time" onChange={(at) => set({ mode: "later", at })} /></div>
         </>
       ) : null}
-      {plan.mode === "repeat" ? (
+      {kind === "days" ? (
         <>
-          <Select value={plan.repeat} ariaLabel="How it repeats" className="ns-pill" options={[{ value: "days", label: "On days" }, { value: "every", label: "At an interval" }]} onChange={(value) => set({ repeat: value === "every" ? "every" : "days" })} />
-          {plan.repeat === "every" ? (
-            <Select value={String(plan.minutes)} ariaLabel="Interval" className="ns-pill" onChange={(value) => set({ minutes: Number(value) })}
-              options={intervals.map((minutes) => ({ value: String(minutes), label: intervalWords(minutes) }))} />
-          ) : (
-            <>
-              <div className="bot-days" role="group" aria-label="Days">
-                {WEEK.map((day) => {
-                  const on = plan.days.includes(day);
-                  return <button key={day} type="button" aria-pressed={on} aria-label={DAY_NAMES[day]} title={DAY_NAMES[day]} className={on ? "on" : ""}
-                    onClick={() => set({ days: on ? plan.days.filter((item) => item !== day) : [...plan.days, day] })}>{DAY_NAMES[day][0]}</button>;
-                })}
-              </div>
-              <TimePicker value={plan.time} label="Time" onChange={(time) => set({ time })} />
-              {zone}
-            </>
-          )}
+          <div className="bot-when-sets">
+            {DAY_SETS.map((item, at) => <button key={item.label} type="button" aria-pressed={sameDays(plan.days, item.days)} data-start={at === 0 ? "" : undefined} onClick={() => set({ days: item.days })}>{item.label}</button>)}
+          </div>
+          <div className="bot-days" role="group" aria-label="Days">
+            {WEEK.map((day) => {
+              const on = plan.days.includes(day);
+              return <button key={day} type="button" aria-pressed={on} aria-label={DAY_NAMES[day]} title={DAY_NAMES[day]}
+                onClick={() => set({ days: on ? plan.days.filter((item) => item !== day) : [...plan.days, day] })}>{DAY_NAMES[day].slice(0, 2)}</button>;
+            })}
+          </div>
+          <div className="bot-when-row"><span>At</span><TimePicker value={plan.time} label="Time" onChange={(time) => set({ time })} /></div>
         </>
       ) : null}
-      {plan.mode === "now" ? null : (
-        <span className="bot-catchup" title="When the Mac is asleep or off at that time, the job runs once as soon as it can.">
-          <Switch small on={plan.catchUp} title="Run late if it missed its time" onToggle={() => set({ catchUp: !plan.catchUp })} />Run late if it missed its time
-        </span>
-      )}
-    </div>
+      {kind === "every" ? (
+        <div className="bot-when-steps" role="group" aria-label="Interval">
+          {intervals.map((minutes, at) => <button key={minutes} type="button" aria-pressed={plan.minutes === minutes} data-start={at === 0 ? "" : undefined} onClick={() => set({ minutes })}>{sentence(intervalWords(minutes))}</button>)}
+        </div>
+      ) : null}
+      {kind === "now" ? <p className="bot-when-note">It starts as soon as the bot is made.</p> : <div className="bot-when-more">
+        {kind === "every" ? null : (
+          <div className="bot-when-row">
+            <span>Time zone{next !== null ? <small aria-live="polite">{sentence(dayAndTime(next, now))} here</small> : null}</span>
+            <Select value={plan.zone} ariaLabel="Time zone" title="Time zone" className="ns-pill" options={zoneOptions(plan.zone)} onChange={(value) => set({ zone: value })} />
+          </div>
+        )}
+        <div className="bot-when-row">
+          <span>Catch up<small>If this Mac was asleep, run once it is back</small></span>
+          <Switch small on={plan.catchUp} title="Run late if it missed its time" onToggle={() => set({ catchUp: !plan.catchUp })} />
+        </div>
+      </div>}
+    </>
   );
 }

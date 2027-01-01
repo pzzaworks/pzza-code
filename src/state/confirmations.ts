@@ -24,8 +24,22 @@ const notify = () => listeners.forEach(listener => listener());
 export const subscribeConfirmations = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const currentConfirmation = () => queue[0] ?? null;
 
-export function confirmAction(options: ConfirmationOptions): Promise<boolean> {
-  return new Promise(resolve => { queue.push({ ...options, id: ++nextId, resolve }); notify(); });
+/** Asks the user; `signal` takes the question back, which counts as no. */
+export function confirmAction(options: ConfirmationOptions, signal?: AbortSignal): Promise<boolean> {
+  return new Promise(resolve => {
+    if (signal?.aborted) { resolve(false); return; }
+    const withdraw = () => {
+      const index = queue.indexOf(request);
+      if (index < 0) return;
+      queue.splice(index, 1);
+      request.resolve(false);
+      notify();
+    };
+    const request: ConfirmationRequest = { ...options, id: ++nextId, resolve: accepted => { signal?.removeEventListener("abort", withdraw); resolve(accepted); } };
+    signal?.addEventListener("abort", withdraw, { once: true });
+    queue.push(request);
+    notify();
+  });
 }
 
 export function answerConfirmation(request: ConfirmationRequest, accepted: boolean): void {

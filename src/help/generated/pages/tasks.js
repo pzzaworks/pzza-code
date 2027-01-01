@@ -12,11 +12,11 @@ function _createMdxContent(props) {
   if (!TasksDemo) _missingMdxReference("TasksDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(TasksDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Tasks lives in the menu bar, or behind ", _jsx(Kbd, {
+      children: ["Tasks opens from its button in the top bar, or ", _jsx(Kbd, {
         children: "⇧⌘T"
-      }), ". Choose ", _jsx(_components.strong, {
+      }), "; your terminals keep running behind it. Choose ", _jsx(_components.strong, {
         children: "New task"
-      }), ", write the prompt and press ", _jsx(Kbd, {
+      }), ", write what should change, check the repository and branch under it, and press ", _jsx(Kbd, {
         children: "⌘ ↩"
       }), ". The agent starts in a tile of its own on a fresh ", _jsx(_components.code, {
         children: "pzza/"
@@ -33,25 +33,25 @@ function _createMdxContent(props) {
         children: "Review"
       }), " and ", _jsx(_components.strong, {
         children: "Done"
-      }), ", with Done folded away. When something is waiting on you, the ", _jsx(_components.strong, {
-        children: "needs you"
-      }), " count at the top jumps straight to the next one."]
+      }), ", with Done folded away. What waits for you is always on top."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Click a task to see where it stands, with its tile brought forward on the canvas, and the one step that moves it on: ", _jsx(_components.strong, {
+      children: ["Pick a task in the list to see it on the right: who works on it, the attempts or chain steps side by side, the diff, and the one step that moves it on, ", _jsx(_components.strong, {
         children: "Send prompt"
       }), ", ", _jsx(_components.strong, {
         children: "Commit…"
       }), " or ", _jsx(_components.strong, {
         children: "Land"
       }), ". ", _jsx(_components.strong, {
-        children: "Open details"
-      }), " opens the task window with everything else: the attempts or chain steps side by side, the diff, every land check and every action."]
+        children: "Focus tile"
+      }), " brings its session forward on the canvas, and ", _jsx(_components.strong, {
+        children: "Show checks"
+      }), " lists what it still needs before it can land."]
     }), "\n", _jsxs(_components.p, {
       children: ["Land waits until every check passes: the agent is idle with no approval pending, it got the prompt, its work is committed, and the ", _jsx(_components.code, {
         children: "\"check\""
       }), " command in ", _jsx(_components.code, {
         children: ".pzzacode/worktree.json"
-      }), " passed on the current changes, if the repository has one. Discarding happens in the task window, which lists any work that was never merged before anything is thrown away."]
+      }), " passed on the current changes, if the repository has one. Discarding lists any work that was never merged before anything is thrown away."]
     })]
   });
 }

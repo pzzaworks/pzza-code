@@ -1,4 +1,5 @@
 import { isSessionTile, sessionTileById, useStore } from "../state/store";
+import { closeHubs } from "../ui/hubStack";
 import { useCheckpointsUi } from "../checkpoints";
 import { createSessionInApp, creationIdle, enqueueLaunch, WORKTREE_COLLISION } from "../sessionActions";
 import { deviceHost } from "../devices";
@@ -8,17 +9,18 @@ import { sendPromptToTile } from "../terminal/broadcast";
 import { openTileChangesView, openWebPage } from "../tileGit";
 import { hasUnsavedEditors } from "../editorChanges";
 import { fetchSessions, killSession, scanDevice } from "../serverApi";
+import { readRunningWindows } from "../state/runningWindows";
 import { notify } from "../state/notifications";
 import { approvalGate, cleanGate, gateFailure, idleGate, mergeWorktree, openWorktreePr, type Gate, type LandKind, type LandResult } from "../worktreeLand";
-import { agentTakesPrompt, sessionAgent, sessionAgentMode, validSessionPrompt, type SessionAgentId } from "../../server/lib/session-agents.js";
+import { agentTakesPrompt, sessionAgent, sessionAgentMode, sessionPromptError, validSessionPrompt, SESSION_PROMPT_MAX_LENGTH, type SessionAgentId } from "../../server/lib/session-agents.js";
 import {
   approveTaskCheck, commitTaskWorktree, discardTaskWorktree, fetchTaskBranches, reclaimTaskWorktree, runTaskCheck,
   type DiscardPreview, type ReclaimReason, type ReclaimResult, type TaskStats,
 } from "./taskApi";
 import { candidateSessionNames, TASK_SLUG_MAX, taskSlug, worktreeBranch } from "./taskStatus";
 import { refreshCandidate, settledState, useTaskLive, type CandidateLive } from "./taskLive";
-import { findCandidate, useTasks, type CandidateCheck, type Task, type TaskCandidate, type TaskChain, type TaskMode } from "./taskStore";
-import { agentAbsence, chainPreset, chainSteps, ROLE_LABEL, type StepSpec } from "./taskChain";
+import { failureReason, findCandidate, useTasks, type CandidateCheck, type Task, type TaskCandidate, type TaskChain, type TaskMode } from "./taskStore";
+import { agentAbsence, chainPreset, chainSteps, ROLE_LABEL, sessionBeingOpened, type StepSpec } from "./taskChain";
 
 // What Tasks does with a task: start it (a worktree and a tile per
 // agent, through the regular new-session path), send a prompt by hand,
@@ -43,13 +45,11 @@ const NAME_ATTEMPTS = 5;
 /** The agents a new task starts sessions for: a chain's step agents, else the agents picked. */
 const inputAgents = (input: NewTaskInput): AgentPick[] => (input.mode === "chain" ? (input.steps ?? []).map((step) => step.agent) : input.agents);
 
-/** A prompt as the one line an agent's command line takes; the task itself keeps it as it was written. */
-export const promptLine = (prompt: string): string => prompt.replace(/\s*[\r\n]+\s*/g, " ").trim();
-
 /** The error to show for the new-task form, or null when it can start. */
 export function newTaskProblem(input: NewTaskInput): string | null {
   if (!input.prompt.trim()) return "Describe the task for the agents.";
-  if (!validSessionPrompt(promptLine(input.prompt))) return "Prompts have at most 4000 characters, no backslashes, and cannot start with \"-\".";
+  const promptError = sessionPromptError(input.prompt.replace(/\r\n?/g, "\n").trim());
+  if (promptError) return promptError;
   if (!input.repo.startsWith("/")) return "Choose the repository folder.";
   if (!BRANCH.test(input.base)) return "Choose the base branch.";
   const agents = inputAgents(input);
@@ -59,7 +59,7 @@ export function newTaskProblem(input: NewTaskInput): string | null {
   const custom = (input.mode === "chain" ? input.steps ?? [] : []).findIndex((step) => step.role === "custom" && !validSessionPrompt(step.custom ?? ""));
   if (custom >= 0) {
     return (input.steps?.[custom]?.custom ?? "").trim()
-      ? `Step ${custom + 1}: instructions are one line of at most 4000 characters and cannot start with "-".`
+      ? `Step ${custom + 1}: instructions have at most ${SESSION_PROMPT_MAX_LENGTH} characters.`
       : `Step ${custom + 1}: write what the ${ROLE_LABEL.custom} step should do.`;
   }
   if (!useStore.getState().activeDevices.some((device) => device.id === input.deviceId)) return "Choose a configured device.";
@@ -68,7 +68,7 @@ export function newTaskProblem(input: NewTaskInput): string | null {
 
 /** The first line of the prompt, cut at a word, as a title. */
 export function titleFromPrompt(prompt: string): string {
-  const clean = prompt.trim().split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").trim();
+  const clean = prompt.trim().split(/[\r\n]/, 1)[0].replace(/\s+/g, " ").replace(/^[-*]\s+|\s*:\s*$/g, "").trim();
   if (clean.length <= 72) return clean;
   const cut = clean.slice(0, 72);
   return `${cut.slice(0, Math.max(40, cut.lastIndexOf(" ")))}…`;
@@ -121,7 +121,7 @@ async function launchCandidate(task: Task, candidateId: string): Promise<void> {
     const definition = sessionAgent(candidate.agent.id);
     // A chain's first step gets its own instruction (a planner is told to plan).
     const latest = useTasks.getState().tasks.find((item) => item.id === task.id) ?? task;
-    const prompt = agentTakesPrompt(definition) ? promptLine(latest.chain?.steps[0]?.instruction ?? task.prompt) : undefined;
+    const prompt = agentTakesPrompt(definition) ? latest.chain?.steps[0]?.instruction ?? task.prompt : undefined;
     try {
       await creationIdle();
       let created: { cwd?: string; copied: string[] } = { copied: [] };
@@ -140,7 +140,7 @@ async function launchCandidate(task: Task, candidateId: string): Promise<void> {
       if (collision && attempt < NAME_ATTEMPTS) continue;
       // A name collision created nothing (the folder or branch was already there). Any other
       // failure may have come after the worktree step: TaskTracker reclaims what it left.
-      updateCandidate(task.id, candidateId, { launch: "failed", error: message, ...(collision ? {} : { cleanupPending: true }) });
+      updateCandidate(task.id, candidateId, { launch: "failed", error: failureReason(error, message), ...(collision ? {} : { cleanupPending: true }) });
       return;
     }
   }
@@ -326,6 +326,7 @@ export function revealCandidate(task: Task, candidate: TaskCandidate): void {
     state.openSession(candidate.session, candidate.worktree, task.host);
   }
   activateTile(candidate.tileId);
+  closeHubs();
 }
 
 /**
@@ -378,7 +379,7 @@ export async function sendTaskPrompt(task: Task, candidate: TaskCandidate): Prom
       : absent === "Agent exited" ? `${label} is no longer running in the attempt's tile, so the prompt was not typed. Start ${label} there again first.`
         : `Could not check that ${label} still runs in the attempt's tile, so the prompt was not typed.`);
   }
-  await sendPromptToTile(candidate.tileId, promptLine(step?.instruction ?? task.prompt));
+  await sendPromptToTile(candidate.tileId, (step?.instruction ?? task.prompt).replace(/\r\n?/g, "\n").trim(), { fold: true });
   useTasks.getState().updateCandidate(task.id, candidate.id, { promptDelivery: "sent" });
 }
 
@@ -434,7 +435,7 @@ export async function runCandidateCheck(task: Task, candidate: TaskCandidate, op
       check: { status: result.status, commands: result.commands, at: Date.now(), durationMs: result.durationMs, code: result.code ?? null, output: result.output?.slice(-4000), state: options.run ? checkStateKey(stats) : undefined },
     });
   } catch (error) {
-    updateCandidate(task.id, candidate.id, { check: { status: "error", commands: candidate.check?.commands ?? [], at, error: error instanceof Error ? error.message.slice(0, 600) : "Could not run the check." } });
+    updateCandidate(task.id, candidate.id, { check: { status: "error", commands: candidate.check?.commands ?? [], at, error: failureReason(error, "Could not run the check.") } });
     throw error;
   }
 }
@@ -514,14 +515,24 @@ async function mergeCandidate(task: Task, candidate: TaskCandidate, live: Candid
  * "kept" when there was no preview to confirm (unreadable or locked worktree): only the session closed.
  */
 export async function discardCandidate(task: Task, candidate: TaskCandidate, preview: DiscardPreview | null): Promise<"removed" | "kept"> {
-  const state = useStore.getState();
   // A chain's earlier steps ran in sessions of their own in the same worktree: they close too.
   const chain = useTasks.getState().tasks.find((item) => item.id === task.id)?.chain;
-  const others = [...new Set((chain?.steps ?? []).flatMap((step) => (step.session && step.session !== candidate.session ? [step.session] : [])))];
-  const otherTiles = others.map((session) => tileIdOf(task.host, session));
-  const tiles = state.tiles.filter((tile) => tile.id === candidate.tileId || otherTiles.includes(tile.id));
-  if (hasUnsavedEditors(tiles.map((tile) => tile.id))) throw new Error("Save or discard the open editor changes in this attempt's tile first.");
+  const others = new Set([...(chain?.steps ?? []).map((step) => step.session), chain?.handoff?.session].filter((session) => session !== undefined));
+  const tilesOf = (sessions: ReadonlySet<string>) => {
+    const ids = [candidate.tileId, ...[...sessions].map((session) => tileIdOf(task.host, session))];
+    return useStore.getState().tiles.filter((tile) => ids.includes(tile.id));
+  };
+  if (hasUnsavedEditors(tilesOf(others).map((tile) => tile.id))) throw new Error("Save or discard the open editor changes in this attempt's tile first.");
   if (chain) useTasks.getState().updateTask(task.id, { chain: { ...chain, state: chain.state === "done" ? "done" : "stopped", handoff: undefined } });
+  // A step's session still being created would open in the removed worktree.
+  const opened = await sessionBeingOpened(task.id);
+  if (opened) others.add(opened);
+  others.delete(candidate.session);
+  // One the user started there would lose its folder.
+  const stranger = preview && (await readRunningWindows(task.host)).find((window) => window.session !== candidate.session && !others.has(window.session)
+    && (window.path === candidate.worktree || window.path.startsWith(`${candidate.worktree}/`)));
+  if (stranger) throw new Error(`The session ${stranger.session} is working in this attempt's worktree. End it or move it to another folder first.`);
+  const tiles = tilesOf(others);
   for (const session of others) await killSession(session, undefined, task.host).catch(() => { /* already gone */ });
   try {
     await killSession(candidate.session, undefined, task.host);

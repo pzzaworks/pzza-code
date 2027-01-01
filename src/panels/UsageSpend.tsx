@@ -3,14 +3,15 @@ import type { ReactNode } from "react";
 import type { AccountSpend, EstimatedModel, SpendDay, SpendWindow } from "../serverApi";
 
 export function fmtCost(c: number): string {
-  if (c >= 1000) return `$${(c / 1000).toFixed(1)}K`;
+  if (c >= 999.5) return `$${(c / 1000).toFixed(1)}K`;
   if (c >= 100) return `$${Math.round(c).toLocaleString()}`;
   return `$${c.toFixed(2)}`;
 }
 
 export function fmtTokens(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  // The next unit starts where this one would round up to 1000.
+  if (n >= 999.95e6) return `${(n / 1e9).toFixed(1)}B`;
+  if (n >= 999.95e3) return `${(n / 1e6).toFixed(1)}M`;
   if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
   return `${Math.round(n)}`;
 }

@@ -128,6 +128,8 @@ struct TileProcess {
     process: Child,
     /// The socket to it, once it has said hello.
     link: Option<UnixStream>,
+    /// Told to close: it is on its way out and shows no window again.
+    closing: bool,
 }
 
 /// The main app's tile processes, by window label, and the socket they reach it on.
@@ -138,6 +140,30 @@ pub struct TileHub(Mutex<HubState>);
 struct HubState {
     socket: Option<PathBuf>,
     processes: HashMap<String, TileProcess>,
+}
+
+impl HubState {
+    /// The process showing this window, when there is one. One told to close
+    /// is ended here, so the window can open again at once.
+    fn open(&mut self, label: &str) -> Option<&mut TileProcess> {
+        let entry = self.processes.get_mut(label)?;
+        if !entry.closing && matches!(entry.process.try_wait(), Ok(None)) {
+            return self.processes.get_mut(label);
+        }
+        let mut entry = self.processes.remove(label)?;
+        let _ = entry.process.kill();
+        let _ = entry.process.wait();
+        None
+    }
+
+    /// Takes out the process whose connection ended; None when the window is
+    /// already another process's, or the main app took it out itself.
+    fn left(&mut self, label: &str, pid: u32) -> Option<TileProcess> {
+        if self.processes.get(label)?.process.id() != pid {
+            return None;
+        }
+        self.processes.remove(label)
+    }
 }
 
 /// Only the main window manages tile windows; a tile window never opens or closes another.
@@ -231,13 +257,9 @@ fn serve(app: &AppHandle, stream: UnixStream) {
     }
     // Gone: reap it, and tell the main window, which puts its tile back in the
     // grid if it was still detached.
-    if let Ok(mut state) = app.state::<TileHub>().0.lock() {
-        if state.processes.get(&label).is_some_and(|entry| entry.process.id() == peer) {
-            if let Some(mut entry) = state.processes.remove(&label) {
-                std::thread::spawn(move || { let _ = entry.process.wait(); });
-            }
-        }
-    }
+    let left = app.state::<TileHub>().0.lock().ok().and_then(|mut state| state.left(&label, peer));
+    let Some(mut entry) = left else { return };
+    std::thread::spawn(move || { let _ = entry.process.wait(); });
     let _ = app.emit_to(EventTarget::labeled(MAIN_WINDOW), "pzza:tile-window-closed", label);
 }
 
@@ -302,14 +324,11 @@ pub fn tile_window_open(app: AppHandle, window: WebviewWindow, label: String, ti
     let socket = listening(&app)?;
     let hub = app.state::<TileHub>();
     let mut state = hub.0.lock().map_err(|_| "Detached sessions are unavailable.".to_string())?;
-    if let Some(entry) = state.processes.get_mut(&label) {
-        if matches!(entry.process.try_wait(), Ok(None)) {
-            if let Some(link) = entry.link.as_mut() {
-                let _ = send(link, &Message::Focus);
-            }
-            return Ok(());
+    if let Some(entry) = state.open(&label) {
+        if let Some(link) = entry.link.as_mut() {
+            let _ = send(link, &Message::Focus);
         }
-        state.processes.remove(&label);
+        return Ok(());
     }
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let title: String = title.chars().take(200).collect();
@@ -321,7 +340,7 @@ pub fn tile_window_open(app: AppHandle, window: WebviewWindow, label: String, ti
     }
     let process = command.stdin(Stdio::null()).spawn().map_err(|error| error.to_string())?;
     let pid = process.id();
-    state.processes.insert(label.clone(), TileProcess { process, link: None });
+    state.processes.insert(label.clone(), TileProcess { process, link: None, closing: false });
     drop(state);
     // One that never says hello (it failed to start) is ended, and its tile
     // goes back to the grid rather than staying detached with no window.
@@ -354,6 +373,7 @@ pub fn tile_window_close(app: AppHandle, window: WebviewWindow, label: String) -
         if let Some(link) = entry.link.as_mut() {
             let _ = send(link, &Message::Close);
         }
+        entry.closing = true;
         entry.process.id()
     };
     // One that does not end in time is ended.
@@ -1054,4 +1074,33 @@ fn follow_drag(app: &AppHandle, window: &WebviewWindow, displays: &[Display]) {
         return;
     }
     to_main(app, "pzza:tile-window-drop", serde_json::json!({ "label": label, "x": last.x, "y": last.y }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn waiting() -> TileProcess {
+        let process = Command::new("/bin/sleep").arg("30").stdin(Stdio::null()).spawn().unwrap();
+        TileProcess { process, link: None, closing: false }
+    }
+
+    #[test]
+    fn a_window_detached_again_while_its_old_process_closes_gets_a_new_one() {
+        let mut state = HubState::default();
+        state.processes.insert("tile-a".into(), waiting());
+        let old = state.open("tile-a").expect("an open window is brought forward").process.id();
+
+        state.processes.get_mut("tile-a").unwrap().closing = true;
+        let reused = state.open("tile-a").is_some();
+        state.processes.entry("tile-a".into()).or_insert_with(waiting);
+        // The old process's connection ends only now.
+        let closed = state.left("tile-a", old).is_some();
+        for (_, mut entry) in state.processes.drain() {
+            entry.process.kill().unwrap();
+            entry.process.wait().unwrap();
+        }
+        assert!(!reused, "a closing window never counts as open");
+        assert!(!closed, "the new window's tile stays detached");
+    }
 }

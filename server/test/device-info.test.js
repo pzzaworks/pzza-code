@@ -21,6 +21,8 @@ test("local information contains real OS, uptime, CPU and memory observations", 
   assert.equal(observed.memory.totalBytes, os.totalmem());
   assert.ok(Math.abs(observed.uptimeSeconds - os.uptime()) < 3);
   assert.ok(observed.memory.freeBytes >= 0);
+  // The same measure as the live meters, not only what no cache uses.
+  if (["darwin", "linux"].includes(os.platform())) assert.ok(observed.memory.availableBytes > 0 && observed.memory.availableBytes <= observed.memory.totalBytes);
   const result = await deviceInfo("");
   assert.equal(result.health, "reachable");
   assert.equal(result.connection, "local");
@@ -48,6 +50,7 @@ test("remote probe uses selected host, bounded shared SSH transport and real nat
     assert.equal(result.error, null);
     assert.equal(result.info.arch, os.arch());
     assert.equal(result.info.hostname, os.hostname());
+    if (["darwin", "linux"].includes(os.platform())) assert.ok(result.info.memory.availableBytes > 0, "the probe carries all it needs");
   } finally {
     transport.mock.restore();
     syncBuiltinESMExports();

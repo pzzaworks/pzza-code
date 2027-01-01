@@ -9,6 +9,7 @@ import path from "node:path";
 import { APP_VERSION, REPO_ROOT } from "./config.js";
 import { SSH_TOKEN, sshBaseArgs } from "./shell.js";
 import { cors } from "./http.js";
+import { KEY_FILE, deviceAddress } from "./device-address.js";
 
 // install.sh exits with this when something needs root and sudo needs a
 // password. The dialog then opens a terminal that runs the same install with
@@ -17,6 +18,8 @@ import { cors } from "./http.js";
 export const NEEDS_TERMINAL_EXIT = 10;
 /** The line that hands the install to a terminal; the dialog reads the run's id from it. */
 export const needsTerminalLine = (id) => `==> NEEDS TERMINAL ${id} - type the device password in the terminal; this continues on its own.`;
+/** The line that names the ssh host the device is reached by from now on, when that is not the target itself. */
+export const deviceHostLine = (host) => `==> DEVICE HOST ${host}`;
 /** How often, and for how long, the device is asked how the terminal's install went. */
 const RESULT_POLL_MS = 2000;
 const RESULT_WAIT_MS = 30 * 60 * 1000;
@@ -33,7 +36,7 @@ export function parseInstallResult(text, id) {
 /** Devices being installed on now: two installs at once would replace each other's files. */
 const installing = new Set();
 
-export function installAgent(opts, res) {
+export function installAgent(opts, res, { remember = deviceAddress.remember } = {}) {
   cors(res);
   res.writeHead(200, {
     "Content-Type": "text/plain; charset=utf-8",
@@ -52,9 +55,13 @@ export function installAgent(opts, res) {
     return res.end();
   }
   const identity = opts.identity ? String(opts.identity) : "";
+  if (identity && !KEY_FILE.test(identity)) {
+    say("ERROR: enter the full path of the identity file\n");
+    return res.end();
+  }
   const serverHost = opts.serverHost ? String(opts.serverHost) : "";
   if (serverHost && !SSH_TOKEN.test(serverHost)) {
-    say("ERROR: invalid devbox host\n");
+    say("ERROR: invalid source host\n");
     return res.end();
   }
   // An update keeps the port and role the device's agent runs with (install.sh PZZA_UPDATE).
@@ -86,7 +93,7 @@ export function installAgent(opts, res) {
     new Promise((resolve) => {
       const p = spawn("ssh", [...base, target, remoteCmd]);
       let out = "";
-      p.stdout.on("data", (d) => { out += d.toString(); });
+      p.stdout.setEncoding("utf8").on("data", (text) => { out += text; });
       p.on("error", () => resolve(""));
       p.on("close", () => resolve(out));
     });
@@ -105,14 +112,31 @@ export function installAgent(opts, res) {
   const runSsh = (remoteCmd) =>
     new Promise((resolve) => {
       const p = spawn("ssh", [...base, target, remoteCmd]);
-      p.stdout.on("data", (d) => say(d.toString()));
-      p.stderr.on("data", (d) => say(d.toString()));
+      p.stdout.setEncoding("utf8").on("data", say);
+      p.stderr.setEncoding("utf8").on("data", say);
       p.on("error", (e) => {
         say(`ERROR: ${e.message}\n`);
         resolve(1);
       });
-      p.on("close", (code) => resolve(code ?? 0));
+      // No exit code: a signal ended ssh, so the command did not finish.
+      p.on("close", (code) => resolve(code ?? 1));
     });
+
+  // The port and key file reached the device for this install; every later
+  // connection needs them as well.
+  const finish = async () => {
+    if (!update && (port || identity)) {
+      try {
+        const host = await remember(target, { port, identity });
+        if (host !== target) say(`\n${deviceHostLine(host)}\n`);
+      } catch (error) {
+        say(`\nERROR: the agent is installed, but how to reach the device could not be saved in ~/.ssh/pzzacode/config: ${error.message}\n`);
+        return res.end();
+      }
+    }
+    say(`\n==> DONE - agent installed on ${target}.\n`);
+    return res.end();
+  };
 
   (async () => {
     say(`==> Connecting to ${target} ...\n`);
@@ -153,14 +177,20 @@ export function installAgent(opts, res) {
       target,
       "mkdir -p ~/pzzacode-agent && tar xzf - -C ~/pzzacode-agent",
     ]);
-    tar.stderr.on("data", (d) => say(d.toString()));
-    ssh.stderr.on("data", (d) => say(d.toString()));
+    tar.stderr.setEncoding("utf8").on("data", say);
+    ssh.stderr.setEncoding("utf8").on("data", say);
+    // ssh can end before it has read everything; its exit code reports that.
+    ssh.stdin.on("error", () => {});
     tar.stdout.pipe(ssh.stdin);
     const packed = new Promise((r) => {
       tar.on("error", () => r(1));
-      tar.on("close", (c) => r(c ?? 0));
+      tar.on("close", (c) => r(c ?? 1));
     });
-    const xfer = await new Promise((r) => ssh.on("close", (c) => r(c ?? 0)));
+    const xfer = await new Promise((r) => {
+      ssh.on("error", () => r(1));
+      ssh.on("close", (c) => r(c ?? 1));
+    });
+    if (xfer !== 0) tar.kill();
     if (xfer !== 0 || (await packed) !== 0) {
       say("ERROR: file transfer failed.\n");
       return res.end();
@@ -183,14 +213,12 @@ export function installAgent(opts, res) {
           : "\nERROR: the install in the terminal failed. Its output is in that terminal.\n");
         return res.end();
       }
-      say(`\n==> DONE - agent installed on ${target}.\n`);
-      return res.end();
+      return finish();
     }
     if (code !== 0) {
       say(`\nERROR: installer exited with code ${code}\n`);
       return res.end();
     }
-    say(`\n==> DONE - agent installed on ${target}.\n`);
-    res.end();
+    return finish();
   })().finally(() => installing.delete(target));
 }

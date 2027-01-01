@@ -60,19 +60,20 @@ function clip(text: string): string {
   return trimmed.length > CONTEXT_LENGTH ? `${trimmed.slice(0, CONTEXT_LENGTH)}…` : trimmed;
 }
 
+// The newest (lowest) match first, as the app lists them.
 function matchLines(tileId: SessionId, lines: string[], pattern: RegExp, limit: number): { matches: TerminalMatch[]; capped: boolean } {
   const matches: TerminalMatch[] = [];
   const re = new RegExp(pattern.source, pattern.flags);
-  for (let index = 0; index < lines.length; index++) {
+  for (let index = lines.length - 1; index >= 0; index--) {
     const text = lines[index];
+    const inLine: TerminalMatch[] = [];
     re.lastIndex = 0;
     for (let found = re.exec(text); found; found = re.exec(text)) {
       if (!found[0].length) {
         re.lastIndex++;
         continue;
       }
-      if (matches.length >= limit) return { matches, capped: true };
-      matches.push({
+      inLine.push({
         tileId,
         line: index + 1,
         text,
@@ -81,6 +82,10 @@ function matchLines(tileId: SessionId, lines: string[], pattern: RegExp, limit: 
         before: index > 0 ? clip(lines[index - 1]) : "",
         after: index + 1 < lines.length ? clip(lines[index + 1]) : "",
       });
+    }
+    for (const match of inLine.reverse()) {
+      if (matches.length >= limit) return { matches, capped: true };
+      matches.push(match);
     }
   }
   return { matches, capped: false };
@@ -149,7 +154,7 @@ function TerminalSearch() {
     (!query.trim()
       ? "Type to search the scrollback of every open terminal."
       : total
-        ? `${total} match${total === 1 ? "" : "es"} in ${result.groups.length} terminal${result.groups.length === 1 ? "" : "s"}${capped ? ", showing the first ones" : ""}`
+        ? `${total} match${total === 1 ? "" : "es"} in ${result.groups.length} terminal${result.groups.length === 1 ? "" : "s"}${capped ? ", showing the newest" : ""}`
         : "");
 
   return (

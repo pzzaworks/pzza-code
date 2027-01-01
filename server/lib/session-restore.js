@@ -39,12 +39,13 @@ const RS = "\u001e";
 // Sessions the app makes for itself: window views and Quick Chat.
 const internal = (name) => name.startsWith("pzza-v-") || name === "pzza-quick-chat";
 
-// Prints the boot id (Linux) or boot time (macOS), the terminal server's
+// Prints the boot id (on macOS the boot session's: its boot time moves when the
+// clock is set, which would look like a restart), the terminal server's
 // pid and start time (empty when none runs), then one line per window:
 // session, index, panes, the active pane's program, its output lines and
 // its folder (last, as it is free text).
 export const LAYOUT_SCRIPT = `export LC_ALL=C
-boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.boottime 2>/dev/null)
+boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl -n kern.bootsessionuuid 2>/dev/null)
 printf '\\036boot\\n%s\\n' "$boot"
 printf '\\036server\\n%s\\n' "$(tmux -u display-message -p '#{pid} #{start_time}' 2>/dev/null)"
 printf '\\036windows\\n'
@@ -215,7 +216,8 @@ function validSession(value) {
  * Creates the given sessions again on a device: { host, sessions: [{ name,
  * windows: [{ index, path, agent? }] }] }. Each session is restored
  * on its own; one that exists (and is not an empty one to restore into) is
- * left alone. Resolves { restored, resumed, failed }.
+ * left alone. Resolves { restored, resumed, failed }; a failure with
+ * `unreachable` is worth another try, as the device did not answer.
  */
 export async function restoreSessions(body, { exec } = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new SessionRestoreError("Invalid restore request.");
@@ -235,7 +237,7 @@ export async function restoreSessions(body, { exec } = {}) {
       const typed = (result.stdout.match(/\u001eresumed\n/g) ?? []).length;
       if (typed) resumed.push(session.name);
     } catch (error) {
-      failed.push({ session: session.name, error: error instanceof Error ? error.message : "Could not restore it." });
+      failed.push({ session: session.name, error: error instanceof Error ? error.message : "Could not restore it.", ...(error instanceof SessionRestoreError && error.status === 503 ? { unreachable: true } : {}) });
     }
   }
   return { restored, resumed, failed };

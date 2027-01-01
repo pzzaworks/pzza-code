@@ -113,7 +113,7 @@ function _createMdxContent(props) {
         children: "Continue"
       }), " in New session resumes the last conversation in that folder. Any earlier conversation waits in ", _jsx(_components.strong, {
         children: "Agent sessions"
-      }), " in the menu bar."]
+      }), " in the top bar."]
     }), "\n", _jsxs(_components.p, {
       children: ["Leaving the laptop for the night? ", _jsx(_components.a, {
         href: "/docs/move-claude-code-session-to-another-machine",

@@ -11,9 +11,8 @@ import { deviceNameFor } from "../devices";
 import { SnapshotSection } from "./WorkspaceSnapshots";
 import { WorkspaceAvatar, WorkspaceLook, WorkspaceName, deleteWorkspace } from "./WorkspaceIdentity";
 import { AUTO_COLUMNS } from "../grid/autoLayout";
-import { scrollToTile } from "../grid/scrollToTile";
+import { goToTile } from "../grid/goToTile";
 import { coveredBy, outOfGrid } from "../tilePlace";
-import { showTileWindow } from "../tileWindows";
 
 // Grid columns for the workspace: Auto fits them to the window and tile count.
 const COLUMN_CHOICES = [
@@ -66,11 +65,7 @@ export function WorkspaceSettings({ id, close }: { id: string; close: () => void
   };
   const goTo = (t: Tile) => {
     close();
-    if (outOfGrid(grid, t) === "own-window") { void showTileWindow(t.id).catch(() => {}); return; }
-    useStore.getState().revealTile(t.id);
-    // The grid scrolls to a tile that becomes active; one that was already is
-    // brought into view here, once the grid has rendered.
-    requestAnimationFrame(() => scrollToTile(t.id));
+    goToTile(t.id);
   };
 
   const lastVisible = !ws.hidden && visibleWorkspaces(workspaces).length === 1;
@@ -124,8 +119,10 @@ export function WorkspaceSettings({ id, close }: { id: string; close: () => void
                     <DeviceIcon host={file ? undefined : t.host} size={11} />{deviceNameFor(devices, file ? undefined : t.host)}
                   </span>
                   <button
+                    type="button"
                     className="ws-sess-toggle"
                     title={isHidden ? "Show" : "Hide"}
+                    aria-label={`${isHidden ? "Show" : "Hide"} ${sessionDisplayName(t, tileTitles)}`}
                     onClick={() => (isHidden ? unhideTile(t.id) : hideTile(t.id))}
                   >
                     {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}

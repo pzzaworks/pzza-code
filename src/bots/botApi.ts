@@ -23,10 +23,12 @@ export interface BotFields {
   memory: "keep" | "fresh";
   /** What it takes along to another device, as "~/…" on this one. */
   files: string[];
+  /** What goes with its system prompt, as "~/…" on this device. */
+  reads: string[];
 }
 /** How a bot gets ready on the device it moved to; null once it is. offline: the device it lives on does not answer. */
 export interface BotSetup { state: "copying" | "opening" | "asks" | "failed" | "offline"; note: string | null }
-export interface BotFile { path: string; kb: number | null }
+export interface BotFile { path: string; kb: number | null; folder: boolean; /** It is not there any more. */ gone: boolean }
 export interface Bot extends BotFields {
   id: string;
   paused: boolean;
@@ -66,11 +68,11 @@ function readSetup(value: unknown): BotSetup | null {
   return isRecord(value) && state ? { state, note: isString(value.note) ? value.note : null } : null;
 }
 function readBot(row: Record<string, unknown>): Bot | null {
-  const { id, name, mascot, color, agent, host, home, cwd, brief, memory, files, paused, createdAt, session, setup, waits } = row;
+  const { id, name, mascot, color, agent, host, home, cwd, brief, memory, files, reads, paused, createdAt, session, setup, waits } = row;
   const definition = isRecord(agent) ? sessionAgent(agent.id) : undefined;
   if (!isString(id) || !isString(name) || !isRecord(agent) || !definition || !isString(agent.mode) || !isString(host) || !isString(cwd) || !isString(brief)) return null;
   return {
-    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, home: isString(home) ? home : "", waits: isString(waits) ? waits : null, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
+    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, home: isString(home) ? home : "", waits: isString(waits) ? waits : null, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], reads: Array.isArray(reads) ? reads.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
     session: isString(session) ? session : null, agent: { id: definition.id, mode: agent.mode, ...(isString(agent.account) ? { account: agent.account } : {}) },
   };
 }
@@ -119,7 +121,7 @@ export const retryBotSetup = (id: string) => botsRequest("/setup", { id });
 /** Sizes of the files it takes along, and those its texts name that could go too. */
 export async function fetchBotFiles(asked: { id?: string; files: string[]; text: string }, signal: AbortSignal): Promise<{ files: BotFile[]; named: BotFile[] }> {
   const value = await botsRequest("/files", { files: asked.files, text: asked.text, ...(asked.id ? { id: asked.id } : {}) }, signal);
-  const read = (rows: unknown) => list(rows, (row): BotFile | null => (isString(row.path) ? { path: row.path, kb: typeof row.kb === "number" ? row.kb : null } : null));
+  const read = (rows: unknown) => list(rows, (row): BotFile | null => (isString(row.path) ? { path: row.path, kb: typeof row.kb === "number" ? row.kb : null, folder: row.folder === true, gone: row.gone === true } : null));
   return isRecord(value) ? { files: read(value.files), named: read(value.named) } : { files: [], named: [] };
 }
 export const removeBot = (id: string, closeSession: boolean) => botsRequest("/remove", { id, closeSession });
@@ -135,16 +137,24 @@ export async function fetchBotScreen(id: string, signal: AbortSignal): Promise<s
   const value = await botsRequest("/screen", { id }, signal);
   return isRecord(value) && Array.isArray(value.lines) ? value.lines.filter(isString) : [];
 }
-/** What a run leaves to read: all of its agent's last reply, tables and code apart, and the end of its screen. */
-export interface BotOutput { lines: string[]; reply: { fixed: boolean; text: string }[] }
-export async function fetchBotOutput(runId: string): Promise<BotOutput> {
+/** What an agent said in blocks; tables and code are `fixed`, they need a font of one width. */
+export type BotReply = { fixed: boolean; text: string }[];
+const readReply = (value: unknown): BotReply => list(value, (block) => (isString(block.text) ? { fixed: block.fixed === true, text: block.text } : null));
+/** All of what its agent said at the end of a run. */
+export async function fetchBotOutput(runId: string): Promise<BotReply> {
   const value = await botsRequest("/output", { id: runId });
-  if (!isRecord(value)) return { lines: [], reply: [] };
-  return {
-    lines: Array.isArray(value.lines) ? value.lines.filter(isString) : [],
-    reply: Array.isArray(value.reply) ? value.reply.flatMap((block: unknown) => (isRecord(block) && isString(block.text) ? [{ fixed: block.fixed === true, text: block.text }] : [])) : [],
-  };
+  return isRecord(value) ? readReply(value.reply) : [];
 }
+/** What a bot that waits asks: `mark` names this very question, `said` is what it said before it. */
+export interface BotQuestion { mark: string; text: string; options: string[]; said: BotReply }
+/** Null when it has no options to pick from. */
+export async function fetchBotQuestion(id: string, signal: AbortSignal): Promise<BotQuestion | null> {
+  const value = await botsRequest("/question", { id }, signal);
+  const asked = isRecord(value) ? value.question : null;
+  return isRecord(asked) && isString(asked.mark) && Array.isArray(asked.options)
+    ? { mark: asked.mark, text: isString(asked.text) ? asked.text : "", options: asked.options.filter(isString), said: readReply(asked.said) } : null;
+}
+export const answerBot = (id: string, mark: string, option: number) => botsRequest("/answer", { id, mark, option });
 export async function fetchBotCalendar(year: number, zone: string): Promise<BotDays> {
   const value = await botsRequest("/calendar", { year, zone });
   const days: BotDays = new Map();

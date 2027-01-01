@@ -1,9 +1,8 @@
 .segmented {
   display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-alt);
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 .segmented-option {
   min-width: 52px;
@@ -17,8 +16,8 @@
   cursor: pointer;
 }
 .segmented-option:hover { color: var(--text); }
-.segmented-on { background: var(--opaque-surface, var(--surface)); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 18%); }
-.segmented-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.segmented-sm { padding: 1px; }
+.segmented-on { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); }
+.segmented-option:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+.segmented-sm { padding: 2px; }
 .segmented-sm .segmented-option { min-width: 0; height: 20px; padding: 0 8px; font-size: var(--fs-sm); }
 @media (prefers-reduced-motion: no-preference) { .segmented-option { transition: background-color 120ms, color 120ms; } }

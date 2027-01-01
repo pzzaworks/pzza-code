@@ -383,6 +383,8 @@
   border-radius: var(--r-sm);
   font-size: var(--fs-md);
 }
+/* Cut at the start, where a path says least. Its text sits in a left-to-right
+   <bdi>, or ".env" would read "env." */
 .cp-confirm-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); direction: rtl; text-align: left; }
 .cp-confirm-action { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-xs); }
 .cp-confirm-more { color: var(--muted); font-style: italic; }

@@ -1,4 +1,4 @@
-import { memo, useRef, type KeyboardEvent } from "react";
+import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { Pause, Server } from "lucide-react";
 import { deviceHost, THIS_MAC, type Device } from "../devices";
 import { lazySurface } from "../lazySurface";
@@ -7,9 +7,11 @@ import { useDeviceHubPrefs } from "../state/deviceHubPrefs";
 import { useDeviceStats, type LiveDeviceStats } from "../state/deviceStats";
 import { useStore } from "../state/store";
 import { Meter } from "../ui/charts";
+import { PageField } from "../ui/AsciiBackdrop";
 import { DeviceIcon } from "../ui/DeviceIcon";
-import { Modal } from "../ui/Modal";
+import { HubModal } from "../ui/HubModal";
 import { Switch } from "../ui/Switch";
+import { useScrollEdges } from "../ui/useScrollEdges";
 import { DockerTab } from "./DockerTab";
 import { HubLoading } from "./HubStates";
 import { formatDuration, formatInterval, formatPercent, memoryPercent, OS_LABEL } from "./hubFormat";
@@ -48,7 +50,7 @@ const RailItem = memo(function RailItem({ device, selected, onSelect }: { device
   const memory = latest ? memoryPercent(latest) : null;
   return <button type="button" role="option" aria-selected={selected} tabIndex={selected ? 0 : -1} data-device={device.id}
     className={`dh-rail-item ${selected ? "is-selected" : ""}`} onClick={() => onSelect(device.id)}>
-    <span className="dh-rail-icon"><DeviceIcon device={device} size={16} /></span>
+    <span className="dh-rail-icon"><DeviceIcon device={device} size={19} /></span>
     <span className="dh-rail-body">
       <span className="dh-rail-name">
         <span className="dh-rail-label" title={device.name}>{device.name}</span>
@@ -68,14 +70,15 @@ function Rail({ devices, selectedId, onSelect }: { devices: readonly Device[]; s
   const list = useRef<HTMLDivElement>(null);
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = devices.findIndex(device => device.id === selectedId);
-    const next = event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? devices.length - 1 : null;
+    // Left and right too: a narrow window lists the devices side by side.
+    const next = event.key === "ArrowDown" || event.key === "ArrowRight" ? index + 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? devices.length - 1 : null;
     if (next === null || !devices.length) return;
     event.preventDefault();
     const target = devices[(next + devices.length) % devices.length];
     onSelect(target.id);
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-device="${CSS.escape(target.id)}"]`)?.focus());
   };
-  return <div className="dh-rail" ref={list} role="listbox" aria-label="Devices" aria-orientation="vertical" onKeyDown={onKey}>
+  return <div className="dh-rail" ref={list} role="listbox" aria-label="Devices" onKeyDown={onKey}>
     {devices.map(device => <RailItem key={device.id} device={device} selected={device.id === selectedId} onSelect={onSelect} />)}
   </div>;
 }
@@ -88,7 +91,7 @@ function Header({ device, feed }: { device: Device; feed: LiveDeviceStats }) {
     ? [OS_LABEL[latest.os], latest.hostname, `up ${formatDuration(latest.uptime)}`]
     : [device.id === THIS_MAC.id ? "This device" : deviceHost(device)];
   return <div className="dh-head">
-    <span className="dh-head-icon"><DeviceIcon device={device} size={22} /></span>
+    <span className="dh-head-icon"><DeviceIcon device={device} size={38} /></span>
     <div className="dh-head-copy">
       <h2 title={device.name}>{device.name}</h2>
       <p>{facts.map((fact, index) => <span key={index}>{fact}</span>)}</p>
@@ -113,6 +116,8 @@ function Header({ device, feed }: { device: Device; feed: LiveDeviceStats }) {
 
 function Tabs({ tab, onChange }: { tab: DeviceHubTab; onChange: (tab: DeviceHubTab) => void }) {
   const list = useRef<HTMLDivElement>(null);
+  useScrollEdges(list);
+  useEffect(() => { list.current?.querySelector(`#dh-tab-${tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [tab]);
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = DEVICE_HUB_TABS.indexOf(tab);
     const last = DEVICE_HUB_TABS.length - 1;
@@ -135,7 +140,7 @@ function Tabs({ tab, onChange }: { tab: DeviceHubTab; onChange: (tab: DeviceHubT
 
 function TabContent({ tab, device, feed }: { tab: DeviceHubTab; device: Device; feed: LiveDeviceStats }) {
   switch (tab) {
-    case "overview": return <OverviewTab device={device} feed={feed} />;
+    case "overview": return <OverviewTab device={device} feed={feed} onAllSessions={() => useDeviceHub.getState().setTab("sessions")} />;
     case "sessions": return <SessionsTab device={device} />;
     case "monitor": return <MonitorTab device={device} feed={feed} />;
     case "processes": return <ProcessesTab device={device} />;
@@ -155,10 +160,11 @@ export function DevicesHub() {
   const feed = useDeviceStats(device.id, host, tab === "overview" || tab === "monitor");
   const { closeHub, setDevice, setTab } = useDeviceHub.getState();
 
-  return <Modal open onClose={closeHub} title="Devices" icon={Server} size="xl" className="dh-modal">
+  return <HubModal onClose={closeHub} title="Devices" icon={Server} className="dh-modal">
     <div className="dh">
       <Rail devices={devices} selectedId={device.id} onSelect={setDevice} />
       <div className="dh-main">
+        <PageField theme="graphite" seed={61} quiet />
         <Header device={device} feed={feed} />
         <Tabs tab={tab} onChange={setTab} />
         <div className="dh-panel" role="tabpanel" id="dh-tabpanel" aria-labelledby={`dh-tab-${tab}`} key={`${device.id}:${tab}`}>
@@ -166,5 +172,5 @@ export function DevicesHub() {
         </div>
       </div>
     </div>
-  </Modal>;
+  </HubModal>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { CaseSensitive, FileText, Loader2, Regex, TextSearch } from "lucide-react";
+import { CaseSensitive, FileText, ListFilter, Loader2, Regex, TextSearch } from "lucide-react";
 import { searchCode, type CodeSearchResult } from "../serverApi";
 import { IS_MAC } from "../shortcuts";
 import { PickerFrame, RangedText } from "./PickerFrame";
@@ -10,10 +10,14 @@ export interface SearchOptions {
   query: string;
   caseSensitive: boolean;
   regex: boolean;
+  /** Whether `files` is shown and applied; its text stays while it is not. */
+  filtering: boolean;
+  files: string;
 }
 
 const DEBOUNCE_MS = 220;
 const MIN_QUERY = 2;
+const MAX_FILTER = 512;
 const ALT = IS_MAC ? "⌥" : "Alt+";
 
 // A regular expression the browser refuses, worded for the status line.
@@ -44,6 +48,7 @@ export function ProjectSearch({ host, root, options, onOptions, onOpen, onClose 
 
   const query = options.query.trim() ? options.query : "";
   const invalid = regexError(options);
+  const files = options.filtering ? options.files.trim() : "";
   useEffect(() => {
     const request = ++latest.current;
     if (query.length < MIN_QUERY || invalid) {
@@ -55,13 +60,13 @@ export function ProjectSearch({ host, root, options, onOptions, onOpen, onClose 
     const controller = new AbortController();
     setPending(true);
     const timer = setTimeout(() => {
-      searchCode({ root, host, query, caseSensitive: options.caseSensitive, regex: options.regex }, controller.signal)
+      searchCode({ root, host, query, caseSensitive: options.caseSensitive, regex: options.regex, ...(files ? { files } : {}) }, controller.signal)
         .then((next) => { if (request === latest.current) { setResult(next); setError(null); setCursor(0); } })
         .catch((cause: unknown) => { if (request === latest.current && !controller.signal.aborted) { setResult(null); setError(cause instanceof Error ? cause.message : "Search is unavailable"); } })
         .finally(() => { if (request === latest.current && !controller.signal.aborted) setPending(false); });
     }, DEBOUNCE_MS);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [root, host, query, options.caseSensitive, options.regex, invalid]);
+  }, [root, host, query, options.caseSensitive, options.regex, files, invalid]);
 
   // Matches are the selectable rows; file headings only group them.
   const flat = useMemo(() => (result?.files ?? []).flatMap((file) => file.matches.map((match) => ({ file: file.path, match }))), [result]);
@@ -71,12 +76,13 @@ export function ProjectSearch({ host, root, options, onOptions, onOpen, onClose 
     const row = flat[index];
     if (row && result) onOpen(joinRoot(result.root, row.file), row.match.line);
   };
-  const toggle = (key: "caseSensitive" | "regex") => onOptions({ ...options, [key]: !options[key] });
-  // Alt+C and Alt+R flip the options without leaving the field.
+  const toggle = (key: "caseSensitive" | "regex" | "filtering") => onOptions({ ...options, [key]: !options[key] });
+  // Alt+C, Alt+R and Alt+F flip the options without leaving the field.
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (!event.altKey || event.metaKey || event.ctrlKey) return false;
     if (event.code === "KeyC") { toggle("caseSensitive"); return true; }
     if (event.code === "KeyR") { toggle("regex"); return true; }
+    if (event.code === "KeyF") { toggle("filtering"); return true; }
     return false;
   };
 
@@ -102,7 +108,8 @@ export function ProjectSearch({ host, root, options, onOptions, onOpen, onClose 
       count={flat.length}
       cursor={current}
       onCursor={setCursor}
-      onPick={open}
+      // Enter waits for the query's own results; the rows still shown belong to the one before.
+      onPick={(index) => { if (!pending) open(index); }}
       onClose={onClose}
       onKey={onKey}
       listId={listId}
@@ -118,7 +125,15 @@ export function ProjectSearch({ host, root, options, onOptions, onOpen, onClose 
           title={`Use regular expression (${ALT}R)`} aria-label="Use regular expression" onMouseDown={(event) => event.preventDefault()} onClick={() => toggle("regex")}>
           <Regex size={15} aria-hidden="true" />
         </button>
+        <button type="button" className={`tile-btn code-picker-toggle ${options.filtering ? "tile-btn-on" : ""}`} aria-pressed={options.filtering}
+          title={`Choose which files to search (${ALT}F)`} aria-label="Choose which files to search" onMouseDown={(event) => event.preventDefault()} onClick={() => toggle("filtering")}>
+          <ListFilter size={15} aria-hidden="true" />
+        </button>
       </>}
+      filter={options.filtering ? {
+        label: "Files to search", placeholder: "Files to search: src, *.ts, !*.test.ts", value: options.files, maxLength: MAX_FILTER,
+        onChange: (value) => onOptions({ ...options, files: value }),
+      } : undefined}
     >
       {(result?.files ?? []).map((file) => {
         const slash = file.path.lastIndexOf("/");
@@ -153,7 +168,7 @@ export function ProjectSearch({ host, root, options, onOptions, onOpen, onClose 
         );
       })}
       {result && !pending && !result.files.length ? (
-        <div className="cmdk-empty" role="status">Nothing in this folder matches “{query}”.</div>
+        <div className="cmdk-empty" role="status">{files ? <>Nothing in the files you chose matches “{query}”.</> : <>Nothing in this folder matches “{query}”.</>}</div>
       ) : null}
     </PickerFrame>
   );

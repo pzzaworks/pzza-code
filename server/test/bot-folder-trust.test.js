@@ -135,6 +135,19 @@ test("a pick holds for that folder only", async () => {
   assert.deepEqual(state.pressed, []);
 });
 
+test("another account or agent in the same folder keeps the pick, another device does not", async () => {
+  const change = async (fields) => {
+    const { bots, state, add, quiet } = world();
+    const id = add({ trusted: true });
+    bots.handle("/bots/save", { id, name: "Nightwatch", agent: { id: "claude", mode: "default" }, host: "", cwd: FOLDER, memory: "keep", ...fields });
+    await bots.handle("/bots/open", { id });
+    await quiet();
+    return state.pressed;
+  };
+  assert.deepEqual(await change({ agent: { id: "claude", mode: "default", account: "/Users/dev/.claude-two" } }), ["Down", "Enter"]);
+  assert.deepEqual(await change({ host: "studio" }), []);
+});
+
 test("a session that stood at the question before a restart goes on when it is opened, saved or given work", async () => {
   const before = world();
   const id = before.add();

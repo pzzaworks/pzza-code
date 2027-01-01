@@ -17,9 +17,9 @@ function _createMdxContent(props) {
     children: [_jsxs(_components.p, {
       children: ["In PzzaCode, open ", _jsx(_components.strong, {
         children: "Agent usage"
-      }), " in the menu bar to see every Claude and Codex account's limits live, each with its reset time, plus tokens and cost per day. ", _jsx(_components.strong, {
+      }), " in the top bar to see every Claude and Codex account's limits live, each with its reset time, plus tokens and cost per day. ", _jsx(_components.strong, {
         children: "Show percentage"
-      }), " keeps the tightest limit in the menu bar while you work, so a reset never catches you mid-task."]
+      }), " keeps the tightest limit beside its icon while you work, so a reset never catches you mid-task."]
     }), "\n", _jsx(_components.h2, {
       id: "what-the-limits-are",
       children: "What the limits are"
@@ -35,7 +35,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(UsageDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Agent usage"
-      }), " in the menu bar. Accounts on your devices are found automatically. Each Claude and Codex account shows its plan and email, with a bar for ", _jsx(_components.strong, {
+      }), " in the top bar. Accounts on your devices are found automatically. Each Claude and Codex account shows its plan and email, with a bar for ", _jsx(_components.strong, {
         children: "5h"
       }), " and one for ", _jsx(_components.strong, {
         children: "Weekly"
@@ -47,7 +47,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Show percentage"
-      }), " keeps one limit visible in the menu bar. By default (", _jsx(_components.strong, {
+      }), " keeps one limit visible beside its icon. By default (", _jsx(_components.strong, {
         children: "Auto"
       }), ") it is the one with the highest usage; click the pin on any bar to keep that one instead."]
     }), "\n", _jsxs(_components.p, {

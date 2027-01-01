@@ -8,6 +8,8 @@ interface Props {
   onClick?: () => void;
   title?: string;
   active?: boolean;
+  /** For a button that opens a menu or panel: whether it is open now. */
+  expanded?: boolean;
   accent?: boolean;
   danger?: boolean;
   disabled?: boolean;
@@ -26,6 +28,7 @@ export function IconButton({
   onClick,
   title,
   active,
+  expanded,
   accent,
   danger,
   disabled,
@@ -47,6 +50,7 @@ export function IconButton({
       onClick={() => { if (!blocked) onClick?.(); }}
       title={title}
       aria-label={title}
+      aria-expanded={expanded}
       data-tour={tourId}
       disabled={blocked}
       aria-busy={loading}

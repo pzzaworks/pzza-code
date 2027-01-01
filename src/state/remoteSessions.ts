@@ -1,23 +1,29 @@
-import { create } from "zustand";
 import { useStore } from "./store";
 import { detectedKey, noteDetectedAgents } from "./sessionAgents";
+import { useRemoteFolders } from "./sessionFolders";
 import { notify } from "./notifications";
 import { deviceHost } from "../devices";
 import { fetchSessionActivity, fetchSessionLayout, restoreDeviceSessions, type SessionActivity, type SessionLayout } from "../serverApi";
 import { rowAgent } from "../ui/LiveSessionIcon";
 import { visibleInterval } from "../visibility";
-import { parseDeviceRecord, recordFrom, sessionsToRestore, type DeviceRecord } from "../remoteRestore";
+import { parseDeviceRecord, recordAfterRestore, recordFrom, sessionsToRestore, type DeviceRecord } from "../remoteRestore";
 
 // Keeps remote devices' sessions safe across a restart of the device, as the
 // local guard (sessionRefresh.ts) does for this Mac's terminal server: every
 // few seconds each enabled remote device's sessions, folders and agents are
 // recorded; when a device comes back with a new boot, the recorded sessions
 // it lost are created again and their agents continue their conversations.
-// Every app window runs this, so the work is done under one lock across them.
+// Every app window runs this, so each device is done under a lock across them,
+// and so is every change to the records they share.
 
 const KEY = "pzza.remote.sessions.v1";
 const TICK_MS = 15_000;
 const LOCK = "pzza-remote-session-guard";
+
+async function locked(name: string, work: () => void | Promise<void>): Promise<void> {
+  if (navigator.locks) await navigator.locks.request(name, work);
+  else await work();
+}
 
 function loadRecords(): Record<string, DeviceRecord> {
   try {
@@ -32,32 +38,33 @@ function loadRecords(): Record<string, DeviceRecord> {
   }
 }
 
-function saveRecord(host: string, record: DeviceRecord): void {
+const saveRecord = (host: string, record: DeviceRecord): Promise<void> => locked(LOCK, () => {
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...loadRecords(), [host]: record }));
   } catch {
     /* Storage full or unavailable: the next round tries again. */
   }
-}
+});
 
 // A removed device's record goes with it; a turned-off one keeps its record.
-function forgetRemovedDevices(hosts: ReadonlySet<string>): void {
+const forgetRemovedDevices = (hosts: ReadonlySet<string>): Promise<void> => locked(LOCK, () => {
   const records = loadRecords();
   const kept = Object.fromEntries(Object.entries(records).filter(([host]) => hosts.has(host)));
   if (Object.keys(kept).length === Object.keys(records).length) return;
   try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* Tried again next round. */ }
-}
-
-/** The folder each remote session is in, by "host::session", for snapshots of tiles opened without one. */
-export const useRemoteFolders = create<{ folders: Record<string, string> }>(() => ({ folders: {} }));
+});
 
 function noteFolders(host: string, layout: SessionLayout, rows: readonly SessionActivity[]): void {
-  const folders = Object.fromEntries(Object.entries(useRemoteFolders.getState().folders).filter(([key]) => !key.startsWith(`${host}::`)));
+  const known = useRemoteFolders.getState().folders;
+  const folders = Object.fromEntries(Object.entries(known).filter(([key]) => !key.startsWith(`${host}::`)));
   for (const session of layout.sessions) {
     const active = rows.find((row) => row.session === session.name && row.active)?.window;
     const path = (session.windows.find((window) => window.index === active) ?? session.windows[0])?.path;
     if (path) folders[detectedKey(host, session.name)] = path;
   }
+  // Every tile reads these: a round that found nothing new redraws nothing.
+  const keys = Object.keys(folders);
+  if (keys.length === Object.keys(known).length && keys.every((key) => known[key] === folders[key])) return;
   useRemoteFolders.setState({ folders });
 }
 
@@ -69,12 +76,11 @@ async function guardDevice(host: string, name: string): Promise<void> {
   const lost = sessionsToRestore(previous, layout, Date.now());
   if (lost.length && previous) {
     const result = await restoreDeviceSessions(host, lost).catch((error: unknown) => ({
-      restored: [] as string[], resumed: [] as string[], failed: lost.map((session) => ({ session: session.name, error: error instanceof Error ? error.message : "" })),
+      restored: [] as string[], resumed: [] as string[], failed: lost.map((session) => ({ session: session.name, error: error instanceof Error ? error.message : "", unreachable: true })),
     }));
-    // The old record moves to the new boot, so the same loss is never
-    // restored twice; the next round records what actually runs.
-    saveRecord(host, { ...previous, boot: layout.boot, at: Date.now() });
-    notifyRestored(name, result);
+    const again = result.failed.filter((item) => item.unreachable).map((item) => item.session);
+    await saveRecord(host, recordAfterRestore(previous, layout.boot, again, Date.now()));
+    notifyRestored(name, { ...result, failed: result.failed.filter((item) => !item.unreachable) });
     if (result.restored.length) {
       window.dispatchEvent(new CustomEvent("pzza:sessions-changed", { detail: { host } }));
       void useStore.getState().loadSessions().catch(() => {});
@@ -86,7 +92,7 @@ async function guardDevice(host: string, name: string): Promise<void> {
     noteDetectedAgents(host, rows, rowAgent);
     noteFolders(host, layout, rows);
   }
-  saveRecord(host, recordFrom(layout, rows, previous, rowAgent, Date.now()));
+  await saveRecord(host, recordFrom(layout, rows, previous, rowAgent, Date.now()));
 }
 
 function notifyRestored(device: string, result: { restored: string[]; resumed: string[]; failed: { session: string; error: string }[] }): void {
@@ -102,26 +108,23 @@ const list = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(
 
 /** Starts the remote session guard; returns its stop. */
 export function startRemoteSessionGuard(intervalMs = TICK_MS): () => void {
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      const devices = useStore.getState().activeDevices.filter((device) => deviceHost(device));
-      forgetRemovedDevices(new Set(useStore.getState().devices.map(deviceHost)));
-      if (!devices.length) return;
-      const work = async () => {
-        for (const device of devices) await guardDevice(deviceHost(device), device.name).catch(() => {});
-      };
-      // One window at a time does this; the others wait and then see the
-      // record already moved to the new boot.
-      if (navigator.locks) await navigator.locks.request(LOCK, work);
-      else await work();
-    } finally {
-      running = false;
-    }
+  // Each device on its own: one that does not answer holds back no other.
+  const running = new Set<string>();
+  const guard = async (host: string, name: string) => {
+    if (running.has(host)) return;
+    running.add(host);
+    // One window at a time does this; the others wait and then see the
+    // record already moved to the new boot.
+    try { await locked(`${LOCK}:${host}`, () => guardDevice(host, name)); }
+    catch { /* Tried again next round. */ }
+    finally { running.delete(host); }
   };
-  void tick();
-  return visibleInterval(() => void tick(), intervalMs);
+  const tick = () => {
+    const { devices, activeDevices } = useStore.getState();
+    void forgetRemovedDevices(new Set(devices.map(deviceHost)));
+    for (const device of activeDevices) if (deviceHost(device)) void guard(deviceHost(device), device.name);
+  };
+  tick();
+  return visibleInterval(tick, intervalMs);
 }
 

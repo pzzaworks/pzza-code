@@ -32,11 +32,13 @@ function _createMdxContent(props) {
         children: "Merge"
       }), " asks you to confirm first, then runs ", _jsx(_components.code, {
         children: "git merge --no-ff"
-      }), " in the main checkout of the repository. The main checkout must be on the base branch with no uncommitted changes. Nothing is pushed, and if the merge conflicts it is aborted and the base stays as it was."]
+      }), " in the main checkout of the repository. The main checkout must be on the base branch with no uncommitted changes. Nothing is pushed, and if the merge conflicts it is aborted and the base stays as it was. ", _jsx(_components.strong, {
+        children: "Ask the agent to resolve"
+      }), " then sends the conflict to the agent working in that worktree: it merges the base into its branch, resolves the files and commits, and you merge again."]
     }), "\n", _jsx(_components.p, {
       children: "Before either one runs, PzzaCode checks that the agent is idle, that no approval prompt is waiting and that the worktree has nothing uncommitted. If something is in the way, a dialog tells you what. When it works, the button turns into a check mark for a moment."
     }), "\n", _jsx(_components.p, {
-      children: "The same actions sit on each row of a session's Worktrees dialog. For a worktree that a task started, they open that task's land checks in the task window instead, so the task records how it landed."
+      children: "The same actions sit on each row of a session's Worktrees dialog. For a worktree that a task started, they open that task's land checks in Tasks instead, so the task records how it landed."
     })]
   });
 }

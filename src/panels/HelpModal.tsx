@@ -184,14 +184,11 @@ export function HelpContent({ topic, request, onNavigate }: { topic: HelpTopic; 
   const muted = useRootProperty("--muted");
   const page = helpPage(topic);
   const Content = DOCS_CONTENT[helpSlug(topic)];
-  const section = sectionOf(topic);
   const index = HELP_ORDER.indexOf(topic);
   const prev = HELP_ORDER[index - 1];
   const next = HELP_ORDER[index + 1];
-  const position = section.topics.findIndex((id) => id === topic);
   const go = (target: HelpTopic) => { paged.current = true; onNavigate(target); };
   return <article className="help-article" key={topic} data-help-topic={topic} ref={article}>
-    <span className="help-crumb">{section.label} · {position + 1} of {section.topics.length}</span>
     <div className="help-article-head" tabIndex={-1} ref={head}>
       <div>
         <h3>{page.title}</h3>

@@ -39,6 +39,27 @@
 .ascii-backdrop-scrim.is-dim {
   background: color-mix(in srgb, var(--scrim-ground) 74%, transparent);
 }
+.ascii-backdrop:has(> .is-even) .h-ascii { opacity: 0.32; }
+.ascii-backdrop:has(> .is-fade) .h-ascii { opacity: 0.72; mask-image: linear-gradient(#000 35%, transparent); }
+/* The field is drawn for a dark ground; on a light one it is only a trace. */
+:root[data-appearance="light"] .ascii-backdrop:has(> :is(.is-even, .is-fade)) .h-ascii { opacity: 0.11; }
+
+/* PageField: behind the page's content, in front of its ground. */
+.page-field { position: absolute; inset: 0 0 auto; z-index: -1; height: 190px; pointer-events: none; }
+/* Where the page begins with words right away, the field keeps back from them. */
+.page-field.is-quiet { opacity: 0.42; mask-image: linear-gradient(to right, rgb(0 0 0 / 22%) 25%, #000 75%); }
+:has(> .page-field), .settings-hub-content:has(.page-field) { position: relative; isolation: isolate; }
+/* What is written in a field never stands on the pattern itself: it is frosted there. */
+:has(> .page-field) :is(.as-search, .dh-search, .tw-prompt, .field-input, .input, .cselect:not(.as-pick)) {
+  --refresh-blur: 12px;
+  --refresh-saturate: 100%;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  animation: glass-refresh 1s linear infinite;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :has(> .page-field) :is(.as-search, .dh-search, .tw-prompt, .field-input, .input, .cselect:not(.as-pick)) { background: var(--opaque-surface-alt); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 
 /* Above everything, setup included, for its 1.4s; it never takes the pointer. */
 .app-intro {

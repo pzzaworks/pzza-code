@@ -1,10 +1,10 @@
-import { Change, diff } from "@codemirror/merge";
+import { Change, diff, presentableDiff } from "@codemirror/merge";
 
 // A line-first diff for the Changes view. CodeMirror's own diff compares
 // characters, which takes seconds on a large, heavily edited file and blocks
 // the window meanwhile. Here every distinct line becomes one character, the
 // same diff runs over those (a few thousand instead of a few hundred thousand),
-// and only small changed blocks are then compared character by character to
+// and only small changed blocks are then compared word by word to
 // mark the words that changed.
 
 // Blocks up to this size get word-level detail; larger ones show as whole lines.
@@ -43,7 +43,10 @@ export function lineHunks(a: string, b: string): Array<{ a: [number, number]; b:
   const encodedA = encode(linesA, ids);
   const encodedB = encodedA === null ? null : encode(linesB, ids);
   if (encodedA === null || encodedB === null) return null;
-  return diff(encodedA, encodedB, LIMITS).map((change) => ({ a: [change.fromA, change.toA], b: [change.fromB, change.toB] }));
+  return diff(encodedA, encodedB, LIMITS)
+    // The diff can hold a block without a line on either side.
+    .filter((change) => change.toA > change.fromA || change.toB > change.fromB)
+    .map((change) => ({ a: [change.fromA, change.toA], b: [change.fromB, change.toB] }));
 }
 
 export function lineDiff(a: string, b: string): readonly Change[] {
@@ -68,7 +71,7 @@ export function lineDiff(a: string, b: string): readonly Change[] {
       toB = b.length;
     }
     if (toA - fromA + (toB - fromB) <= REFINE_CHARS && toA > fromA && toB > fromB) {
-      for (const inner of diff(a.slice(fromA, toA), b.slice(fromB, toB), LIMITS)) {
+      for (const inner of presentableDiff(a.slice(fromA, toA), b.slice(fromB, toB), LIMITS)) {
         changes.push(new Change(fromA + inner.fromA, fromA + inner.toA, fromB + inner.fromB, fromB + inner.toB));
       }
     } else {

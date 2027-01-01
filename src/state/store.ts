@@ -1,5 +1,6 @@
 import { lastWorkedTile } from "./lastWorked";
 import { create } from "zustand";
+import { editorOpen, webPage } from "../grid/pageAddress";
 import { DEFAULT_THEME_ID, migrateThemeId, themeById } from "../theme/themes";
 import {
   loadConnection,
@@ -104,15 +105,14 @@ export const fileTilePath = (tile: FileTile): string => tile.folder ?? tile.file
 export const fileTileFolder = (tile: FileTile): string => tile.folder ?? fileFolder(tile.file);
 export const isSessionTile = (tile: Tile): tile is Session => tile.kind !== "file";
 /**
- * The folder a tile works in now: a window tile's own folder, else the
- * connected device's live session folder (`sessionPaths`, by session name),
- * else the folder it was opened in. The opening cwd never follows a later cd,
- * so it only fills in when the live folder is unknown (another device, or not
- * listed yet).
+ * The folder a tile works in now: a window tile's own folder, else its
+ * session's live folder (`sessionPaths`, see sessionFolders.ts), else the
+ * folder it was opened in. The opening cwd never follows a later cd, so it
+ * only fills in when the live folder is unknown (not listed yet).
  */
 export function tileFolder(tile: Tile, sessionPaths: ReadonlyMap<string, string>): string | undefined {
   if (isFileTile(tile)) return fileTileFolder(tile);
-  const live = tile.path ?? (tile.host ? undefined : sessionPaths.get(tile.session ?? tile.name));
+  const live = tile.path ?? sessionPaths.get((tile.host ? `${tile.host}::` : "") + (tile.session ?? tile.name));
   if (live?.startsWith("/")) return live;
   return tile.cwd?.startsWith("/") ? tile.cwd : undefined;
 }
@@ -177,9 +177,13 @@ function transparencyOptions(value: Partial<TransparencyOptions>): TransparencyO
 }
 const THEME_KEY = "pzza.theme";
 const FONT_KEY = "pzza.fontSize";
+/** Terminal font size in px. */
+export const FONT_SIZE = { min: 9, max: 20, default: 13 } as const;
+const clampFontSize = (value: number) => Math.max(FONT_SIZE.min, Math.min(FONT_SIZE.max, Math.round(value)));
 const CURSOR_KEY = "pzza.cursorBlink";
 const OSC52_KEY = "pzza.osc52Clipboard";
 const COPY_ON_SELECT_KEY = "pzza.copyOnSelect";
+const OPTION_AS_META_KEY = "pzza.optionAsMeta";
 const SCROLLBAR_KEY = "pzza.terminalScrollbar";
 const IDLE_SHADE_KEY = "pzza.idleShade";
 const TILE_USAGE_ITEMS_KEY = "pzza.tileUsage.items";
@@ -326,6 +330,7 @@ function parseTileCode(value: unknown): TileCode | undefined {
     ...(typeof value.path === "string" ? { path: value.path } : {}),
     ...(value.view === "changes" ? { view: "changes" as const } : {}),
     ...(value.tree === false ? { tree: false as const } : {}),
+    ...(value.page === "" ? { page: "" } : webPage(value.page) ? { page: webPage(value.page) ?? "" } : {}),
   };
 }
 
@@ -444,6 +449,10 @@ function withEditorTile(state: ConsoleState, tile: FileTile, workspaceId: string
 async function listSessions(conn: Connection): Promise<RemoteSession[]> {
   return HAS_TAURI ? listRemoteSessions(conn) : fetchSessions();
 }
+// Loads can overlap and answer in any order: how many were started, and which
+// of them the lists show.
+let sessionLoads = 0;
+let shownSessionLoad = 0;
 
 interface ConsoleState {
   semiTransparent: boolean;
@@ -581,6 +590,9 @@ interface ConsoleState {
   // Copy terminal text as soon as it is selected with the mouse (or Select all).
   copyOnSelect: boolean;
   setCopyOnSelect: (v: boolean) => void;
+  /** Option is the terminal's Meta key instead of typing the layout's symbols (Mac). */
+  optionAsMeta: boolean;
+  setOptionAsMeta: (v: boolean) => void;
   // A scrollbar on each session for its tmux history. Off by default.
   terminalScrollbar: boolean;
   setTerminalScrollbar: (v: boolean) => void;
@@ -620,7 +632,6 @@ interface ConsoleState {
   togglePorts: () => void;
 
   allSessions: RemoteSession[];
-  allWindows: RemoteWindow[];
   tiles: Tile[];
   activeId: string | null;
   refreshing: boolean;
@@ -671,7 +682,12 @@ interface ConsoleState {
   setTileCodeRoot: (id: string, root: string) => void;
   setTileCodePath: (id: string, path: string) => void;
   closeTileFile: (id: string) => void;
+  /** Opens the tile's editor on a folder, and on a file of it. */
+  openTileFile: (id: string, root: string, path?: string) => void;
   setTileCodeView: (id: string, view: TileCodeView) => void;
+  /** Shows a served page where the editor opens; an empty one waits for the session's server. */
+  openTilePage: (id: string, page: string) => void;
+  closeTilePage: (id: string) => void;
   /** Shows or hides the editor's left pane (file tree or changes). */
   setTileCodeTree: (id: string, open: boolean) => void;
   /** Opens the tile's editor (rooted at its current folder, else `folder`) on
@@ -701,6 +717,7 @@ export interface TileCode {
   path?: string;
   view?: TileCodeView; // left pane: absent means "files"
   tree?: false; // left pane hidden; absent means shown
+  page?: string; // a served page is shown in the editor's place; empty while none is chosen
 }
 
 export type TileCodeView = "files" | "changes";
@@ -1135,6 +1152,12 @@ export const useStore = create<ConsoleState>((set, get) => ({
       const tileCode = rekey(state.tileCode);
       const tileSpan = mapSpans(state.tileSpan, rekey);
       const tileUsageItems = rekey(state.tileUsageItems);
+      // Auto compact is kept per device and session (autoCompactKey).
+      const compactKey = (session: string) => `${host}\n${session}\n`;
+      const tileUsageAutoCompact = Object.fromEntries(Object.entries(state.tileUsageAutoCompact)
+        .filter(([key]) => !key.startsWith(compactKey(newName)))
+        .map(([key, percent]) => [key.startsWith(compactKey(oldName)) ? compactKey(newName) + key.slice(compactKey(oldName).length) : key, percent]));
+      persist(TILE_USAGE_AUTO_COMPACT_KEY, tileUsageAutoCompact);
       persist(TILE_USAGE_ITEMS_KEY, tileUsageItems);
       persist(TILES_KEY, tiles);
       persist(TILETITLES_KEY, tileTitles);
@@ -1144,7 +1167,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       persist(TILECODE_KEY, tileCode);
       persist(TILESPAN_KEY, tileSpan);
       return {
-        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan, tileUsageItems,
+        tiles, tileTitles, sessionWs, hiddenTiles, detachedTiles, tileCode, tileSpan, tileUsageItems, tileUsageAutoCompact,
         tileObserved: rekey(state.tileObserved), changesReveal: rekey(state.changesReveal),
         fullTiles: Object.fromEntries(Object.entries(state.fullTiles).map(([workspaceId, id]) => [workspaceId, renamedId(id)])),
         activeId: state.activeId !== null ? renamedId(state.activeId) : null,
@@ -1231,9 +1254,9 @@ export const useStore = create<ConsoleState>((set, get) => ({
     set((state) => ({ workspaceColumns, refreshNonce: state.refreshNonce + 1 }));
   },
 
-  fontSize: loadValid(FONT_KEY, (value) => (finite(value) ? Math.max(9, Math.min(20, Math.round(value))) : undefined), 13),
+  fontSize: loadValid(FONT_KEY, (value) => (finite(value) ? clampFontSize(value) : undefined), FONT_SIZE.default),
   setFontSize: (n) => {
-    const clamped = Math.max(9, Math.min(20, n));
+    const clamped = clampFontSize(n);
     persist(FONT_KEY, clamped);
     set({ fontSize: clamped });
   },
@@ -1265,6 +1288,11 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setCopyOnSelect: (v) => {
     persist(COPY_ON_SELECT_KEY, v);
     set({ copyOnSelect: v });
+  },
+  optionAsMeta: loadValid(OPTION_AS_META_KEY, bool, false),
+  setOptionAsMeta: (v) => {
+    persist(OPTION_AS_META_KEY, v);
+    set({ optionAsMeta: v });
   },
   terminalScrollbar: loadValid(SCROLLBAR_KEY, bool, false),
   setTerminalScrollbar: (v) => {
@@ -1304,13 +1332,13 @@ export const useStore = create<ConsoleState>((set, get) => ({
   togglePorts: () => set((s) => ({ showPorts: !s.showPorts })),
 
   allSessions: [],
-  allWindows: [],
   tiles: uniqueById(loadValid(TILES_KEY, listOf(parseTile), [])).filter(tile => isFileTile(tile) || (tile.session ?? tile.name) !== QUICK_CHAT_SESSION),
   activeId: null,
   refreshing: false,
   refreshNonce: 0,
 
   loadSessions: async () => {
+    const load = ++sessionLoads;
     // Read before anything below saves the tiles. A saved empty list is a
     // canvas the user cleared, not a first run.
     const firstRun = localStorage.getItem(TILES_KEY) === null;
@@ -1318,7 +1346,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     try {
       // Retry a few times: the devbox server may be briefly unreachable (e.g.
       // autoforward still catching up), and a single failed fetch must not
-      // leave the sidebar stuck on "no sessions".
+      // leave the list stuck on "no sessions".
       let all: RemoteSession[] | null = null;
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
@@ -1329,6 +1357,9 @@ export const useStore = create<ConsoleState>((set, get) => ({
         }
       }
       if (all === null) return; // keep whatever was shown before
+      // A load started later has answered already: this list is older.
+      if (load < shownSessionLoad) return;
+      shownSessionLoad = load;
 
       // Quick Chat owns its terminal in the dropdown, outside the workspace grid.
       all = all.filter(session => session.name !== QUICK_CHAT_SESSION);
@@ -1337,7 +1368,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       if (!HAS_TAURI) {
         try {
           const wins = (await fetchWindows()).filter(window => window.session !== QUICK_CHAT_SESSION);
-          set({ allWindows: wins });
+          if (load < shownSessionLoad) return;
 
           // One-time: surface the extra windows of multi-window sessions
           // (agent codex/claude tabs) as their own tiles.
@@ -1379,7 +1410,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
       }
       if (get().tiles.some(untiedWindowTile)) void get().recordWindowIds();
     } finally {
-      set({ refreshing: false });
+      if (load === sessionLoads) set({ refreshing: false });
     }
   },
 
@@ -1455,7 +1486,7 @@ export const useStore = create<ConsoleState>((set, get) => ({
     }));
   },
 
-  closeTile: (id) =>
+  closeTile: (id) => {
     set((state) => {
       const tiles = state.tiles.filter((t) => t.id !== id);
       // Only a tile on screen takes over: becoming active marks a tile's
@@ -1467,7 +1498,8 @@ export const useStore = create<ConsoleState>((set, get) => ({
       const tileObserved = { ...state.tileObserved };
       delete tileObserved[id];
       return { tiles, activeId, tileObserved, fullTiles: withoutFullTiles(state.fullTiles, [id]), refreshNonce: state.refreshNonce + 1 };
-    }),
+    });
+  },
 
   openFileTile: (file, root, workspaceId, host) => {
     const target = editorTileTarget(file, host);
@@ -1569,13 +1601,13 @@ export const useStore = create<ConsoleState>((set, get) => ({
         if (entry.hidden) hidden.add(entry.id);
         else hidden.delete(entry.id);
         // A snapshot without a view restores the file tree, not whatever view is showing now.
-        tileCode[entry.id] = entry.code ? { ...tileCode[entry.id], ...entry.code, view: entry.code.view } : { ...tileCode[entry.id], open: false, path: undefined };
+        tileCode[entry.id] = entry.code ? { ...tileCode[entry.id], ...entry.code, view: entry.code.view, page: entry.code.page } : { ...tileCode[entry.id], open: false, path: undefined, page: undefined };
       }
       const tileSpan = { ...state.tileSpan };
       if (Object.keys(spans).length) tileSpan[workspaceId] = spans;
       else delete tileSpan[workspaceId];
       const hiddenTiles = [...hidden];
-      const workspaceColumns = layout.columns ? { ...state.workspaceColumns, [workspaceId]: layout.columns } : state.workspaceColumns;
+      const workspaceColumns = layout.columns !== undefined ? { ...state.workspaceColumns, [workspaceId]: layout.columns } : state.workspaceColumns;
       persist(TILES_KEY, tiles);
       persist(TILESPAN_KEY, tileSpan);
       persist(TILETITLES_KEY, tileTitles);
@@ -1606,14 +1638,29 @@ export const useStore = create<ConsoleState>((set, get) => ({
     })),
 
   tileCode: loadValid(TILECODE_KEY, recordOf(parseTileCode), {}),
+  openTilePage: (id, page) =>
+    set((state) => {
+      const cur = state.tileCode[id];
+      const tileCode = { ...state.tileCode, [id]: { ...cur, open: true, layout: cur?.layout ?? "side-by-side", path: undefined, page: webPage(page) ?? "" } satisfies TileCode };
+      persist(TILECODE_KEY, tileCode);
+      return { tileCode, activeId: id };
+    }),
+  closeTilePage: (id) =>
+    set((state) => {
+      const cur = state.tileCode[id];
+      if (!cur || cur.page === undefined) return {};
+      const tileCode = { ...state.tileCode, [id]: { ...cur, open: false, page: undefined } };
+      persist(TILECODE_KEY, tileCode);
+      return { tileCode, activeId: id };
+    }),
   toggleTileCode: (id, defaultRoot) =>
     set((state) => {
       const cur = state.tileCode[id];
-      const opening = !cur?.open;
+      const opening = !editorOpen(cur);
       // Closing the editor also closes the file that was open in it; reopening
       // starts back at the folder tree with nothing selected.
       const next: TileCode = opening
-        ? { ...cur, open: true, layout: cur?.layout ?? "side-by-side", root: cur?.root ?? defaultRoot, path: undefined, view: undefined }
+        ? { ...cur, open: true, layout: cur?.layout ?? "side-by-side", root: cur?.root ?? defaultRoot, path: undefined, view: undefined, page: undefined }
         : { ...cur, open: false, layout: cur?.layout ?? "side-by-side", root: cur?.root, path: undefined };
       const tileCode = { ...state.tileCode, [id]: next };
       persist(TILECODE_KEY, tileCode);
@@ -1638,14 +1685,14 @@ export const useStore = create<ConsoleState>((set, get) => ({
   setTileCodeRoot: (id, root) =>
     set((state) => {
       const cur = state.tileCode[id] ?? { open: true };
-      const tileCode = { ...state.tileCode, [id]: { ...cur, open: true, root, path: undefined } };
+      const tileCode = { ...state.tileCode, [id]: { ...cur, open: true, root, path: undefined, page: undefined } };
       persist(TILECODE_KEY, tileCode);
       return { tileCode };
     }),
   setTileCodePath: (id, filePath) =>
     set((state) => {
       const cur = state.tileCode[id] ?? { open: true };
-      const tileCode = { ...state.tileCode, [id]: { ...cur, open: true, path: filePath } };
+      const tileCode = { ...state.tileCode, [id]: { ...cur, open: true, path: filePath, page: undefined } };
       persist(TILECODE_KEY, tileCode);
       return { tileCode, activeId: id };
     }),
@@ -1674,13 +1721,20 @@ export const useStore = create<ConsoleState>((set, get) => ({
       return { tileCode };
     }),
   changesReveal: {},
+  openTileFile: (id, root, path) =>
+    set((state) => {
+      const cur = state.tileCode[id];
+      const tileCode = { ...state.tileCode, [id]: { ...cur, open: true, layout: cur?.layout ?? "side-by-side", root, path, view: "files", page: undefined } satisfies TileCode };
+      persist(TILECODE_KEY, tileCode);
+      return { tileCode, activeId: id };
+    }),
   openTileChanges: (id, folder) =>
     set((state) => {
       const cur = state.tileCode[id];
       // An open editor keeps its file; a closed one opens like toggleTileCode.
-      const next: TileCode = cur?.open
+      const next: TileCode = cur && editorOpen(cur)
         ? { ...cur, root: cur.root || folder, view: "changes" }
-        : { ...cur, open: true, layout: cur?.layout ?? "side-by-side", root: cur?.root || folder, path: undefined, view: "changes" };
+        : { ...cur, open: true, layout: cur?.layout ?? "side-by-side", root: cur?.root || folder, path: undefined, view: "changes", page: undefined };
       const tileCode = { ...state.tileCode, [id]: next };
       persist(TILECODE_KEY, tileCode);
       return { tileCode, activeId: id, changesReveal: { ...state.changesReveal, [id]: (state.changesReveal[id] ?? 0) + 1 } };
@@ -1737,9 +1791,12 @@ export const useStore = create<ConsoleState>((set, get) => ({
   }
 })();
 
-// The app opens on the session that worked last in the workspace it shows.
+// The app opens on the session that worked last in the workspace it shows, or
+// its first one: with none, nothing takes the keyboard and commands about the
+// active tile are missing.
 {
   const state = useStore.getState();
-  const worked = lastWorkedTile(shownTileIds(state, state.activeWorkspaceId));
-  if (state.activeId === null && worked) useStore.setState({ activeId: worked });
+  const shown = shownTileIds(state, state.activeWorkspaceId);
+  const active = lastWorkedTile(shown) ?? shown[0];
+  if (state.activeId === null && active) useStore.setState({ activeId: active });
 }

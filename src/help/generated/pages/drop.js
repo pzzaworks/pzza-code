@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     p: "p",
     strong: "strong",
     ...props.components
@@ -12,12 +13,17 @@ function _createMdxContent(props) {
       children: ["Drag files or folders from Finder onto the terminal you want. While you hold them there, the window reads ", _jsx(_components.strong, {
         children: "Drop to paste the path of"
       }), " and the item's name (or how many items you have). Let go and their quoted paths are typed in, without Enter, ready for the agent to read. The terminal you dropped on becomes the active tile."]
-    }), "\n", _jsx(_components.p, {
-      children: "For a session on this Mac, the paths are used as they are, folders included. For a session on another device, the files are first copied to a private temporary folder there, and those paths are typed instead. If a drop fails, PzzaCode tells you why and removes its temporary copy."
+    }), "\n", _jsxs(_components.p, {
+      children: ["For a session on this Mac, the paths are used as they are, folders included. For a session on another device, the files are first copied to a private temporary folder there, and those paths are typed instead. While a longer copy runs, the tile shows it, with ", _jsx(_components.strong, {
+        children: "Cancel"
+      }), " to stop it. If a drop fails, PzzaCode tells you why and removes its temporary copy."]
     }), "\n", _jsxs(_components.p, {
       children: ["Copies to another device have limits: up to 8 files at once, 16 MB each and 32 MB in total, and no folders. Drop anywhere other than a terminal and the window reads ", _jsx(_components.strong, {
         children: "Drop to open"
-      }), " instead: each file opens straight away in a file tile, each folder in a folder tile. A drop over a dialog does nothing."]
+      }), " instead: each file opens straight away in a file tile, each folder in a folder tile. Dropped on the prompt box of a ", _jsx(_components.a, {
+        href: "/docs/new-session",
+        children: "new session"
+      }), ", a task or a bot, files are attached to that prompt. A drop anywhere else over a dialog does nothing."]
     })]
   });
 }

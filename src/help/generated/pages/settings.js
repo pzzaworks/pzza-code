@@ -13,9 +13,13 @@ function _createMdxContent(props) {
   if (!SettingsDemo) _missingMdxReference("SettingsDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(SettingsDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Settings opens over the grid from the gear in the menu bar, or with ", _jsx(Kbd, {
+      children: ["Settings opens from the gear in the top bar, or with ", _jsx(Kbd, {
         children: "⌘ ,"
-      }), ". On a Mac, the ", _jsx(_components.strong, {
+      }), "; ", _jsx(Kbd, {
+        children: "Esc"
+      }), " closes it. Type in ", _jsx(_components.strong, {
+        children: "Find a setting"
+      }), " to go straight to one: its page opens and its row lights up. On a Mac, the ", _jsx(_components.strong, {
         children: "View"
       }), " menu also jumps straight to Quick Chat, Notifications, Devices, Sync, Remote desktop and MCP. Sections are listed on the left; the open one folds out into its pages, and clicking it again folds them away."]
     }), "\n", _jsxs(_components.ul, {
@@ -30,6 +34,13 @@ function _createMdxContent(props) {
         children: [_jsx(_components.strong, {
           children: "Notifications"
         }), ": the activity history and your alert preferences."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Sounds"
+        }), ": what the app, your agents and notifications ", _jsx(_components.a, {
+          href: "/docs/notifications#sounds",
+          children: "sound like"
+        }), ", and how loud."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Quick Chat"

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, Bot as BotIcon, CalendarClock, Plus, X } from "lucide-react";
-import { Modal } from "../ui/Modal";
+import { HubModal } from "../ui/HubModal";
 import { SplitStage } from "../ui/SplitStage";
-import { useNow } from "../tasks/TaskParts";
-import type { Bot } from "./botApi";
+import { useNow } from "../ui/useNow";
+import type { Bot, BotRun } from "./botApi";
 import { moodOf } from "./botActions";
 import { BOT_RECIPES } from "./botRecipes";
 import { SOFT_COLORS } from "../../server/lib/bot-mascots.js";
@@ -11,33 +11,38 @@ import { BotFace, type BotMood } from "./BotFace";
 import { BotForm } from "./BotForm";
 import { BotPage } from "./BotPage";
 import { BotsToday } from "./BotsToday";
-import { activeRun, nextJob, useBots, useBotsUi } from "./botStore";
-import { untilWords } from "./botWords";
+import { activeRun, lastRun, nextJob, useBots, useBotsUi } from "./botStore";
+import { shortWhen, untilWords } from "./botWords";
 import { refreshTelegram, useTelegram } from "./telegram";
 import { TelegramMark, TelegramPage } from "./TelegramPage";
 import "../ui/SplitWindow.css";
 import "../tasks/Tasks.css";
 import "./Bots.css";
 
-// The Bots window: the crew on the left; beside it the day on a time line, one
-// bot with its orders, screen, schedule and past work, or the form that makes
-// one. Without a bot yet it opens on a few to start from.
+// The Bots window: the crew on the left; beside it the chat with one of them,
+// the calendar of all, or the form that makes one. Without a bot yet it opens
+// on a few to start from.
 
 export function BotsWindow() {
   const view = useBotsUi((state) => state.view);
   const problem = useBotsUi((state) => state.problem);
-  const { bots, loaded, error } = useBots();
-  const picked = view.kind === "bot" || view.kind === "edit" ? bots.find((bot) => bot.id === view.id) : undefined;
+  const { bots, runs, loaded, error } = useBots();
+  // Until one is picked: whoever needs you or works, then the one heard from last. It stays while the window is open.
+  const latest = useRef<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  if (!bots.some((bot) => bot.id === latest.current)) latest.current = [...bots].sort((a, b) => heardAt(runs, b) - heardAt(runs, a))[0]?.id ?? null;
+  const wanted = view.kind === "bot" || view.kind === "edit" ? view.id : view.kind === "crew" ? latest.current : null;
+  const picked = bots.find((bot) => bot.id === wanted);
   const main = view.kind === "new" ? <BotForm key="new" draft={view.draft} />
     : view.kind === "edit" && picked ? <BotForm key={picked.id} bot={picked} />
-    : view.kind === "bot" && picked ? <BotPage key={picked.id} bot={picked} draft={view.draft} />
+    : picked ? <BotPage key={picked.id} bot={picked} draft={view.kind === "bot" ? view.draft : undefined} inputRef={input} />
     : bots.length && view.kind === "telegram" ? <TelegramPage own={view.own} />
     : bots.length ? <BotsToday />
     : loaded ? <Welcome /> : <p className="usage-empty bots-waking">{error ?? "Waking the bots…"}</p>;
   return (
-    <Modal open onClose={() => useBotsUi.getState().close()} title="Bots" icon={BotIcon} size="xl" className="sw-modal bots-window">
+    <HubModal onClose={() => useBotsUi.getState().close()} title="Bots" icon={BotIcon} initialFocusRef={input} className="sw-modal bots-window">
       <div className="sw">
-        {bots.length ? <Crew bots={bots} selected={picked?.id} /> : null}
+        {bots.length ? <Crew bots={bots} selected={picked?.id} onPick={() => requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))} /> : null}
         <section className="sw-main" aria-label={picked?.name ?? "Bots"}>
           {main}
           {problem ?? (loaded ? error : null) ? (
@@ -50,13 +55,20 @@ export function BotsWindow() {
           ) : null}
         </section>
       </div>
-    </Modal>
+    </HubModal>
   );
 }
 
-function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | undefined }) {
+/** When there was last something new from a bot; one at work comes before all, one that asks before that. */
+function heardAt(runs: readonly BotRun[], bot: Bot): number {
+  const active = activeRun(runs, bot.id);
+  return active ? (active.state === "waiting" ? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER - 1) : lastRun(runs, bot.id)?.endedAt ?? 0;
+}
+
+/** `onPick`: a bot was clicked, and the next thing is to write to it; the keyboard stays in the list. */
+function Crew({ bots, selected, onPick }: { bots: readonly Bot[]; selected: string | undefined; onPick: () => void }) {
   const view = useBotsUi((state) => state.view.kind);
-  const today = view === "today" || view === "crew";
+  const today = view === "today";
   const { runs, jobs } = useBots();
   const { chats, pairing } = useTelegram();
   const troubled = chats.some((chat) => chat.problem);
@@ -78,6 +90,8 @@ function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | und
     const run = activeRun(runs, bot.id);
     if (run) return run.state === "waiting" ? "Needs you" : run.state === "starting" ? "Waking up" : "Working";
     if (bot.paused) return "Paused";
+    const said = lastRun(runs, bot.id)?.said;
+    if (said) return said;
     const next = nextJob(jobs, bot.id);
     return next?.nextAt ? `Wakes ${untilWords(next.nextAt, now)}` : "Asleep";
   };
@@ -93,10 +107,12 @@ function Crew({ bots, selected }: { bots: readonly Bot[]; selected: string | und
         </button>
         {bots.map((bot) => {
           const run = activeRun(runs, bot.id);
+          const heard = run ? null : lastRun(runs, bot.id)?.endedAt;
           return (
-            <button key={bot.id} type="button" className={`sw-item bot-row ${bot.id === selected ? "is-selected" : ""} ${run?.state === "waiting" ? "is-waiting" : ""}`} aria-current={bot.id === selected || undefined} onClick={() => go({ kind: "bot", id: bot.id })}>
+            <button key={bot.id} type="button" className={`sw-item bot-row ${bot.id === selected ? "is-selected" : ""} ${run?.state === "waiting" ? "is-waiting" : ""}`} aria-current={bot.id === selected || undefined} onClick={(event) => { go({ kind: "bot", id: bot.id }); if (event.detail) onPick(); }}>
               <span className="bot-row-face"><BotFace agent={bot.agent.id} mascot={bot.mascot} color={bot.color} mood={moodOf(run)} size={bot.mascot === "agent" ? 26 : 34} /></span>
               <span className="bot-row-name">{bot.name}</span>
+              {heard ? <time className="bot-row-time" dateTime={new Date(heard).toISOString()}>{shortWhen(heard, now)}</time> : null}
               <span className="bot-row-doing">{doing(bot)}</span>
             </button>
           );
@@ -129,7 +145,7 @@ function Welcome() {
       <div className="bots-welcome">
         <SplitStage seed={29}>
           <div className="bots-welcome-cast">
-            {crew.map(({ recipe, mood }) => <BotFace key={recipe.name} agent={recipe.agent} mascot={recipe.mascot} color={recipe.color} mood={mood} size={84} />)}
+            {crew.map(({ recipe, mood }) => <BotFace key={recipe.name} agent={recipe.agent} mascot={recipe.mascot} color={recipe.color} mood={mood} size={68} />)}
           </div>
           <h2>Give an agent a name and a job</h2>
           <p>A bot is an agent with its own session, folder and system prompt. Ask it now, set it for tonight, or have it come back every Monday.</p>

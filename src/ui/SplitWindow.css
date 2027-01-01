@@ -1,15 +1,9 @@
 /* A window split in two (Tasks, Bots): a rail of items on the left and the
    picked one on the right. On a narrow window one side shows at a time, and
    the item's back button returns to the rail. */
-.modal.sw-modal {
-  width: min(1180px, calc(100vw - 32px));
-  height: min(88vh, 840px);
-  max-height: calc(100vh - 32px);
-}
-.sw-modal > .modal-body { flex: 1; display: flex; min-height: 0; padding: 0; overflow: hidden; }
 .sw { container: split-window / inline-size; flex: 1; display: flex; min-width: 0; min-height: 0; }
 .sw-rail {
-  flex: 0 0 276px;
+  flex: 0 0 232px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -17,7 +11,11 @@
   background: color-mix(in srgb, var(--surface-alt) 30%, transparent);
 }
 .sw-rail-head { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 8px; }
-.sw-rail-head > .btn { width: 100%; }
+/* The first line of the list rather than a button over it. */
+.sw-rail-head > .btn { justify-content: flex-start; gap: 10px; width: 100%; height: 38px; padding-inline: 11px; border-color: transparent; background: transparent; }
+:root[data-appearance="light"] .sw-rail-head > .btn:not(:disabled) { border-color: transparent; background: transparent; }
+:root .sw-rail-head > .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, transparent); }
+:root .sw-rail-head > .btn.btn-on:not(:disabled) { border-color: transparent; color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .sw-rail-list { flex: 1; min-height: 0; padding: 0 8px 12px; overflow-y: auto; }
 .sw-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .sw-main > .cp { min-height: 0; }
@@ -52,7 +50,7 @@
   transition: background 0.12s, border-color 0.12s;
 }
 .sw-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.sw-item.is-selected { border-color: var(--hairline); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.sw-item.is-selected { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .sw-item:focus-visible, .sw-section-title button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 
 .icon-btn.sw-back { display: none; width: 26px; height: 26px; flex: 0 0 auto; }
@@ -68,35 +66,32 @@
   box-shadow: var(--surface-shadow);
   color: var(--text);
 }
+:root[data-transparency="on"] .sw-notice > * { background: var(--glass-bg-strong); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 
 /* The banner: the live field, with who works here standing at its foot (SplitStage). */
-.sw-stage { position: relative; display: flex; align-items: flex-end; gap: 18px; min-height: 168px; padding: 20px 28px 22px; overflow: hidden; border-bottom: 1px solid var(--divider); }
+.sw-stage { position: relative; display: flex; align-items: flex-end; gap: 16px; min-height: 124px; padding: 18px 24px; overflow: hidden; }
+/* In a hub its field stays behind the words, as the other hubs' fields do (.page-field.is-quiet). */
+.hub-modal .sw-stage > .ascii-backdrop { opacity: 0.42; -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / 22%) 25%, #000 75%); mask-image: linear-gradient(to right, rgb(0 0 0 / 22%) 25%, #000 75%); }
 .sw-stage > :not(.ascii-backdrop) { position: relative; z-index: 1; }
-.sw-stage > .sw-back { position: absolute; top: 12px; left: 12px; border: 1px solid var(--hairline-strong); background: var(--opaque-surface, var(--surface)); }
+.sw-stage > .sw-back { position: absolute; top: 12px; left: 12px; border: 0; background: color-mix(in srgb, var(--opaque-surface, var(--surface)) 72%, transparent); }
 .sw-stage-who { flex: 1; min-width: 0; }
-.sw-stage-who h2 { overflow: hidden; margin: 0; font-size: 24px; font-weight: 650; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.sw-stage-who h2 { overflow: hidden; margin: 0; font-size: var(--fs-display); font-weight: 650; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .sw-stage-who p { margin: 4px 0 0; color: var(--text); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
 .sw-stage-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 .sw-stage .bot-snore { color: var(--text); }
-.sw-stage .bot-hand { top: -10px; left: 100%; font-size: 26px; }
+.sw-stage .bot-hand { top: -10px; left: 100%; font-size: var(--fs-display); }
 
-/* The field is drawn for a dark ground, so in a light theme the banner stays a dark one. */
-:root[data-appearance="light"] .sw-stage {
-  --bg: #0d1016; --opaque-bg: #0d1016; --surface: #171b23; --opaque-surface: #171b23; --surface-alt: #1f242d; --input: #171b23;
-  --text: #e9ebf0; --muted: #a6acb8; --hairline-strong: rgb(255 255 255 / 22%); --control-border: rgb(255 255 255 / 22%); --border: rgb(255 255 255 / 16%);
-  background: var(--bg); color: var(--text);
-}
-
-/* Options that need a sentence each (ChoiceCards) share one frame, divided by hairlines; the picked one is lit. */
-.sw-choices { display: grid; grid-template-columns: repeat(var(--choices), minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); }
-.sw-choice { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 13px 14px 14px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: 1.4; text-align: left; cursor: pointer; transition: background 0.12s, color 0.12s; }
-.sw-choice + .sw-choice { box-shadow: inset 1px 0 0 var(--hairline-strong); }
-.sw-choice strong { color: var(--text); font-size: var(--fs-md); font-weight: 600; }
-.sw-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 4%, transparent); }
-.sw-choice.on { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.sw-choice.on .work-glyph { color: var(--task-working); }
-.sw-choice:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -3px; border-radius: var(--r-lg); }
-.work-glyph { margin: 0 0 7px -1px; transition: color 0.12s; }
+/* Options that need a sentence each (ChoiceCards): a strip of names, and the chosen one's sentence. */
+.sw-choices { display: grid; gap: 8px; }
+.sw-choices > p { margin: 0; color: var(--muted); font-size: var(--fs-md); }
+.sw-choice-names { display: flex; flex-wrap: wrap; gap: 4px; }
+.sw-choice { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.sw-choice strong { font-weight: 500; }
+.sw-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.sw-choice.on { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.sw-choice.on strong { font-weight: 600; }
+.sw-choice:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+.sw-choice .work-glyph { flex: 0 0 auto; width: 33px; height: 20px; }
 .submit-key { display: inline-flex; align-items: center; gap: 1px; opacity: 0.75; font-size: var(--fs-sm); }
 
 /* The parts that change with the width sit inside the .sw container. */
@@ -109,7 +104,6 @@
   .sw-stage { flex-wrap: wrap; padding: 48px 16px 16px; }
   .sw-stage-who { flex: 1 1 60%; }
   .sw-stage-actions { flex: 1 0 100%; }
-  .sw-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sw-choice:nth-child(3) { box-shadow: inset 0 1px 0 var(--hairline-strong); }
-  .sw-choice:nth-child(4) { box-shadow: inset 1px 1px 0 var(--hairline-strong); }
+  /* The names alone fit one line; the sentence says the rest. */
+  .sw-choice .work-glyph { display: none; }
 }

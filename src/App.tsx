@@ -3,13 +3,14 @@ import {
   Plus,
   Settings as SettingsIcon,
   Menu,
+  Search,
 } from "lucide-react";
 import { QuickChat } from "./panels/QuickChat";
 import { AgentSessionsButton } from "./grid/AgentSessions";
 import { NotificationsTool } from "./panels/Notifications";
 import { ContextMenu } from "./ui/ContextMenu";
 import { ThemeProvider } from "./theme/ThemeProvider";
-import { useStore } from "./state/store";
+import { FONT_SIZE, useStore } from "./state/store";
 import { Canvas } from "./grid/Canvas";
 import { WorkspaceTabs } from "./grid/WorkspaceTabs";
 import { HELP_SECTIONS, type HelpRequest } from "./panels/helpTopics";
@@ -24,8 +25,10 @@ import { isDeviceSection } from "./panels/settingsSections";
 import { useDeviceHub } from "./state/deviceHub";
 import { SessionMenu } from "./panels/SessionMenu";
 import { useNewSessionRequest } from "./state/newSession";
-import { Dropdown } from "./ui/Dropdown";
+import { WindowButton } from "./ui/WindowButton";
 import { IconButton } from "./ui/IconButton";
+import { SHOW_TOOLS_EVENT } from "./ui/Dropdown";
+import { useMediaQuery } from "./ui/useMediaQuery";
 import { Tooltip } from "./ui/Tooltip";
 import { SetupWizard } from "./panels/SetupWizard";
 import { onboardingPending, setupPending } from "./tour/progress";
@@ -51,12 +54,13 @@ import { localSessionWorkRunning, whenLocalSessionWorkSettled } from "./state/lo
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { installTerminalDrops } from "./terminal/fileDrop";
 import { startBackgroundActivityPoll } from "./terminal/backgroundActivity";
-import { registerAppControlHandler, registerAppControlState } from "./appControlRuntime";
+import { registerAppControlHandler, registerAppControlMenu, registerAppControlState } from "./appControlRuntime";
 import { useAppControl } from "./appControl";
 import { initializeDictation } from "./state/dictation";
 import { initializePushToTalk } from "./state/pushToTalk";
 import { initializePower } from "./state/power";
-import { commandPaletteShortcut, NEW_SESSION_SHORTCUT, newItemShortcut } from "./shortcuts";
+import { COMMAND_PALETTE_SHORTCUT, commandPaletteShortcut, NEW_SESSION_SHORTCUT, dialogOnScreen, newItemShortcut } from "./shortcuts";
+import { closeHubs } from "./ui/hubStack";
 import { CommandPalette, ONBOARDING, OnboardingTour, preloadWhenIdle, SetupScreen, BOT_SURFACES, BotsWindow, TASK_SURFACES, TasksWindow, TerminalSearch, WHATS_NEW_SURFACES, WhatsNewWindow } from "./lazySurfaces";
 import { useOpenedOnce, whenLoaded } from "./lazySurface";
 import { OPEN_TERMINAL_SEARCH_EVENT } from "./terminal/terminalSearch";
@@ -70,6 +74,9 @@ import { TaskTracker } from "./tasks/TaskTracker";
 import { useTasksUi } from "./tasks/taskStore";
 import { announceMenu } from "./ui/menuBus";
 
+
+// Where the top bar's tools fold behind a button (the same width as in global.css).
+const NARROW_BAR = "(max-width: 1080px)";
 
 export default function App() {
   useEffect(() => startUpdateChecks(), []);
@@ -142,7 +149,7 @@ export default function App() {
   const setupMounted = useOpenedOnce(setupOpen);
   const tourMounted = useOpenedOnce(tourOpen);
   // The first launch after an update shows what it brought; a first launch has setup and the tour instead.
-  useEffect(() => startWhatsNew(setupPending() || onboardingPending(), (run) => whenLoaded(WHATS_NEW_SURFACES, run)), []);
+  useEffect(() => startWhatsNew(setupPending() || onboardingPending(), (run) => whenLoaded(WHATS_NEW_SURFACES, run, { unasked: true })), []);
   // Missing requirements on this Mac install in the background on every launch.
   useEffect(() => { startSetupAutoInstall(); }, []);
   // Files opened with PzzaCode from macOS each open in a file tile (see openFiles).
@@ -168,9 +175,12 @@ export default function App() {
     });
     window.addEventListener("pzza:start-tour", replay);
     window.addEventListener("pzza:start-setup", rerunSetup);
+    const sync = () => setSyncRequest(value => value + 1);
+    window.addEventListener("pzza:sync-projects", sync);
     return () => {
       window.removeEventListener("pzza:start-tour", replay);
       window.removeEventListener("pzza:start-setup", rerunSetup);
+      window.removeEventListener("pzza:sync-projects", sync);
     };
   }, [setWizardOpen]);
   const openSettings = (section: SettingsSection) => {
@@ -185,9 +195,12 @@ export default function App() {
   const openTerminalSearch = () => whenLoaded([TerminalSearch], () => { setPaletteOpen(false); setTerminalSearchOpen(true); });
   const openNewSession = useCallback(() => {
     announceMenu("new-session-dialog");
-    setSettingsOpen(false);
+    closeHubs();
     setToolsOpen(false);
-    setSessionDialogOpen(true);
+    // An empty workspace is the form already: nothing opens over it.
+    const here = document.querySelector<HTMLElement>(".empty-session-window .ns-box :is(textarea, input)");
+    if (here?.offsetParent && !dialogOnScreen()) here.focus();
+    else setSessionDialogOpen(true);
   }, []);
   const openNewWorkspace = useCallback(() => {
     announceMenu("ws-tabs");
@@ -196,6 +209,7 @@ export default function App() {
     setSessionDialogOpen(false);
     setNewWorkspaceRequest(request => request + 1);
   }, []);
+  useEffect(() => registerAppControlMenu("new_session", (open) => { if (open) openNewSession(); else setSessionDialogOpen(false); }), [openNewSession]);
   // A folder dropped on the canvas opens the new-session form; the form reads the folder.
   const newSessionRequest = useNewSessionRequest((s) => s.request);
   useEffect(() => { if (newSessionRequest) openNewSession(); }, [newSessionRequest, openNewSession]);
@@ -247,11 +261,11 @@ export default function App() {
       if (!commandPaletteShortcut(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      openPalette();
+      if (paletteOpen) setPaletteOpen(false); else openPalette();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [paletteOpen]);
   // The Tasks and Bots windows: their shortcuts toggle them from anywhere
   // (capture phase); one takes over from the other.
   useEffect(() => {
@@ -303,13 +317,15 @@ export default function App() {
       if (payload === "new-session") { openNewSession(); return; }
       if (payload === "new-workspace") { openNewWorkspace(); return; }
       if (payload === "command-palette") { openPalette(); return; }
+      if (payload === "tasks") { useBotsUi.getState().close(); whenLoaded(TASK_SURFACES, () => useTasksUi.getState().show()); return; }
+      if (payload === "bots") { useTasksUi.getState().close(); whenLoaded(BOT_SURFACES, () => useBotsUi.getState().show()); return; }
       if (payload === "search-terminals") { whenLoaded([TerminalSearch], () => setTerminalSearchOpen(true)); return; }
-      if (isDeviceSection(payload) || ["general", "about", "notifications", "mcp", "help", "quick-chat"].includes(payload)) {
+      if (isDeviceSection(payload) || ["general", "about", "notifications", "sounds", "mcp", "help", "quick-chat"].includes(payload)) {
         setSessionDialogOpen(false);
         openSettings(payload as SettingsSection);
-      } else if (payload === "font-increase" || payload === "font-decrease") {
+      } else if (payload === "font-increase" || payload === "font-decrease" || payload === "font-reset") {
         const state = useStore.getState();
-        state.setFontSize(state.fontSize + (payload === "font-increase" ? 1 : -1));
+        state.setFontSize(payload === "font-reset" ? FONT_SIZE.default : state.fontSize + (payload === "font-increase" ? 1 : -1));
       }
     })).then((stop) => { if (disposed) stop(); else unlisten = stop; }).catch((error: unknown) => {
       if (!disposed) setMenuError(error instanceof Error ? error.message : "Could not connect the application menu.");
@@ -322,7 +338,7 @@ export default function App() {
       // Saved notices keep their section; sync, ports and remote are Devices pages now and open there.
       if (value === "quick-chat" || value === "mcp" || value === "general" || isDeviceSection(value)) openSettings(value);
     };
-    const terminal = () => setSettingsOpen(false);
+    const terminal = () => closeHubs();
     window.addEventListener("pzza-notification-section", section);
     window.addEventListener("pzza-notification-terminal", terminal);
     return () => { window.removeEventListener("pzza-notification-section", section); window.removeEventListener("pzza-notification-terminal", terminal); };
@@ -416,6 +432,12 @@ export default function App() {
   // On narrow windows the tool buttons collapse behind a menu button and open
   // as a bar under the top bar; close that bar on an outside click or Escape.
   const [toolsOpen, setToolsOpen] = useState(false);
+  const narrowBar = useMediaQuery(NARROW_BAR);
+  useEffect(() => {
+    const show = () => setToolsOpen(true);
+    window.addEventListener(SHOW_TOOLS_EVENT, show);
+    return () => window.removeEventListener(SHOW_TOOLS_EVENT, show);
+  }, []);
   const toolsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!toolsOpen) return;
@@ -487,6 +509,23 @@ export default function App() {
     });
   }, [loadSessions, seedPreview]);
 
+  const notificationsTool = barShown("top:notifications")
+    ? <ErrorBoundary label="Notifications"><NotificationsTool viewAll={() => openSettings("notifications")} /></ErrorBoundary> : null;
+  const newSessionTool = (
+    <WindowButton icon={Plus} name="New session" shortcut={NEW_SESSION_SHORTCUT} tourId="new-session" open={sessionDialogOpen} onClick={openNewSession} />
+  );
+
+  const workTools = <>
+    {barShown("top:tasks") ? <ErrorBoundary label="Tasks"><TasksButton onOpen={() => setToolsOpen(false)} /></ErrorBoundary> : null}
+    {barShown("top:bots") ? <ErrorBoundary label="Bots"><BotsButton onOpen={() => setToolsOpen(false)} /></ErrorBoundary> : null}
+    {barShown("top:agent-sessions") ? <AgentSessionsButton onOpen={() => setToolsOpen(false)} /> : null}
+    {barShown("top:quick-chat") ? <ErrorBoundary label="Quick Chat"><QuickChat onOpenSettings={() => openSettings("quick-chat")} /></ErrorBoundary> : null}
+    {barShown("top:devices") ? <ErrorBoundary label="Devices"><DevicesDropdown settingsOpen={settingsOpen} syncing={syncing}
+      onSync={() => setSyncRequest(value => value + 1)} onOpenSettings={openSettings} onAddDevice={() => setWizardOpen(true)} onLeave={() => setToolsOpen(false)} /></ErrorBoundary> : null}
+  </>;
+  const usageTool = barShown("top:usage") ? <ErrorBoundary label="Agent usage"><UsageTool /></ErrorBoundary> : null;
+  const settingsTool = <IconButton icon={SettingsIcon} title="Settings" tourId="settings" active={settingsOpen} onClick={() => (settingsOpen ? setSettingsOpen(false) : openSettings("general"))} />;
+
   return (
     <ThemeProvider>
       <AppIntro />
@@ -539,14 +578,17 @@ export default function App() {
             <UpdateButton />
           </div>
 
-            <WorkspaceTabs openRequest={newWorkspaceRequest} />
+          <WorkspaceTabs openRequest={newWorkspaceRequest} />
 
           <div className="topbar-spacer" />
 
           <div className="topbar-right">
             {/* The tool cluster renders once. Wide: inline. Narrow: hidden behind
-                the menu button and shown as a full-width bar under the top bar,
-                so each tool's dropdown still anchors to its own button. */}
+                the menu button and shown as a card under the top bar, so each
+                tool's dropdown still anchors to its own button. What counts
+                unread and what starts a session stay in the bar itself. */}
+            {narrowBar ? notificationsTool : null}
+            {narrowBar ? newSessionTool : null}
             <div className="topbar-tools-wrap" ref={toolsRef}>
               <IconButton
                 icon={Menu}
@@ -556,32 +598,25 @@ export default function App() {
                 onClick={() => setToolsOpen((v) => !v)}
               />
               <div className={`topbar-tools ${toolsOpen ? "open" : ""}`}>
-                {barShown("top:tasks") ? <ErrorBoundary label="Tasks"><TasksButton onOpen={() => setToolsOpen(false)} /></ErrorBoundary> : null}
-                {barShown("top:bots") ? <ErrorBoundary label="Bots"><BotsButton onOpen={() => setToolsOpen(false)} /></ErrorBoundary> : null}
-                {barShown("top:agent-sessions") ? <AgentSessionsButton onOpen={() => setToolsOpen(false)} /> : null}
-                {barShown("top:quick-chat") ? <ErrorBoundary label="Quick Chat"><QuickChat onOpenSettings={() => openSettings("quick-chat")} /></ErrorBoundary> : null}
-                {barShown("top:devices") ? <ErrorBoundary label="Devices"><DevicesDropdown settingsOpen={settingsOpen} syncing={syncing}
-                  onSync={() => setSyncRequest(value => value + 1)} onOpenSettings={openSettings} onAddDevice={() => setWizardOpen(true)} onLeave={() => setToolsOpen(false)} /></ErrorBoundary> : null}
-                {barShown("top:usage") || barShown("top:notifications") ? <span className="topbar-tools-sep" aria-hidden="true" /> : null}
-                {barShown("top:usage") ? <ErrorBoundary label="Agent usage"><UsageTool /></ErrorBoundary> : null}
-                {barShown("top:notifications") ? <ErrorBoundary label="Notifications"><NotificationsTool viewAll={() => openSettings("notifications")} /></ErrorBoundary> : null}
+                <IconButton icon={Search} title={`Search sessions, actions and settings (${COMMAND_PALETTE_SHORTCUT.label})`} onClick={() => { setToolsOpen(false); openPalette(); }} />
+                {workTools}
+                {barShown("top:usage") || (barShown("top:notifications") && !narrowBar) ? <span className="topbar-tools-sep" aria-hidden="true" /> : null}
+                {usageTool}
+                {narrowBar ? null : notificationsTool}
                 <span className="topbar-tools-sep" aria-hidden="true" />
-                <IconButton icon={SettingsIcon} title="Settings" tourId="settings" onClick={() => openSettings("general")} />
-                <Dropdown icon={Plus} title="New session" controlId="new_session" width={380} panelClassName="creation-panel" shortcut={NEW_SESSION_SHORTCUT} tourId="new-session">
-                  {(close) => <ErrorBoundary label="New session"><SessionMenu close={close} /></ErrorBoundary>}
-                </Dropdown>
+                {settingsTool}
+                {narrowBar ? null : newSessionTool}
               </div>
             </div>
 
           </div>
         </header>
 
-
         <div className="body">
           {/* Behind the grid, which paints over it (later in the tree, both positioned). */}
           {animatedBackground ? <AsciiBackdrop theme="graphite" seed={13} scrim="dim" /> : null}
           <main className="canvas" ref={canvasRef}>
-            <ErrorBoundary label="The session grid"><Canvas onNewSession={openNewSession} /></ErrorBoundary>
+            <ErrorBoundary label="The session grid"><Canvas /></ErrorBoundary>
           </main>
         </div>
       </div>

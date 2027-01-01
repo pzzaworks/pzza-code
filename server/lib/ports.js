@@ -1,4 +1,5 @@
 // Listening TCP ports on the connected device.
+import { remoteShell } from "./remote-shell.js";
 import { sh } from "./shell.js";
 
 // Ports whose listeners are never terminated through the port manager: local
@@ -22,11 +23,14 @@ export function parsePorts(stdout) {
   return [...ports].sort((a, b) => a - b);
 }
 
+// Linux has ss, a Mac has lsof.
+export const PORTS_SCRIPT = "if command -v ss >/dev/null 2>&1; then ss -tlnH 2>/dev/null | awk '{print $4}'; " +
+  "else lsof -nP -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n//p'; fi";
+
+// Rejects when the device could not be asked, which is not the same as no ports.
 export function listPorts() {
-  return new Promise((resolve) => {
-    sh("ss -tlnH 2>/dev/null | awk '{print $4}'", (err, out) =>
-      resolve(err ? [] : parsePorts(out)),
-    );
+  return new Promise((resolve, reject) => {
+    sh(PORTS_SCRIPT, (err, out) => (err ? reject(new Error("Could not read the ports of this device.")) : resolve(parsePorts(out))));
   });
 }
 
@@ -84,7 +88,7 @@ export async function inspectPortProcesses(options = {}) {
   // Whether anything listens beyond this device, per port: a wildcard or LAN
   // address is reachable from the network, a loopback one is not.
   const reach = new Map();
-  const loopback = (address) => /^(127\.|\[?::1\]?$|localhost$)/.test(address);
+  const loopback = (address) => /^(\[?(::ffff:)?127\.|\[?::1\]?$|localhost$)/i.test(address);
   const add = (port, pid, process, address) => {
     if (!Number.isInteger(port) || port < 1 || port > 65535) return;
     if (!listeners.has(port)) listeners.set(port, new Map());
@@ -224,12 +228,13 @@ export async function inspectPortProcesses(options = {}) {
   // something a developer started: never when a session started it; a
   // well-known server stays visible wherever it is installed; otherwise an OS
   // or app-bundle program, a platform service, or a daemon running outside
-  // any project folder (a device bridge, this agent).
-  const systemOf = ({ session, kind, project, program }) => {
+  // any project folder (a device bridge, this agent). One still attached to a
+  // terminal was started by hand, also in a folder outside the home folder.
+  const systemOf = ({ pid, session, kind, project, program }) => {
     if (session) return false;
     if (kind && !PLATFORM_SERVICES.includes(kind)) return false;
     if (OS_PROGRAM.test(program) || APP_PROGRAM.test(program) || kind) return true;
-    return !project;
+    return !project && !terminals.has(pid);
   };
   const protectedPorts = Array.isArray(options.protectedPorts) ? options.protectedPorts : [];
   const projects = new Map();
@@ -324,7 +329,7 @@ export async function inspectPortProcesses(options = {}) {
       return {
         pid, process: clean(process), name: project?.name || clean(process) || "TCP service", source: project?.source || "process", folder: project?.folder || null,
         kind, session, uptime: ages.has(pid) ? ages.get(pid) : null,
-        system: systemOf({ session, kind, project, program: programs.get(pid) || "" }),
+        system: systemOf({ pid, session, kind, project, program: programs.get(pid) || "" }),
         agent: agentProgram(clean(process)),
       };
     });
@@ -365,7 +370,8 @@ export async function portProbeRules() {
 const pendingDetails = new Map();
 export async function listPortDetails(host) {
   const { DEVBOX, IS_CLIENT } = await import("./config.js");
-  const { SSH_TOKEN, shQuote } = await import("./shell.js");
+  const { SSH_TOKEN, remoteNodeCommand } = await import("./shell.js");
+  const { SSH_MUX_OPTIONS } = await import("./device-remote.js");
   const { tmuxArgs } = await import("./tmux-client.js");
   const { execFile } = await import("node:child_process");
   if (host && !SSH_TOKEN.test(host)) throw new Error("Invalid device host");
@@ -378,7 +384,7 @@ export async function listPortDetails(host) {
     // The rules travel as plain JSON: the probe stays self-contained remotely.
     const script = `(${inspectPortProcesses.toString()})(${JSON.stringify(rules)}).then(result => console.log(JSON.stringify(result))).catch(() => process.exit(1))`;
     return new Promise((resolve, reject) => {
-      execFile("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, `node -e ${shQuote(script)}`],
+      execFile("ssh", [...SSH_MUX_OPTIONS, target, remoteNodeCommand(script, "exit 127")],
         { timeout: 15000, maxBuffer: 2 * 1024 * 1024 }, (error, output) => {
           if (error) return reject(new Error("Could not identify services on the source device (Node.js is required)."));
           try { resolve(JSON.parse(output)); } catch { reject(new Error("Invalid process information from source device")); }
@@ -425,8 +431,10 @@ export async function terminateRemoteListener(pid, protectedPorts) {
     let output = "";
     try {
       output = execFileSync("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], { timeout: 4000, maxBuffer: 2 * 1024 * 1024 }).toString();
-    } catch {
-      throw new Error("Could not list listening ports on this device.");
+    } catch (error) {
+      // lsof exits with 1 when a process went away meanwhile; its rows are still valid.
+      if (error?.status !== 1 || !error.stdout?.length) throw new Error("Could not list listening ports on this device.");
+      output = error.stdout.toString();
     }
     let current = null;
     for (const line of output.split("\n")) {
@@ -477,14 +485,14 @@ export async function terminateListener({ host = "", pid }, deps = {}) {
     return { pid, ports: [...owned].sort((a, b) => a - b) };
   }
   const { execFile } = await import("node:child_process");
-  const { shQuote } = await import("./shell.js");
-  const script = `(${terminateRemoteListener.toString()})(${JSON.stringify(pid)}, ${JSON.stringify(PROTECTED_PORTS)}).then(result => console.log(JSON.stringify({ ok: true, result }))).catch((error) => { console.log(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "Could not stop the process." })); process.exit(1); })`;
+  const { remoteNodeCommand } = await import("./shell.js");
+  const script = `(${terminateRemoteListener.toString()})(${JSON.stringify(pid)}, ${JSON.stringify(PROTECTED_PORTS)}).then(result => console.log(JSON.stringify({ ok: true, result }))).catch((error) => { console.log(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "Could not stop the process." })); })`;
   const runSsh = deps.runSsh || ((args) => new Promise((resolve, reject) => {
     execFile("ssh", args, { timeout: 15000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
   }));
   let output = "";
   try {
-    output = await runSsh(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, `node -e ${shQuote(script)}`]);
+    output = await runSsh(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, remoteNodeCommand(script, "exit 127")]);
   } catch {
     throw new Error("Could not reach the device. Check trusted SSH access and that Node.js is installed.");
   }
@@ -509,7 +517,7 @@ export async function stopPortContainer({ host = "", id, runtime }, deps = {}) {
       (error ? reject(error) : resolve(`${stdout || ""}${stderr || ""}`.trim())));
   }));
   try {
-    await (host ? runExec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, runtime, "stop", id])
+    await (host ? runExec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, remoteShell('exec "$1" stop "$2"', [runtime, id])])
       : runExec(runtime, ["stop", id]));
   } catch {
     throw new Error(host ? "Could not stop the container. Check trusted SSH access and the container runtime." : "Could not stop the container. Is the container runtime available?");

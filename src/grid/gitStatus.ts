@@ -22,11 +22,14 @@ interface Device {
   listeners: Set<() => void>;
   timer?: ReturnType<typeof setTimeout>;
   controller?: AbortController;
+  reading?: string[]; // the folders of the request that is out
 }
 const devices = new Map<string, Device>();
 
+const sameEdits = (a: GitFolderStatus["edits"], b: GitFolderStatus["edits"]) =>
+  a === b || (!!a && !!b && a.changed === b.changed && a.fresh === b.fresh && a.more === b.more && a.added === b.added && a.removed === b.removed);
 const same = (a: GitFolderStatus | null | undefined, b: GitFolderStatus | null) =>
-  a === b || (!!a && !!b && a.branch === b.branch && a.detached === b.detached && a.dirty === b.dirty && a.ahead === b.ahead && a.behind === b.behind);
+  a === b || (!!a && !!b && a.branch === b.branch && a.detached === b.detached && a.dirty === b.dirty && a.ahead === b.ahead && a.behind === b.behind && sameEdits(a.edits, b.edits));
 
 // Milliseconds until a folder is due again (0 = due now).
 const dueIn = (use: PathUse, now: number) => Math.max(0, use.fetchedAt + (use.visible ? POLL_MS : BACKGROUND_MS) - now);
@@ -50,6 +53,11 @@ async function poll(host: string) {
   if (!device || !device.paths.size) return;
   if (document.visibilityState === "hidden") return; // resumed by visibilitychange
   device.controller?.abort();
+  // Folders of a read cut short here got no answer: they are still due.
+  for (const path of device.reading ?? []) {
+    const use = device.paths.get(path);
+    if (use) use.fetchedAt = 0;
+  }
   const controller = new AbortController();
   device.controller = controller;
   const now = Date.now();
@@ -67,6 +75,7 @@ async function poll(host: string) {
     const use = device.paths.get(path);
     if (use) use.fetchedAt = now;
   }
+  device.reading = paths;
   if (paths.length) {
     try {
       const results = await fetchGitStatus(host, paths, controller.signal);
@@ -82,7 +91,9 @@ async function poll(host: string) {
       // Keep the last known state; the next poll retries.
     }
   }
-  if (!controller.signal.aborted && devices.get(host) === device) scheduleNext(host, device);
+  if (controller.signal.aborted) return;
+  device.reading = undefined;
+  if (devices.get(host) === device) scheduleNext(host, device);
 }
 
 if (typeof document !== "undefined") {

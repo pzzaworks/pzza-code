@@ -12,7 +12,8 @@ const root = await mkdtemp(path.join(os.tmpdir(), "pzza-drop-tests-"));
 process.env.XDG_CONFIG_HOME = path.join(root, "state");
 process.env.PZZA_SERVER_HOST = "default-device";
 const { filesRouter } = await import("../lib/files.js");
-const { validateDropManifest } = await import("../lib/terminal-drop.js");
+const { validateDropManifest, DROP_LIMITS } = await import("../lib/terminal-drop.js");
+const { copyDeadline } = await import("../lib/copy-deadline.js");
 const server = createServer((req, res) => { void filesRouter(req, res, new URL(req.url, "http://localhost")).catch(() => { if (!res.destroyed) res.writeHead(500).end(); }); });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const endpoint = `http://127.0.0.1:${server.address().port}/terminal-drop`;
@@ -106,5 +107,24 @@ test("remote subprocess failure after file creation cleans the entire partial tr
     assert.equal(calls, 2, "failed upload performs authenticated cleanup");
     const after = new Set((await readdir("/tmp")).filter(name => name.startsWith("pzzacode-drop-")));
     assert.deepEqual(after, before);
+  } finally { transport.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test("a large copy gets the time a slow connection needs, and says so when that was not enough", async t => {
+  assert.ok(copyDeadline(DROP_LIMITS.total) >= 120_000, "32 MiB over about two megabits a second");
+  assert.ok(copyDeadline(5) <= 30_000, "a small file does not wait for minutes on a device that hangs");
+  const timeouts = [];
+  const transport = t.mock.method(childProcess, "execFile", (command, args, options, callback) => {
+    timeouts.push(options.timeout);
+    queueMicrotask(() => callback(timeouts.length === 1 ? Object.assign(new Error("timed out"), { killed: true, signal: "SIGTERM" }) : null, ""));
+    return { stdin: { on() {}, end() {} } };
+  });
+  syncBuiltinESMExports();
+  try {
+    const result = await upload(manifest, Buffer.from("hello"), "selected-device");
+    assert.equal(result.status, 504);
+    assert.match(result.value.error, /too slow/);
+    assert.equal(timeouts[0], copyDeadline(5));
+    assert.equal(timeouts.length, 2, "what was copied is removed");
   } finally { transport.mock.restore(); syncBuiltinESMExports(); }
 });

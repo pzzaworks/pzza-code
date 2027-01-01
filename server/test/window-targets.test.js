@@ -64,10 +64,12 @@ test("a window id that left the session is refused instead of killing whatever h
 
 test("window listings carry each window's stable id", async (t) => {
   const { tmux } = await isolatedServer(t);
-  const listed = (await listWindows()).filter(row => row.session === "work");
+  // What runs in a window is still settling right after it opened (its shell, then sleep).
+  const settled = rows => rows.filter(row => row.session === "work").map(({ command: _command, ...row }) => row);
+  const listed = settled(await listWindows());
   assert.deepEqual(listed.map(row => `${row.window}:${row.windowName}:${row.windowId}`), await windows(tmux));
   // The same rows for this device named explicitly (as a tile on it asks).
-  assert.deepEqual((await listWindows("")).filter(row => row.session === "work"), listed);
+  assert.deepEqual(settled(await listWindows("")), listed);
   await assert.rejects(listWindows("bad host"), /invalid host/);
 });
 

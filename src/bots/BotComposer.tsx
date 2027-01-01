@@ -1,18 +1,17 @@
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useRef } from "react";
 import { IS_MAC } from "../shortcuts";
 import { useAutoGrow } from "../ui/useAutoGrow";
 import { BotWhen, type BotPlan } from "./BotWhen";
 
 export const PROMPT_MAX = 6000;
 
-/** What to do and when: the order on top, one line that grows as it is written, its time and the button at the foot. */
-export function BotComposer({ prompt, plan, now, onPrompt, onPlan, onSubmit, placeholder, scheduleOnly, inputRef, children }: {
+/** A new bot's first job: what to do, one line that grows as it is written, and when at the foot. */
+export function BotComposer({ prompt, plan, now, onPrompt, onPlan, onSubmit, placeholder }: {
   prompt: string; plan: BotPlan; now: number;
   onPrompt: (prompt: string) => void; onPlan: (plan: BotPlan) => void; onSubmit: () => void;
-  placeholder: string; scheduleOnly?: boolean; inputRef?: RefObject<HTMLTextAreaElement>; children?: ReactNode;
+  placeholder: string;
 }) {
-  const own = useRef<HTMLTextAreaElement>(null);
-  const input = inputRef ?? own;
+  const input = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(input, prompt, { minLines: 1, maxLines: 12 });
   return (
     <div className="ns-composer bot-composer">
@@ -20,8 +19,7 @@ export function BotComposer({ prompt, plan, now, onPrompt, onPlan, onSubmit, pla
         onChange={(event) => onPrompt(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && (IS_MAC ? event.metaKey : event.ctrlKey)) { event.preventDefault(); onSubmit(); } }} />
       <div className="bot-composer-foot">
-        <BotWhen plan={plan} onChange={onPlan} now={now} scheduleOnly={scheduleOnly} />
-        {children ? <div className="bot-composer-actions">{children}</div> : null}
+        <BotWhen plan={plan} onChange={onPlan} now={now} allowNow />
       </div>
     </div>
   );

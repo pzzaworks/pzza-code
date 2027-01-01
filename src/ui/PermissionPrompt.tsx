@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronUp, CircleSlash, Loader2, MessageSquare } from "lucide-react";
+import { useDraftText } from "../state/draftText";
 import { answerPermission, CLIPPED_MESSAGE, pendingForNotice, usePermissionPrompts, type PendingPermission } from "../state/permissionPrompts";
 import { declinesPermission, permissionAgentLabel, sanitizePermissionFeedback, type PermissionChoice } from "../terminal/permissionPrompts";
 import type { Notice, PermissionOutcome } from "../state/notifications";
@@ -14,7 +15,7 @@ const FEEDBACK_MAX = 300;
 
 function choiceClass(choice: PermissionChoice): string {
   if (choice.role === "allow") return "perm-btn perm-btn-allow";
-  if (choice.role === "deny" || choice.role === "deny-feedback") return "perm-btn perm-btn-deny";
+  if (choice.role === "deny") return "perm-btn perm-btn-deny";
   return "perm-btn";
 }
 
@@ -49,7 +50,7 @@ function Subject({ entry, lines }: { entry: PendingPermission; lines: number }) 
 }
 
 function Feedback({ entry, choice, onCancel }: { entry: PendingPermission; choice: PermissionChoice; onCancel(): void }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useDraftText(`answer:${entry.id}`);
   const input = useRef<HTMLInputElement>(null);
   const agent = permissionAgentLabel(entry.prompt.agent);
   useEffect(() => { input.current?.focus(); }, []);

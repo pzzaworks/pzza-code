@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { Check, LayoutGrid, Plus } from "lucide-react";
 import { useStore } from "../state/store";
+import { focusTileTerminal } from "../terminal/broadcast";
 import { Modal } from "../ui/Modal";
 import { useExclusiveMenu } from "../ui/menuBus";
 import { ALL_WORKSPACE_ID, WORKSPACE_COLORS, tileWorkspaceId, visibleWorkspaces } from "../workspaces";
@@ -15,6 +16,7 @@ import { useTileDragTarget } from "./tileDrag";
 import { reattachDropped } from "../tileWindows";
 import { unreadTileIds, useNotifications } from "../state/notifications";
 import { countLabel } from "../panels/Notifications";
+import { closeHubs } from "../ui/hubStack";
 
 const WORKSPACE_DND = "application/x-pzza-workspace";
 
@@ -26,6 +28,7 @@ interface PendingMove {
   reattach?: boolean;
 }
 
+/** The workspaces as tabs along the top bar, with their settings and the new workspace form. */
 export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
   const workspaces = useStore((s) => s.workspaces);
   const workspaceId = useStore((s) => s.activeWorkspaceId);
@@ -41,8 +44,8 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
   const unreadTiles = useNotifications(useShallow(unreadTileIds));
 
   // Sessions waiting on the user, per workspace: a tile waits while it owns an
-  // unread terminal notification (the same rule that turns its status dot
-  // green, "notify" in TileStatus). Several notices from one tile count once.
+  // unread terminal notification (the same rule that puts a word in its
+  // header, see TileWaiting). Several notices from one tile count once.
   // "All" counts what it shows: the waiting tiles of every visible workspace.
   // Notices left behind by a closed tile no longer belong to a session.
   const waitingWorkspaces = useMemo(() => {
@@ -161,9 +164,14 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
   const [pending, setPending] = useState<PendingMove | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  // What had the keyboard when the form was opened, which Escape gives it back to.
+  const addedFrom = useRef<HTMLElement | null>(null);
+  const answeredRequest = useRef(openRequest);
   useEffect(() => {
-    if (!openRequest || !addButtonRef.current) return;
+    if (openRequest === answeredRequest.current || !addButtonRef.current) return;
+    answeredRequest.current = openRequest;
     setSettingsFor(null);
+    addedFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setAddRect(addButtonRef.current.getBoundingClientRect());
     setAddOpen(true);
   }, [openRequest]);
@@ -174,11 +182,30 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
       event.preventDefault();
       setAddOpen(false);
       setPickerOpen(false);
-      addButtonRef.current?.focus();
+      (addedFrom.current?.isConnected ? addedFrom.current : addButtonRef.current)?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [addOpen]);
+
+  // Escape closes the workspace's panel before a terminal behind it gets the
+  // key, and typing goes to the active session again. A name being edited, or
+  // anything opened over the panel, takes its own Escape first.
+  useEffect(() => {
+    if (!settingsFor) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      if (event.target instanceof HTMLElement && event.target.dataset.ownEscape !== undefined) return;
+      if (document.querySelector(".modal-backdrop:not([hidden]), .cselect-backdrop, .app-context-backdrop")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSettingsFor(null);
+      const { activeId } = useStore.getState();
+      if (activeId) focusTileTerminal(activeId);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [settingsFor]);
 
   const closeMenus = useCallback(() => {
     setSettingsFor(null);
@@ -208,6 +235,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
       e.stopPropagation();
       setWorkspace(target);
       setSettingsFor(null);
+      closeHubs();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -216,19 +244,22 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
   const submitAdd = () => {
     if (!name.trim()) return;
     addWorkspace(name, icon, color);
+    closeHubs();
     setName("");
     setIcon(DEFAULT_WORKSPACE_ICON);
     setColor(WORKSPACE_COLORS[0]);
     setAddOpen(false);
   };
 
+  const dropSide = (rect: DOMRect, e: React.DragEvent): "before" | "after" =>
+    e.clientX < rect.left + rect.width / 2 ? "before" : "after";
   const onDropTab = (wsId: string, e: React.DragEvent) => {
     e.preventDefault();
     setWorkspaceDrop(null);
     const workspace = e.dataTransfer.getData(WORKSPACE_DND);
     if (workspace === draggedWorkspace.current) {
       const rect = e.currentTarget.getBoundingClientRect();
-      reorderWorkspace(workspace, wsId, e.clientX < rect.left + rect.width / 2 ? "before" : "after");
+      reorderWorkspace(workspace, wsId, dropSide(rect, e));
     }
   };
 
@@ -259,8 +290,8 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
 
   // Anchor a portaled dropdown just under the tab / button it belongs to,
   // clamped to the viewport (the tabs bar itself can scroll).
-  const dropStyle = (rect: DOMRect | null, width = 288) =>
-    rect
+  const dropStyle = (rect: DOMRect | null, width = 288) => {
+    return rect
       ? {
           position: "fixed" as const,
           left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
@@ -270,6 +301,45 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
           zIndex: 300,
         }
       : { display: "none" as const };
+  };
+
+  const openAdd = (button: HTMLButtonElement) => {
+    const wasOpen = addOpen;
+    setAddOpen(!wasOpen);
+    addedFrom.current = button;
+    if (!wasOpen) setAddRect(button.getBoundingClientRect());
+  };
+  // Dragging a workspace reorders it.
+  const dragProps = (id: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      draggedWorkspace.current = id;
+      e.dataTransfer.setData(WORKSPACE_DND, id);
+      e.dataTransfer.effectAllowed = "move";
+      closeMenus();
+    },
+    onDragEnd: () => {
+      draggedWorkspace.current = null;
+      dragEndedAt.current = performance.now();
+      setWorkspaceDrop(null);
+    },
+  });
+  const dropProps = (id: string) => ({
+    // Takes tile drops (see tileDrag.ts).
+    "data-ws-tab": id,
+    onDragOver: (e: React.DragEvent) => {
+      if (e.dataTransfer.types.includes(WORKSPACE_DND) && draggedWorkspace.current) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setWorkspaceDrop({ id, placement: dropSide(e.currentTarget.getBoundingClientRect(), e) });
+      }
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+      setWorkspaceDrop((target) => target?.id === id ? null : target);
+    },
+    onDrop: (e: React.DragEvent) => onDropTab(id, e),
+  });
 
   return (
     <div className="ws-tabs" ref={ref} data-tour="workspaces">
@@ -290,6 +360,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
         onClick={() => {
           setWorkspace(ALL_WORKSPACE_ID);
           setSettingsFor(null);
+          closeHubs();
         }}
         title="All workspaces"
       >
@@ -311,22 +382,10 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
               className={`ws-tab ${active ? "ws-tab-active" : ""} ${
                 dragOver === w.id ? "ws-tab-drop" : ""
               } ${workspaceDrop?.id === w.id ? `ws-tab-reorder-${workspaceDrop.placement}` : ""}`}
-              // Takes tile drops (see tileDrag.ts).
-              data-ws-tab={w.id}
-              draggable
+              {...dropProps(w.id)}
+              {...dragProps(w.id)}
               // A click on the active tab opens its settings.
               onPointerEnter={active ? () => void WorkspaceSettings.preload() : undefined}
-              onDragStart={(e) => {
-                draggedWorkspace.current = w.id;
-                e.dataTransfer.setData(WORKSPACE_DND, w.id);
-                e.dataTransfer.effectAllowed = "move";
-                closeMenus();
-              }}
-              onDragEnd={() => {
-                draggedWorkspace.current = null;
-                dragEndedAt.current = performance.now();
-                setWorkspaceDrop(null);
-              }}
               onClick={(e) => {
                 if (performance.now() - dragEndedAt.current < 200) return;
                 if (active) {
@@ -335,6 +394,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
                 } else {
                   setWorkspace(w.id);
                   setSettingsFor(null);
+                  closeHubs();
                 }
               }}
               onContextMenu={(e) => {
@@ -346,19 +406,6 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
                 openSettingsFor(w.id, e.currentTarget.getBoundingClientRect());
               }}
               title={w.hidden ? `${w.name} (hidden)` : w.name}
-              onDragOver={(e) => {
-                if (e.dataTransfer.types.includes(WORKSPACE_DND) && draggedWorkspace.current) {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setWorkspaceDrop({ id: w.id, placement: e.clientX < rect.left + rect.width / 2 ? "before" : "after" });
-                }
-              }}
-              onDragLeave={(e) => {
-                if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-                setWorkspaceDrop((target) => target?.id === w.id ? null : target);
-              }}
-              onDrop={(e) => onDropTab(w.id, e)}
             >
               <span className="ws-tab-icon-anchor">
                 <Icon
@@ -380,11 +427,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
         <button
           ref={addButtonRef}
           className="ws-tab-add"
-          onClick={(e) => {
-            const wasOpen = addOpen;
-            setAddOpen(!wasOpen);
-            if (!wasOpen) setAddRect(e.currentTarget.getBoundingClientRect());
-          }}
+          onClick={(e) => openAdd(e.currentTarget)}
           title={`New workspace (${NEW_WORKSPACE_SHORTCUT.label})`}
           aria-label="New workspace"
           aria-keyshortcuts={NEW_WORKSPACE_SHORTCUT.keys}
@@ -422,6 +465,7 @@ export function WorkspaceTabs({ openRequest = 0 }: { openRequest?: number }) {
                   </button>
                   <input
                     className="ws-chip-name"
+                    aria-label="Workspace name"
                     autoFocus
                     placeholder="New workspace"
                     value={name}

@@ -30,7 +30,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["With ", _jsx(_components.strong, {
         children: "Add comment"
-      }), ", your note waits instead of going out right away. Comments collect across every file of the tile's changes, and the lines you commented on are tinted amber. The comment count in the bar opens the list, where you can edit a comment in place or delete it. When you are done, ", _jsx(_components.strong, {
+      }), ", your note waits instead of going out right away. Comments collect across every file of the tile's changes, and the lines you commented on are tinted amber. They keep their lines while the agent goes on writing. The comment count in the bar opens the list, where you can edit a comment in place or delete it. When you are done, ", _jsx(_components.strong, {
         children: "Send review"
       }), " types every comment to the agent as one numbered review."]
     }), "\n", _jsxs(_components.p, {

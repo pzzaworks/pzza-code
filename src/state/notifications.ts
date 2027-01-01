@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { deliverDesktopAlert } from "../desktopNotifications";
+import { noticeSound } from "../sound/soundRules";
+import { playSound } from "../sound/sounds";
 import { TILE_WINDOW_TILE_ID } from "../windowRole";
 import { SESSION_AGENTS, sessionAgent, type SessionAgentId } from "../../server/lib/session-agents.js";
 
@@ -325,8 +327,11 @@ export function applyMirroredNotices(value: unknown): void {
   if (items !== useNotifications.getState().items) useNotifications.setState({ items: items.filter((item) => now - item.createdAt < 30 * 86400000).slice(0, 300) });
 }
 
-/** Records a notice; returns its id, or undefined when preferences or dedupe dropped it. `listed` keeps it to the history: no desktop alert. */
-export function notify(input: NoticeInput, { listed = false }: { listed?: boolean } = {}): string | undefined {
+/**
+ * Records a notice; returns its id, or undefined when preferences or dedupe dropped it. `listed` keeps it to the history: no
+ * desktop alert and no sound. `sound` is for a caller that knows better than the event what it sounds like; null is silent.
+ */
+export function notify(input: NoticeInput, { listed = false, sound = noticeSound(input.event, !!input.agent) }: { listed?: boolean; sound?: ReturnType<typeof noticeSound> | null } = {}): string | undefined {
   const { items, preferences } = useNotifications.getState();
   if (!noticeAllowed(input.category, input.event)) return undefined;
   const now = Date.now();
@@ -334,6 +339,7 @@ export function notify(input: NoticeInput, { listed = false }: { listed?: boolea
   const notice: Notice = { ...input, title: input.title.slice(0, 160), body: input.body.slice(0, 4000), source: input.source?.slice(0, 160) || undefined, device: noticeDevice(input.device), id: crypto.randomUUID(), createdAt: now, read: false };
   useNotifications.setState({ items: [notice, ...items.filter(item => now - item.createdAt < 30 * 86400000)].slice(0, 300) });
   if (listed || preferences.mutedUntil > now) return notice.id;
+  if (sound) playSound(sound, notice.target?.tileId ?? notice.target?.botId, notice.agent);
   const canDeliver = () => {
     const current = useNotifications.getState().preferences;
     return current.enabled && current.desktop && current.categories[input.category] && (!input.event || current.events[input.event] !== false) && current.mutedUntil <= Date.now() && !document.hasFocus();

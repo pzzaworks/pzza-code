@@ -27,7 +27,7 @@ export async function reloadBots(): Promise<void> {
 export interface BotDraft extends Partial<Pick<BotFields, "name" | "mascot" | "color" | "brief" | "memory">> { agent?: BotAgent["id"]; prompt?: string; when?: BotSchedule }
 export type BotsView =
   | { kind: "today" }
-  /** The crew itself: on a narrow window the list, on a wide one the day beside it. */
+  /** The crew itself: on a narrow window the list, on a wide one the chat of the bot heard from last beside it. */
   | { kind: "crew" }
   /** The crew on the user's phone (TelegramPage); `own` is a bot to connect by a token. */
   | { kind: "telegram"; own?: string }
@@ -48,7 +48,7 @@ interface BotsUiState {
 }
 export const useBotsUi = create<BotsUiState>((set) => ({
   open: false,
-  view: { kind: "today" },
+  view: { kind: "crew" },
   problem: null,
   show: (view) => { set({ open: true, problem: null, ...(view ? { view } : {}) }); void refreshBots(); },
   close: () => set({ open: false, problem: null }),

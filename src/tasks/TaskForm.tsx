@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, GitBranch, Link2, LoaderCircle, Plus, ShieldOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, GitBranch, Link2, LoaderCircle, Plus, ShieldOff, X } from "lucide-react";
+import { PageField } from "../ui/AsciiBackdrop";
 import { Select } from "../ui/Select";
 import { PathField } from "../ui/PathField";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { AgentIcon } from "../icons/AgentIcon";
-import { fileTileFolder, isFileTile, useStore } from "../state/store";
+import { tileFolder, useStore } from "../state/store";
+import { useSessionFolders } from "../state/sessionFolders";
 import { deviceHost } from "../devices";
 import { compactPath } from "../grid/compactPath";
 import { agentSelectOptions } from "../agentChoices";
@@ -16,19 +18,20 @@ import { IS_MAC } from "../shortcuts";
 import { agentTakesPrompt, sessionAgent, sessionAgentMode, validAgentAccount, SESSION_PROMPT_MAX_LENGTH, type SessionAgentId } from "../../server/lib/session-agents.js";
 import { fetchTaskBranches, type TaskBranches } from "./taskApi";
 import { fetchWorktreeInfo } from "../serverApi";
-import { createParallelTasks, createTask, newTaskProblem, promptLine, retryWithAgent, type AgentPick } from "./taskActions";
+import { createParallelTasks, createTask, newTaskProblem, retryWithAgent, type AgentPick } from "./taskActions";
+import { lineAgent, moveLineAgents, pickLineAgent, taskLines, type LineAgents } from "./lineAgents";
 import { useTasks, useTasksUi, type ChainPreset, type ChainRole, type TaskMode } from "./taskStore";
 import { CHAIN_PRESETS, CHAIN_ROLES, chainPreset, ROLE_AGENT, ROLE_HINT, ROLE_LABEL, type StepSpec } from "./taskChain";
-import { BotFace } from "../bots/BotFace";
 import { ChoiceCards } from "../ui/ChoiceCards";
-import { SplitStage } from "../ui/SplitStage";
 import { SubmitKey } from "../ui/SubmitKey";
 import { useAutoGrow } from "../ui/useAutoGrow";
+import { usePromptFiles } from "../ui/PromptFiles";
 import { WorkGlyph } from "../ui/WorkGlyph";
+import { TaskLanes } from "./TaskLanes";
 
 // The new-task side of the Tasks window: how the work is split (the mode), the
-// prompt with where it runs under it (device, repository and base branch,
-// remembered from the last task), then the agents, and Start at the foot.
+// one box for the prompt, where it runs (device, repository and base branch,
+// remembered from the last task) and Start, then the agents.
 // One: one agent. Parallel: one task per line, each with its own
 // agent, worktree and branch. Chain: steps one after another in one
 // worktree, started from a preset and edited freely (add, remove, reorder,
@@ -87,8 +90,6 @@ const MODES: readonly { value: TaskMode; label: string; hint: string; art: React
   { value: "chain", label: "Chain", hint: "Write, review, fix: steps in a row in one worktree", art: <WorkGlyph shape="chain" /> },
   { value: "race", label: "Race", hint: "Same prompt, several agents; keep the best one", art: <WorkGlyph shape="race" /> },
 ];
-/** How many of a task's agents stand in the banner. */
-const CAST_MAX = 6;
 /** Past this many sessions starting from one Start, the composer says what that costs. */
 const MANY_AT_ONCE = 4;
 function lastMode(): TaskMode {
@@ -119,15 +120,15 @@ const PRESET_OPTIONS = [
 const ROLE_OPTIONS = CHAIN_ROLES.map((role) => ({ value: role, label: ROLE_LABEL[role], sub: ROLE_HINT[role] }));
 
 /** A Custom step's instruction: one line that grows with it; `onReady` gets the field once it is there. */
-function StepInstruction({ value, disabled, label, placeholder, onReady, onChange, onKeyDown }: {
-  value: string; disabled: boolean; label: string; placeholder: string; onReady: (field: HTMLTextAreaElement) => void; onChange: (value: string) => void; onKeyDown: (event: KeyboardEvent) => void;
+function StepInstruction({ value, disabled, label, placeholder, onReady, onChange }: {
+  value: string; disabled: boolean; label: string; placeholder: string; onReady: (field: HTMLTextAreaElement) => void; onChange: (value: string) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(field, value, { minLines: 1, maxLines: 8 });
   useEffect(() => { if (field.current) onReady(field.current); }, []);
   return (
     <textarea ref={field} rows={1} className="ns-input" value={value} maxLength={SESSION_PROMPT_MAX_LENGTH} disabled={disabled} aria-label={label} placeholder={placeholder}
-      onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
+      onChange={(event) => onChange(event.target.value)} />
   );
 }
 
@@ -137,7 +138,7 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
   const devices = useStore((state) => state.activeDevices);
   const tiles = useStore((state) => state.tiles);
   const activeId = useStore((state) => state.activeId);
-  const allSessions = useStore((state) => state.allSessions);
+  const sessionPaths = useSessionFolders();
   const draft = useTasksUi((state) => state.draft);
   const [mode, setModeState] = useState<TaskMode>(() => (retryOf ? "race" : lastMode()));
   const prompt = retryTask?.prompt ?? draft;
@@ -154,9 +155,7 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
   // The repository: the task's when retrying, else the last one used on this
   // device, else the active tile's folder, else the most recent folder.
   const activeTile = tiles.find((tile) => tile.id === activeId);
-  const activeFolder = activeTile && isFileTile(activeTile) ? ((activeTile.host ?? "") === host ? fileTileFolder(activeTile) : undefined)
-    : activeTile && (activeTile.host ?? "") === host
-    ? activeTile.path ?? allSessions.find((session) => session.name === (activeTile.session ?? activeTile.name))?.path ?? activeTile.cwd : undefined;
+  const activeFolder = activeTile && (activeTile.host ?? "") === host ? tileFolder(activeTile, sessionPaths) : undefined;
   const initialRepo = (id: string) => rememberedRepo(id) ?? (activeFolder?.startsWith("/") ? activeFolder : undefined) ?? readRecentFolders()[id]?.[0] ?? "";
   const [repo, setRepo] = useState(() => retryTask?.repo ?? initialRepo(deviceId));
   const [branches, setBranches] = useState<{ status: "idle" | "loading" | "ready" | "error"; data?: TaskBranches; error?: string }>({ status: "idle" });
@@ -170,18 +169,20 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
     const saved = lastAgents();
     return saved.length ? saved : [defaultPick("claude")];
   });
-  const [lineAgents, setLineAgents] = useState<Record<number, AgentPick>>({});
+  const [lineAgents, setLineAgents] = useState<LineAgents>({});
   // The chain's steps; the preset shown is the one they match, else Custom steps.
   const [steps, setSteps] = useState<DraftStep[]>(() => presetSteps("review", agents[0] ?? defaultPick("claude")));
   const preset = chainPreset(steps.map((step) => step.role));
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const files = usePromptFiles({ id: "task", box: boxRef, enabled: !creating && !retryTask, onProblem: setError });
   /** A step just turned Custom: its instruction field takes focus once it appears. */
   const focusStep = useRef<string | null>(null);
 
   useEffect(() => { promptRef.current?.focus({ preventScroll: true }); }, []);
-  useAutoGrow(promptRef, prompt, { minLines: mode === "parallel" ? 3 : 1, maxLines: 14 });
+  useAutoGrow(promptRef, prompt, { minLines: 3, maxLines: 14 });
 
   // The branches of the chosen repository; the default branch is preselected.
   useEffect(() => {
@@ -244,27 +245,24 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
   });
 
   // What starts: the agents each mode launches, and for Parallel the lines.
-  const oneLine = promptLine(prompt);
-  const lines = mode === "parallel" ? prompt.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) : [];
-  const rows = lines.map((line, index) => ({ prompt: line, agent: usable(lineAgents[index] ?? agents[0]) }));
-  const specs: StepSpec[] = steps.map(({ key: _key, ...spec }) => ({ ...spec, agent: usable(spec.agent), ...(spec.custom !== undefined ? { custom: spec.custom.replace(/\s*[\r\n]+\s*/g, " ") } : {}) }));
+  const lines = mode === "parallel" ? taskLines(prompt) : [];
+  const rows = lines.map((line, index) => ({ prompt: line, agent: usable(lineAgent(lineAgents, index, agents[0])) }));
+  const specs: StepSpec[] = steps.map(({ key: _key, ...spec }) => ({ ...spec, agent: usable(spec.agent) }));
   const launching = retryTask || mode === "race" ? agents.map(usable) : mode === "chain" ? specs.map((step) => step.agent) : mode === "parallel" ? [...new Map(rows.map((row) => [`${row.agent.id}:${row.agent.mode}:${row.agent.account ?? ""}`, row.agent])).values()] : agents.slice(0, 1).map(usable);
-  const input = { title: "", prompt: mode === "parallel" ? lines[0] ?? "" : oneLine, deviceId, repo, base, agents: launching, ...(mode === "chain" && !retryTask ? { steps: specs } : {}) };
+  const input = { title: "", prompt: mode === "parallel" ? lines[0] ?? "" : prompt, deviceId, repo, base, agents: launching, ...(mode === "chain" && !retryTask ? { steps: specs } : {}) };
   const problem = mode === "parallel" && !retryTask
     ? (lines.length < 2 ? "Write one task per line, at least two." : rows.map((row, index) => { const issue = newTaskProblem({ ...input, prompt: row.prompt, agents: [row.agent] }); return issue ? `Line ${index + 1}: ${issue}` : null; }).find(Boolean) ?? null)
     : newTaskProblem({ ...input, mode: retryTask ? "race" : mode });
   // How many sessions this Start opens side by side: each its own worktree, session and usage.
   const atOnce = retryTask || mode === "race" ? agents.length : mode === "parallel" ? rows.length : 1;
   const noPrompt = launching.filter((agent) => !agentTakesPrompt(sessionAgent(agent.id)));
-  // Who stands in the banner: every line's agent, every step's, every racer.
-  const cast = mode === "parallel" && !retryTask ? (rows.length ? rows.map((row) => row.agent) : agents.slice(0, 1)) : launching;
   const bypass = [...new Set(launching.flatMap((agent) => {
     const definition = sessionAgent(agent.id);
     const agentMode = definition ? sessionAgentMode(definition, agent.mode) : undefined;
     return definition && agentMode?.approval === "bypass" ? [`${definition.label} (${agentMode.label})`] : [];
   }))];
 
-  // Enter is a new line in every field here; with Command (or Ctrl) it starts the task.
+  // Enter is a new line in every field here; with Command (or Ctrl) it starts the task, wherever the keyboard is.
   const submitKey = (event: KeyboardEvent) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); } };
   const submit = async () => {
     if (creating) return;
@@ -273,19 +271,26 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
     setError(null);
     try {
       if (retryTask) {
-        for (const agent of agents.map(usable)) await retryWithAgent(retryTask.id, agent);
+        // Each is tried once: the task shows the ones that failed next to those that run.
+        const failures: unknown[] = [];
+        for (const agent of agents.map(usable)) await retryWithAgent(retryTask.id, agent).catch((cause: unknown) => failures.push(cause));
+        if (failures.length === agents.length) throw failures[0];
         useTasksUi.getState().go({ kind: "task", taskId: retryTask.id });
         return;
       }
       remember(deviceId, repo, mode === "chain" ? launching.slice(0, 1) : agents.map(usable));
       if (mode === "parallel") {
-        await createParallelTasks({ title: "", deviceId, repo, base }, rows);
+        const prompts = await files.send(rows.map((row) => row.prompt), host, SESSION_PROMPT_MAX_LENGTH);
+        await createParallelTasks({ title: "", deviceId, repo, base }, rows.map((row, index) => ({ ...row, prompt: prompts[index] })));
         useTasksUi.getState().setDraft("");
+        files.clear();
         useTasksUi.getState().go({ kind: "list" });
         return;
       }
-      const taskId = await createTask({ ...input, prompt, mode });
+      const [fullPrompt] = await files.send([prompt], host, SESSION_PROMPT_MAX_LENGTH);
+      const taskId = await createTask({ ...input, prompt: fullPrompt, mode });
       useTasksUi.getState().setDraft("");
+      files.clear();
       useTasksUi.getState().go({ kind: "task", taskId });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not start the task.");
@@ -344,7 +349,7 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
           <div className="ns-seg ns-seg-extra task-agent-seg task-step-custom">
             <StepInstruction value={step.custom ?? ""} disabled={creating} label={`${name} instruction`} placeholder={`What should step ${index + 1} do?`}
               onReady={(field) => { if (focusStep.current === step.key) { focusStep.current = null; field.focus({ preventScroll: true }); } }}
-              onChange={(custom) => changeStep(step.key, { custom })} onKeyDown={submitKey} />
+              onChange={(custom) => changeStep(step.key, { custom })} />
           </div>
         ) : null}
       </div>
@@ -353,24 +358,21 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
 
   return (
     <form className="new-session-form task-form" aria-label={retryTask ? "Retry with another agent" : "New task"} aria-busy={creating || undefined}
-      onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      onSubmit={(event) => { event.preventDefault(); void submit(); }} onKeyDown={submitKey}>
       <div className="sw-scroll">
-      <SplitStage seed={63} className="tw-stage" back={tasksExist ? { label: "All tasks", run: () => useTasksUi.getState().go({ kind: "list" }) } : undefined}>
-        <div className="tw-cast">
-          {cast.slice(0, CAST_MAX).map((agent, index) => <BotFace key={`${index}:${agent.id}`} agent={agent.id} mood={oneLine ? "working" : "asleep"} size={cast.length > 3 ? 34 : cast.length > 1 ? 44 : 64} />)}
-        </div>
-        <div className="sw-stage-who">
-          <h2>{retryTask ? "Retry with another agent" : "New task"}</h2>
-          <p>{retryTask ? "The same prompt from the same base, in a new worktree next to the earlier attempts." : "Agents work in worktrees of their own. Your checkout stays as it is until you land a result."}</p>
-        </div>
-      </SplitStage>
+      <PageField theme="cobalt" seed={33} quiet />
       <div className="tw-form">
+      <header className="tw-form-head">
+        {tasksExist ? <button type="button" className="icon-btn sw-back" aria-label="All tasks" title="All tasks" disabled={creating} onClick={() => useTasksUi.getState().go({ kind: "list" })}><ArrowLeft size={15} aria-hidden="true" /></button> : null}
+        <h2>{retryTask ? "Retry with another agent" : "New task"}</h2>
+        {retryTask ? <button type="button" className="btn" disabled={creating} onClick={() => useTasksUi.getState().go({ kind: "task", taskId: retryTask.id })}>Cancel</button> : null}
+      </header>
       {retryTask ? null : <ChoiceCards value={mode} options={MODES} ariaLabel="Task mode" disabled={creating} onChange={setMode} />}
 
-      <div className="ns-composer tw-prompt">
+      <div ref={boxRef} className={`ns-box tw-prompt ${files.over ? "takes-files" : ""}`}>
         <textarea
           ref={promptRef}
-          className="ns-input task-prompt-input"
+          className="ns-ask task-prompt-input"
           value={prompt}
           // Parallel checks each line against the prompt limit instead of the whole box.
           maxLength={mode === "parallel" ? undefined : SESSION_PROMPT_MAX_LENGTH}
@@ -378,35 +380,52 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
           disabled={creating}
           aria-label="What should the agents do?"
           placeholder={mode === "parallel" ? "Fix the flaky login test\nAdd a dark icon set\nUpdate the release notes" : "What should change, and how will you know it works?"}
-          onChange={(event) => useTasksUi.getState().setDraft(event.target.value)}
-          onKeyDown={submitKey}
+          onChange={(event) => {
+            const text = event.target.value;
+            setLineAgents((current) => moveLineAgents(current, taskLines(prompt), taskLines(text)));
+            useTasksUi.getState().setDraft(text);
+          }}
+          onPaste={files.onPaste}
         />
+        {retryTask ? null : files.list}
+        <div className="ns-where" role="group" aria-label="Where to work">
+          {retryTask ? null : files.button}
+          {devices.length > 1 ? (
+            <Select value={deviceId} disabled={creating || !!retryTask} ariaLabel="Device" className="ns-pill" onChange={pickDevice}
+              options={devices.map((item) => ({ value: item.id, label: item.name, sub: item.host, icon: <DeviceIcon device={item} /> }))} />
+          ) : null}
+          <span className={`ns-pill-path ${repo ? "has-value" : ""}`}>
+            <PathField key={deviceId} value={repo} label={repo ? compactPath(repo) : undefined} mode="folder" host={host} fixedHost disabled={creating || !!retryTask}
+              placeholder="Choose a repository" title={repo || "Choose the repository"} pickerTitle={`Choose a repository on ${device?.name ?? "this device"}`}
+              className="ns-pill" start={repo || undefined} onChange={(path) => { if (path !== repo) setBase(""); setRepo(path); }} />
+          </span>
+          <Select value={base} disabled={creating || !!retryTask || branches.status !== "ready"} ariaLabel="Base branch" className="ns-pill"
+            placeholder={branches.status === "loading" ? "Branches…" : "Branch"} onChange={setBase}
+            options={(branches.data?.branches ?? (base ? [base] : [])).map((branch) => ({ value: branch, label: branch, sub: branch === branches.data?.base ? "default" : branch === branches.data?.current ? "checked out" : undefined, icon: <GitBranch size={13} /> }))} />
+          <button type="submit" className="btn btn-accent ns-create" disabled={creating || !!problem} aria-busy={creating || undefined}
+            title={problem ?? `${startLabel} (${IS_MAC ? "⌘" : "Ctrl"} Enter). Each agent works in its own worktree on a new pzza/ branch.`}>
+            {creating ? <LoaderCircle size={12} className="sw-spin" aria-hidden="true" /> : null}
+            {startLabel}<SubmitKey />
+          </button>
+        </div>
       </div>
-
-      <div className="ns-seg" role="group" aria-label="Where to work">
-        {devices.length > 1 ? (
-          <Select value={deviceId} disabled={creating || !!retryTask} ariaLabel="Device" className="ns-pill ns-pill-fluid" onChange={pickDevice}
-            options={devices.map((item) => ({ value: item.id, label: item.name, sub: item.host, icon: <DeviceIcon device={item} /> }))} />
-        ) : null}
-        <span className={`ns-pill-path ${repo ? "has-value" : ""}`}>
-          <PathField key={deviceId} value={repo} label={repo ? compactPath(repo) : undefined} mode="folder" host={host} fixedHost disabled={creating || !!retryTask}
-            placeholder="Repository" title={repo || "Choose the repository"} pickerTitle={`Choose a repository on ${device?.name ?? "this device"}`}
-            className="ns-pill" start={repo || undefined} onChange={(path) => setRepo(path)} />
-        </span>
-        <Select value={base} disabled={creating || !!retryTask || branches.status !== "ready"} ariaLabel="Base branch" className="ns-pill ns-pill-fluid"
-          placeholder={branches.status === "loading" ? "Branches…" : "Branch"} onChange={setBase}
-          options={(branches.data?.branches ?? (base ? [base] : [])).map((branch) => ({ value: branch, label: branch, sub: branch === branches.data?.base ? "default" : branch === branches.data?.current ? "checked out" : undefined, icon: <GitBranch size={13} /> }))} />
-      </div>
+      {/* A folder without branches says so itself; "Choose the base branch" would only repeat it. */}
+      {branches.status === "error" && !error ? null : error ?? (prompt.trim() || retryTask ? problem : null) ? <p className={error ? "ns-error" : "tw-form-hint"} role={error ? "alert" : undefined}>{error ?? problem}</p>
+        : <p className="tw-form-hint">{retryTask ? "The same prompt from the same base, in a new worktree next to the earlier attempts." : "Agents work in worktrees of their own. Your checkout stays as it is until you land a result."}</p>}
       {branches.status === "error" ? <p className="ns-error" role="alert">{branches.error}</p> : null}
 
-      <h3 className="tw-form-label">{mode === "chain" && !retryTask ? "Steps" : mode === "one" && !retryTask ? "Agent" : "Agents"}</h3>
-      {mode === "chain" && !retryTask ? (
-        <>
+      {mode === "one" && !retryTask ? null : <div className="tw-form-who">
+        <h3 className="tw-form-label">{mode === "chain" && !retryTask ? "Steps" : "Agents"}</h3>
+        {mode === "chain" && !retryTask ? (
           <div className="ns-seg ns-seg-extra task-agent-seg" role="group" aria-label="Chain">
             <Select value={preset} disabled={creating} ariaLabel="Chain preset" className="ns-pill task-agent-pick" options={PRESET_OPTIONS}
               onChange={(value) => { const next = PRESET_OPTIONS.find((item) => item.value === value); if (next) choosePreset(next.value); }} />
           </div>
-          <div className="task-steps" role="group" aria-label="Steps">{stepRows}</div>
+        ) : null}
+      </div>}
+      {mode === "chain" && !retryTask ? (
+        <>
+          <TaskLanes from={base || "Branch"} lanes={1} steps><div className="task-steps" role="group" aria-label="Steps">{stepRows}</div></TaskLanes>
           <button type="button" className="ns-toggle task-add-agent" disabled={creating} onClick={addStep} title="Add a step after the last one; pick its role, agent and mode">
             <Plus size={12} aria-hidden="true" />Add a step
           </button>
@@ -414,15 +433,21 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
       ) : mode === "parallel" && !retryTask ? (
         <>
           {agentRow(agents[0], 0, "Agent", (next) => setAgent(0, next), { lead: <span className="task-step-label" aria-hidden="true">Every task</span> })}
-          {rows.map((row, index) => agentRow(row.agent, index + 1, `Agent for line ${index + 1}`,
-            // A line on the default agent follows its mode; another agent starts in its safe default.
-            (next) => setLineAgents((current) => ({ ...current, [index]: next.id === agents[0].id ? agents[0] : next })),
-            { lead: <span className="task-step-label task-line-label" title={row.prompt}>{index + 1}. {row.prompt}</span>, withMode: false }))}
+          {rows.length ? (
+            <TaskLanes from={base || "Branch"} lanes={rows.length}>
+              {rows.map((row, index) => agentRow(row.agent, index + 1, `Agent for line ${index + 1}`,
+                // A line on the default agent follows its mode; another agent starts in its safe default.
+                (next) => setLineAgents((current) => pickLineAgent(current, index, agents[0], next)),
+                { lead: <span className="task-step-label task-line-label" title={row.prompt}>{index + 1}. {row.prompt}</span>, withMode: false }))}
+            </TaskLanes>
+          ) : null}
         </>
       ) : (
         <>
+          <TaskLanes from={base || "Branch"} lanes={mode === "one" && !retryTask ? 1 : agents.length}>
           {(mode === "one" && !retryTask ? agents.slice(0, 1) : agents).map((agent, index) => agentRow(agent, index, `Agent ${index + 1}`, (next) => setAgent(index, next),
             { remove: agents.length > 1 && (mode === "race" || retryTask) ? { label: `Remove ${sessionAgent(agent.id)?.label ?? "agent"}`, run: () => setAgents((list) => list.filter((_, position) => position !== index)) } : undefined }))}
+          </TaskLanes>
           {mode === "race" || retryTask ? (
             <button type="button" className="ns-toggle task-add-agent" disabled={creating} onClick={addAgent} title="Race another agent on the same prompt; keep the best">
               <Plus size={12} aria-hidden="true" />Add an agent
@@ -445,15 +470,6 @@ export function TaskComposer({ retryOf }: { retryOf?: string }) {
       ) : null}
       </div>
       </div>
-      <footer className="tw-form-foot">
-        <span className={error ? "ns-error" : "tw-form-hint"} role={error ? "alert" : undefined}>{error ?? (oneLine || retryTask ? problem : null) ?? ""}</span>
-        {tasksExist ? <button type="button" className="btn" disabled={creating} onClick={() => useTasksUi.getState().go(retryTask ? { kind: "task", taskId: retryTask.id } : { kind: "list" })}>Cancel</button> : null}
-        <button type="submit" className="btn btn-accent" disabled={creating || !!problem} aria-busy={creating || undefined}
-          title={problem ?? `${startLabel} (${IS_MAC ? "⌘" : "Ctrl"} Enter). Each agent works in its own worktree on a new pzza/ branch.`}>
-          {creating ? <LoaderCircle size={12} className="sw-spin" aria-hidden="true" /> : null}
-          {startLabel}<SubmitKey />
-        </button>
-      </footer>
     </form>
   );
 }

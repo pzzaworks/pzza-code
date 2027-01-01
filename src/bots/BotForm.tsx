@@ -8,8 +8,9 @@ import { readRecentFolders } from "../folderShortcuts";
 import { compactPath } from "../grid/compactPath";
 import { AgentIcon } from "../icons/AgentIcon";
 import { modeIcon } from "../panels/SessionMenu";
+import { draftText, forgetDraftText, keepDraftText } from "../state/draftText";
 import { fileTileFolder, isFileTile, useStore } from "../state/store";
-import { useNow } from "../tasks/TaskParts";
+import { useNow } from "../ui/useNow";
 import { AccountSelect } from "../ui/AccountSelect";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { PathField } from "../ui/PathField";
@@ -23,6 +24,7 @@ import { moodOf } from "./botActions";
 import { BotComposer } from "./BotComposer";
 import { BotFace } from "./BotFace";
 import { BotFiles } from "./BotFiles";
+import { BotReads } from "./BotReads";
 import { MascotColor, MascotPicker } from "./MascotPicker";
 import { activeRun, useBots, useBotsUi, type BotDraft } from "./botStore";
 import { planFrom, planSchedule } from "./BotWhen";
@@ -56,37 +58,53 @@ function likelyFolder(): string {
 /** The same folder as another device has it, under its own home folder. */
 const sameFolder = (path: string) => path.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/, "~");
 
+/** What was written here and not saved, for when the window comes back: of a new bot, or of one as it is now. */
+interface Written extends Omit<BotFields, "trusted" | "home"> { away: boolean; prompt: string; plan: ReturnType<typeof planFrom> }
+let unsaved: { of: string; written: Written } | null = null;
+const formOf = (bot?: Bot, draft?: BotDraft): string => JSON.stringify(bot
+  ? [bot.id, bot.name, bot.mascot, bot.color, bot.agent, bot.host, bot.home, bot.cwd, bot.memory, bot.files, bot.reads, bot.brief] : ["new", draft ?? null]);
+
 export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
+  const [of] = useState(() => formOf(bot, draft));
+  const [kept] = useState(() => (unsaved?.of === of ? unsaved.written : undefined));
   const devices = useStore((state) => state.activeDevices);
   const others = useBots((state) => state.bots.length > 0);
   const run = useBots((state) => (bot ? activeRun(state.runs, bot.id) : undefined));
   const now = useNow(true, 15000);
   const { go, act } = useBotsUi.getState();
-  const [name, setName] = useState(bot?.name ?? draft?.name ?? "");
+  const [name, setName] = useState(kept?.name ?? bot?.name ?? draft?.name ?? "");
   // A new one looks like nobody else until the user says how.
   const [look] = useState(() => freeLook(useBots.getState().bots));
-  const [mascot, setMascot] = useState<BotMascot>(bot?.mascot ?? draft?.mascot ?? look.mascot);
-  const [color, setColor] = useState<string | null>(bot ? bot.color : draft?.color ?? look.color);
-  const [agent, setAgent] = useState<BotAgent>(bot?.agent ?? agentOf(draft?.agent ?? "claude"));
-  const [host, setHost] = useState(bot?.host ?? "");
-  const [away, setAway] = useState(!!bot?.home);
-  const [cwd, setCwd] = useState(() => bot?.cwd ?? likelyFolder());
-  const [files, setFiles] = useState<string[]>(bot?.files ?? []);
-  const [memory, setMemory] = useState<BotFields["memory"]>(bot?.memory ?? draft?.memory ?? "keep");
-  const [brief, setBrief] = useState(bot?.brief ?? draft?.brief ?? "");
-  const [prompt, setPrompt] = useState(draft?.prompt ?? "");
-  const [plan, setPlan] = useState(() => planFrom(draft?.when));
+  const [mascot, setMascot] = useState<BotMascot>(kept?.mascot ?? bot?.mascot ?? draft?.mascot ?? look.mascot);
+  const [color, setColor] = useState<string | null>(kept ? kept.color : bot ? bot.color : draft?.color ?? look.color);
+  const [agent, setAgent] = useState<BotAgent>(kept?.agent ?? bot?.agent ?? agentOf(draft?.agent ?? "claude"));
+  const [host, setHost] = useState(kept?.host ?? bot?.host ?? "");
+  const [away, setAway] = useState(kept?.away ?? !!bot?.home);
+  const [cwd, setCwd] = useState(() => kept?.cwd ?? bot?.cwd ?? likelyFolder());
+  const [files, setFiles] = useState<string[]>(kept?.files ?? bot?.files ?? []);
+  const [reads, setReads] = useState<string[]>(kept?.reads ?? bot?.reads ?? []);
+  const [memory, setMemory] = useState<BotFields["memory"]>(kept?.memory ?? bot?.memory ?? draft?.memory ?? "keep");
+  const [brief, setBrief] = useState(kept?.brief ?? draftText(`bot-form:${of}`) ?? bot?.brief ?? draft?.brief ?? "");
+  const [prompt, setPrompt] = useState(kept?.prompt ?? draft?.prompt ?? "");
+  const [plan, setPlan] = useState(() => kept?.plan ?? planFrom(draft?.when));
   const [saving, setSaving] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null), systemInput = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(systemInput, brief, { minLines: 4, maxLines: 16 });
   useEffect(() => { nameInput.current?.focus(); }, []);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (shown.current) unsaved = { of, written: { name, mascot, color, agent, host, away, cwd, memory, files, reads, brief, prompt, plan } };
+    // The system prompt is the long one: it also outlives a restart.
+    if (shown.current) keepDraftText(`bot-form:${of}`, brief, bot?.brief ?? draft?.brief);
+    shown.current = true;
+  }, [of, name, mascot, color, agent, host, away, cwd, memory, files, reads, brief, prompt, plan]);
 
   const accounts = useDeviceAccounts(host);
   const definition = sessionAgent(agent.id);
   const mode = definition ? sessionAgentMode(definition, agent.mode) : undefined;
   const calmer = definition?.modes.find((item) => item.approval === "auto");
-  // An account of another device does not exist on this one.
-  const account = agent.account && (!accounts || accountsForAgent(accounts, agent.id).some((item) => item.dir === agent.account)) ? agent.account : undefined;
+  // One that was removed from the device is not kept. A device that could not be read lists none, which says nothing.
+  const account = agent.account && (!accounts?.length || accountsForAgent(accounts, agent.id).some((item) => item.dir === agent.account)) ? agent.account : undefined;
   const { when, problem: planProblem } = planSchedule(plan, now);
   const first = bot ? "" : prompt.trim();
   const problem = !name.trim() ? "Give it a name." : !cwd ? "Choose the folder it works in." : first ? planProblem : undefined;
@@ -97,9 +115,11 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
     setSaving(true);
     let id = "";
     const saved = await act(async () => {
-      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, brief: brief.trim(), trusted: true }, bot?.id);
+      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, reads, brief: brief.trim(), trusted: true }, bot?.id);
     });
     if (!saved) { setSaving(false); return; }
+    unsaved = null;
+    forgetDraftText(`bot-form:${of}`);
     // The bot exists from here on: when its first job is refused, its page keeps the text and says why.
     let refused: string | null = null;
     if (first && !(await act(() => askBot(id, first, when ? { when, catchUp: plan.catchUp } : undefined)))) refused = useBotsUi.getState().problem;
@@ -112,7 +132,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
       onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.defaultPrevented) { event.preventDefault(); void submit(); } }}>
       <div className="sw-scroll">
         <SplitStage seed={bot ? bot.createdAt % 97 : 41} back={{ label: others ? "All bots" : "Back", run: () => go({ kind: others ? "crew" : "today" }) }}>
-          <BotFace key={mascot === "agent" ? agent.id : mascot} agent={agent.id} mascot={mascot} color={color} mood={bot && run ? moodOf(run) : name.trim() ? "working" : "awake"} size={mascot === "agent" ? 68 : 104} />
+          <BotFace key={mascot === "agent" ? agent.id : mascot} agent={agent.id} mascot={mascot} color={color} mood={bot && run ? moodOf(run) : name.trim() ? "working" : "awake"} size={mascot === "agent" ? 54 : 78} />
           <div className="sw-stage-who">
             <h2 className="bot-name-title">
               <input ref={nameInput} value={name} maxLength={NAME_MAX} spellCheck={false} autoComplete="off" aria-label="Name" placeholder="Name your bot" onChange={(event) => setName(event.target.value)} />
@@ -164,7 +184,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
               </p>
             </div>
           ) : null}
-          {host ? <BotFiles id={bot?.id} files={files} text={brief} device={deviceNameFor(devices, host)} stay={away} onChange={setFiles} /> : null}
+          {host ? <BotFiles id={bot?.id} files={files} reads={reads} text={brief} device={deviceNameFor(devices, host)} stay={away} onChange={setFiles} /> : null}
           <div className="bot-field">
             <h3 className="bot-heading">Between jobs</h3>
             <Segmented<BotFields["memory"]> value={memory} options={MEMORY} ariaLabel="Between jobs" onChange={setMemory} />
@@ -172,11 +192,14 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
           </div>
           <div className="bot-field">
             <h3 className="bot-heading"><label htmlFor="bot-system">System prompt</label></h3>
-            <textarea id="bot-system" ref={systemInput} rows={4} className="field-input bot-system" value={brief} maxLength={SYSTEM_MAX}
+            <BotReads reads={reads} onChange={setReads}>
+            <textarea id="bot-system" ref={systemInput} rows={4} className="bot-system" value={brief} maxLength={SYSTEM_MAX}
               placeholder="You look after this repository at night. Fix the code, never the test. Never push."
               onChange={(event) => setBrief(event.target.value)} />
+            </BotReads>
             <p className="bot-note">
               {!agentTakesSystem(definition) ? `${definition?.label ?? agent.id} cannot be started with one, so it reads this at the start of every conversation. ` : null}
+              {reads.length ? "It reads its files at the start of every conversation. " : null}
               {bot ? "A change starts a new conversation at the next job." : null}
             </p>
           </div>
@@ -188,9 +211,9 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
           )}
         </div>
       </div>
-      <footer className="tw-form-foot">
+      <footer className="bot-form-foot">
         <span className="tw-form-hint">{problem ?? (bot && run ? "It takes this up with its next conversation." : "")}</span>
-        <button type="button" className="btn" disabled={saving} onClick={() => go(bot ? { kind: "bot", id: bot.id } : { kind: "today" })}>Cancel</button>
+        <button type="button" className="btn" disabled={saving} onClick={() => { unsaved = null; forgetDraftText(`bot-form:${of}`); go(bot ? { kind: "bot", id: bot.id } : { kind: "crew" }); }}>Cancel</button>
         <button type="submit" className="btn btn-accent" disabled={!!problem || saving}>{label}<SubmitKey /></button>
       </footer>
     </form>

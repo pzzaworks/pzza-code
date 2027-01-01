@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { noticeDeviceFor } from "../devices";
+import { playSound } from "../sound/sounds";
 import { notify, useNotifications } from "../state/notifications";
 import { useStore } from "../state/store";
 import type { BotRun } from "./botApi";
@@ -19,15 +20,17 @@ function lastSeen(): number {
 }
 
 /** `away`: it happened while PzzaCode was closed, so the background service has already alerted. */
-function announce(run: BotRun, away = false): void {
+function announce(run: BotRun, away = false, before?: BotRun["state"]): void {
   const bot = useBots.getState().bots.find((item) => item.id === run.botId);
   if (!bot) return;
   const store = useStore.getState();
   const tileOpen = store.tiles.some((tile) => tile.id === botTileId(bot));
   const about = { category: "app" as const, source: bot.name, agent: bot.agent.id, device: noticeDeviceFor(store.devices, bot.host || undefined), target: { botId: bot.id }, dedupeKey: `bot:${run.id}:${run.state}` };
-  // An open tile already announces its agent's own question, with the answer buttons.
+  // An open tile already announces its agent's own question, with the answer buttons, and is heard at work.
+  if (!tileOpen && !away && run.state === "working" && before !== "waiting") playSound("start", bot.id, bot.agent.id);
+  const heard = { listed: away, ...(tileOpen ? { sound: null } : {}) };
   if (run.state === "waiting" && !tileOpen) notify({ ...about, event: "bot-waiting", title: `${bot.name} needs you`, body: run.note ?? "It stopped to ask something." }, { listed: away });
-  else if (run.state === "done") notify({ ...about, event: "bot-finished", title: `${bot.name} is done`, body: run.said ?? run.prompt.slice(0, 200) }, { listed: away });
+  else if (run.state === "done") notify({ ...about, event: "bot-finished", title: `${bot.name} is done`, body: run.said ?? run.prompt.slice(0, 200) }, heard);
   else if (run.state === "failed") notify({ ...about, event: "bot-failed", title: `${bot.name} could not finish`, body: run.note ?? run.prompt.slice(0, 200) }, { listed: away });
 }
 
@@ -49,7 +52,7 @@ export function BotsTracker() {
     // The first reading is where things stand; only what ended since the last
     // time is news. After it, so is a run that began and ended between two.
     if (before) {
-      for (const run of runs) if (before.get(run.id) !== run.state) announce(run);
+      for (const run of runs) if (before.get(run.id) !== run.state) announce(run, false, before.get(run.id));
     } else {
       const since = lastSeen();
       for (const run of runs) if ((run.endedAt ?? 0) > since) announce(run, true);

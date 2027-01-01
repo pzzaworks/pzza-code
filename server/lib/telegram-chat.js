@@ -4,7 +4,7 @@
 import { pictureOf } from "./bot-mascots.js";
 import { sessionAgent } from "./session-agents.js";
 import { LinkError, TelegramError } from "./telegram-api.js";
-import { cut, foldHtml, html, questionHtml, replyHtml } from "./telegram-text.js";
+import { cut, cutStart, foldHtml, html, questionHtml, replyHtml } from "./telegram-text.js";
 
 const POLL_S = 50;
 /** An order to stop or pause that waited longer than this no longer means what runs now. */
@@ -20,10 +20,10 @@ const COMMANDS = [
 ].map(([command, description]) => ({ command, description }));
 
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-const cutStart = (text, max) => (text.length > max ? `…${text.slice(1 - max)}` : text);
 const fold = (text) => text.toLocaleLowerCase("en").replace(/i\u0307/g, "i");
 const button = (text, data) => ({ text: cut(text, LABEL_MAX), callback_data: data });
-const clock = (at) => new Date(at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** On this machine's clock, or that of a time zone. */
+const clock = (at, timeZone) => new Date(at).toLocaleString("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** `keep` saves the link after a change; `problem` is why it does not listen, when that is known. */
 export function createChat({ botId, link, token, bots, call, sleep, now, log, keep, problem = null }) {
@@ -50,10 +50,13 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
   function flush() {
     sending ??= (async () => {
       for (let tries = 0; outbox.length && !stopped;) {
-        try { await outbox[0](); outbox.shift(); tries = 0; }
+        const next = outbox[0];
+        // A full outbox may have dropped it meanwhile.
+        const sent = () => { if (outbox[0] === next) outbox.shift(); };
+        try { await next(); sent(); tries = 0; }
         catch (error) {
           // Refused for good, not a matter of time: trying again cannot help.
-          if (!(error instanceof TelegramError) || (error.code >= 400 && error.code < 500 && error.code !== 429)) { outbox.shift(); log(`PzzaCode agent: a Telegram message was not sent (${error.message})`); continue; }
+          if (!(error instanceof TelegramError) || (error.code >= 400 && error.code < 500 && error.code !== 429)) { sent(); log(`PzzaCode agent: a Telegram message was not sent (${error.message})`); continue; }
           await sleep(error.retryAfter ? error.retryAfter * 1000 : Math.min(60000, 2000 * 2 ** tries++), abort.signal);
         }
       }
@@ -82,9 +85,10 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
   }
 
   async function askOwner(name, note) {
-    const asked = await bots.question(botId).catch(() => undefined);
-    // Answered at the machine before this got out.
-    if (asked === undefined) return;
+    let asked = null;
+    try { asked = await bots.question(botId); }
+    // Answered at the machine before this got out. A screen that cannot be read just now is no reason to say nothing.
+    catch (error) { if (error.status) return; }
     if (!asked) {
       return send(`${name} needs you\n${html(note ?? "It stopped to ask something.")}\n\nThis one cannot be answered with a tap. Open its session in PzzaCode.`, { buttons: [[button("Show its screen", `c:${botId}`)]] });
     }
@@ -107,7 +111,7 @@ export function createChat({ botId, link, token, bots, call, sleep, now, log, ke
     const doing = run ? `${run.state === "waiting" ? "Needs you" : "Working"}: ${cut(run.prompt.replace(/\s+/g, " "), 200)}` : "Free";
     await send([
       `<b>${html(bot.name)}</b> (${html(sessionAgent(bot.agent.id)?.label ?? bot.agent.id)})`, html(doing),
-      ...(queued ? [`${queued} more waiting`] : []), ...(bot.paused ? ["Its schedule is on hold"] : next ? [`Next job ${html(clock(next.nextAt))}`] : []),
+      ...(queued ? [`${queued} more waiting`] : []), ...(bot.paused ? ["Its schedule is on hold"] : next ? [`Next job ${html(clock(next.nextAt, next.when.zone))}`] : []),
     ].join("\n"));
   }
 

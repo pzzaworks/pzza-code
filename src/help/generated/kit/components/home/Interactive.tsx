@@ -22,6 +22,7 @@ import { createPortal } from "react-dom";
 import { SCENE_ROOT } from "./Chrome";
 import {
   Bell,
+  Bot,
   Folder,
   Gauge,
   HardDrive,
@@ -31,6 +32,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Plus,
+  Search,
   Settings,
   type LucideIcon,
 } from "lucide-react";
@@ -148,7 +150,7 @@ export function useDismiss(open: boolean, root: RefObject<HTMLElement>, close: (
 
 /* -------------------------------------------------------------- top bar -- */
 
-export type ToolId = "tasks" | "agents" | "chat" | "devices" | "usage" | "bell" | "settings" | "new";
+export type ToolId = "search" | "tasks" | "bots" | "agents" | "chat" | "devices" | "usage" | "bell" | "settings" | "new";
 
 /** How the app wraps a tool's button (src/App.tsx): a Dropdown's `.menu-wrap`, the same inside Devices' status wrapper, or the tool's own wrapper. */
 type ToolWrap = "dropdown" | "agent-sessions" | "status" | "plain";
@@ -171,7 +173,9 @@ interface ToolDef {
 // only with a badge), so the forwarded ports show on its Ports view.
 const GROUPS: ToolDef[][] = [
   [
+    { id: "search", icon: Search, title: "Search sessions, actions and settings (⌘K)", wrap: "plain" },
     { id: "tasks", icon: ListTodo, title: "Tasks (⇧⌘T)", wrap: "dropdown", tour: "tasks", badge: { count: "1", label: "Tasks: 1 needs you" } },
+    { id: "bots", icon: Bot, title: "Bots (⇧⌘B)", wrap: "plain", tour: "bots" },
     { id: "agents", icon: MessagesSquare, title: "Agent sessions", wrap: "agent-sessions" },
     { id: "chat", icon: MessageSquare, title: "Quick Chat", wrap: "dropdown", tour: "quick-chat" },
     { id: "devices", icon: HardDrive, title: "Devices", wrap: "status", tour: "devices" },
@@ -253,10 +257,10 @@ function wrapTool(tool: ToolDef, button: ReactNode) {
  * section always shows what it is about. Another tool's dropdown can still be
  * opened, and closing that one brings the pinned dropdown back.
  *
- * The cluster's collapsed form (behind the Tools button) is for windows up to
- * 1080px wide; a scene's window is wider, so it stays inline (home.css).
+ * In a window up to 1080px wide (`narrow`) the cluster is behind the Tools
+ * button, and Notifications and New session stand beside it.
  */
-export function ToolsBar({ initial, panels }: { initial?: ToolId; panels: Partial<Record<ToolId, ReactNode>> }) {
+export function ToolsBar({ initial, narrow = false, panels }: { initial?: ToolId; narrow?: boolean; panels: Partial<Record<ToolId, ReactNode>> }) {
   const pinned = initial ?? null;
   const [open, setOpen] = useState<ToolId | null>(pinned);
   const root = useRef<HTMLDivElement>(null);
@@ -273,18 +277,19 @@ export function ToolsBar({ initial, panels }: { initial?: ToolId; panels: Partia
     <>
       <div className="topbar-spacer" />
       <div className="topbar-right" ref={root}>
+        {narrow ? GROUPS.flat().filter((tool) => tool.id === "bell" || tool.id === "new").map((tool) => wrapTool(tool, <ToolButton tool={tool} open={open === tool.id} onClick={() => toggle(tool.id)} />)) : null}
         <div className="topbar-tools-wrap">
-          <button type="button" className="icon-btn topbar-tools-toggle" title="Tools" aria-label="Tools">
+          <button type="button" className="icon-btn topbar-tools-toggle" style={narrow ? { display: "inline-flex" } : undefined} title="Tools" aria-label="Tools">
             <span className="icon-inner">
               <Menu size={16} strokeWidth={1.9} />
             </span>
           </button>
-          <div className="topbar-tools">
+          {narrow ? null : <div className="topbar-tools">
             {GROUPS.map((group, g) => [
               g > 0 ? <span key={`sep-${g}`} className="topbar-tools-sep" aria-hidden="true" /> : null,
               ...group.map((tool) => wrapTool(tool, <ToolButton tool={tool} open={open === tool.id} onClick={() => toggle(tool.id)} />)),
             ])}
-          </div>
+          </div>}
         </div>
         {open && panels[open] ? <div className="pz-dropdown">{panels[open]}</div> : null}
       </div>
@@ -321,8 +326,11 @@ export function ActiveCanvas({
   active: controlled,
   onActivate,
   canvasRef,
+  children,
 }: {
   tiles: ReactNode[];
+  /** What the app draws over the grid, such as an empty workspace's form. */
+  children?: ReactNode;
   initial?: number;
   style?: CSSProperties;
   /** Set by a scene that drives the focus itself (the hero's loop). */
@@ -350,6 +358,7 @@ export function ActiveCanvas({
             </TileSlot.Provider>
           ))}
         </div>
+        {children}
       </main>
     </div>
   );

@@ -240,7 +240,7 @@ pub(crate) fn bounded_output(command: &mut Command) -> io::Result<Output> {
     bounded_output_within(command, Duration::from_secs(4))
 }
 
-fn bounded_output_within(command: &mut Command, timeout: Duration) -> io::Result<Output> {
+pub(crate) fn bounded_output_within(command: &mut Command, timeout: Duration) -> io::Result<Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

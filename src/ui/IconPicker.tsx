@@ -14,11 +14,12 @@ export function IconPicker({
 }) {
   const [q, setQ] = useState("");
   const names = useMemo(() => {
-    const query = q.trim().toLowerCase();
-    const base = query
-      ? ALL_ICON_NAMES.filter((n) => n.toLowerCase().includes(query)).slice(0, 200)
-      : CURATED_ICONS;
-    return [...new Set(base)];
+    // Names are written together (ArrowUp), people type them apart.
+    const query = q.toLowerCase().replace(/[\s_-]+/g, "");
+    if (!query) return [...new Set(CURATED_ICONS)];
+    const found = ALL_ICON_NAMES.filter((n) => n.toLowerCase().includes(query));
+    const first = (n: string) => n.toLowerCase().startsWith(query);
+    return [...new Set([...found.filter(first), ...found])].slice(0, 200);
   }, [q]);
 
   return (
@@ -30,6 +31,7 @@ export function IconPicker({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search icons..."
+          aria-label="Search icons"
           spellCheck={false}
           autoFocus
         />
@@ -44,6 +46,7 @@ export function IconPicker({
               className={`icon-choice ${value === name ? "icon-choice-on" : ""}`}
               onClick={() => onSelect(name)}
               title={name}
+              aria-pressed={value === name}
             >
               <Icon size={16} />
             </button>

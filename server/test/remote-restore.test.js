@@ -172,3 +172,16 @@ test("parseDeviceRecord keeps the valid parts of a record", () => {
   // A saved record survives the JSON round trip it is stored with.
   assert.deepEqual(parseDeviceRecord(JSON.parse(JSON.stringify(parsed))), parsed);
 });
+
+test("sessions the device did not answer for are tried again, the others never twice", () => {
+  const { recordAfterRestore, sessionsToRestore } = rules;
+  const before = record("b1", lost);
+  const done = recordAfterRestore(before, "b2", [], NOW);
+  assert.deepEqual(sessionsToRestore(done, layout("b2"), NOW), []);
+  const partly = recordAfterRestore(before, "b2", ["api"], NOW);
+  assert.deepEqual(sessionsToRestore(partly, layout("b2"), NOW).map((session) => session.name), ["api"]);
+});
+
+test("a boot time recorded for a Mac is not taken for another boot", () => {
+  assert.equal(rules.parseDeviceRecord(record("{ sec = 1800000000, usec = 1 } Fri Jan 1", lost)), undefined);
+});

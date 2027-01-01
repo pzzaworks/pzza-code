@@ -10,7 +10,7 @@
  */
 import { useState } from "react";
 import { Check, Copy, Download, RefreshCw, X } from "lucide-react";
-import { SettingsScene } from "./parts";
+import { SettingsWindow } from "../settings/SettingsWindow";
 
 // The agents McpMenu lists, from the server's framework configs (server/lib/mcp.js).
 const FRAMEWORKS = ["Claude Code", "Codex", "OpenCode", "Cursor", "Windsurf", "Zed"];
@@ -77,7 +77,7 @@ export function AgentToolsShot() {
   ) : null;
 
   return (
-    <SettingsScene backdrop="palette" section="mcp" page="mcp" overlay={confirm}>
+    <SettingsWindow backdrop="palette" section="mcp" page="mcp" overlay={confirm}>
       <div className="settings-page mcp-settings">
         <div className="settings-row">
           <div className="settings-row-copy">
@@ -157,6 +157,6 @@ export function AgentToolsShot() {
           <Check size={11} strokeWidth={2.5} /> server: {SERVER_PATH}
         </p>
       </div>
-    </SettingsScene>
+    </SettingsWindow>
   );
 }

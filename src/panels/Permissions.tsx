@@ -57,7 +57,11 @@ export interface PermissionControls {
 export function usePermissionControls(): PermissionControls {
   const [statuses, setStatuses] = useState<Partial<Record<PermissionId, PermissionStatus>>>({});
   const [busy, setBusy] = useState<PermissionId | null>(null);
-  const [error, setError] = useState("");
+  // A failed action stays on screen until the next one; the statuses are read
+  // again every few seconds and only clear what reading them went wrong with.
+  const [actionError, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const error = actionError || readError;
   const [restartFor, setRestartFor] = useState<readonly PermissionId[]>([]);
   const [restarting, setRestarting] = useState(false);
   const [queue, setQueue] = useState<{ ids: readonly PermissionId[]; index: number } | null>(null);
@@ -69,8 +73,8 @@ export function usePermissionControls(): PermissionControls {
     // status read, so its permissions open as soon as it is installed.
     if (!useSetup.getState().status?.tmux) void refreshSetup();
     return permissionStatuses()
-      .then(next => { setStatuses(next); setError(""); observePermissionStatuses(next); })
-      .catch(() => setError("Permission status could not be read. Reopen this page to try again."));
+      .then(next => { setStatuses(next); setReadError(""); observePermissionStatuses(next); })
+      .catch(() => setReadError("Permission status could not be read. Reopen this page to try again."));
   }, []);
   useEffect(() => {
     void refresh();

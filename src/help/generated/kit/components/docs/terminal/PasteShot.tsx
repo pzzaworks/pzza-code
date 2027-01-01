@@ -9,13 +9,14 @@
  * right-click on the terminal opens it again where the pointer is.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ClipboardPaste, Copy, Eraser, TextSelect, type LucideIcon } from "lucide-react";
+import { ClipboardPaste, Copy, CopyPlus, Eraser, TextSelect, type LucideIcon } from "lucide-react";
 import { AnsiScreen } from "../../home/ansi";
 import { CaptureTile, Viewport } from "./parts";
 import { TILE_BOX, TileShot } from "./frames";
 
 const ACTIONS: { label: string; icon: LucideIcon; disabled: boolean }[] = [
   { label: "Copy text", icon: Copy, disabled: true },
+  { label: "Copy all output", icon: CopyPlus, disabled: false },
   { label: "Paste text or image", icon: ClipboardPaste, disabled: false },
   { label: "Select all", icon: TextSelect, disabled: false },
   { label: "Clear selection", icon: Eraser, disabled: true },

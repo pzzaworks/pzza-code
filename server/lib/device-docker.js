@@ -7,6 +7,7 @@
 // removal and any prune.
 import { DeviceHubError, hubFailure, hubHost, runDeviceShell, sharedRequest } from "./device-remote.js";
 import { isJsonObject, readBody } from "./http.js";
+import { plainOutput } from "./plain-output.js";
 import { redactTerminalOutput } from "./terminal-redaction.js";
 
 export const CONTAINER_ACTIONS = Object.freeze(["start", "stop", "restart", "pause", "unpause", "remove"]);
@@ -68,10 +69,11 @@ esac
 `;
 
 // $1 line count, $2 container id. Lines are cut on the device so one huge
-// line cannot blow the transfer limit.
+// line cannot blow the transfer limit, by bytes: in a UTF-8 locale a Mac's cut
+// stops at the first broken character.
 export const LOGS_SCRIPT = `command -v docker >/dev/null 2>&1 || { echo 'docker: command not found' >&2; exit 127; }
 docker inspect --type container --format '{{.Id}}' "$2" >/dev/null || exit 1
-docker logs --tail "$1" --timestamps "$2" 2>&1 | cut -c1-4000
+docker logs --tail "$1" --timestamps "$2" 2>&1 | LC_ALL=C cut -b1-8000
 `;
 
 const text = (value, max = 512) => typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]/g, "").slice(0, max) : "";
@@ -213,15 +215,13 @@ export function dockerFailure({ code, stderr }, fallback) {
   return new DeviceHubError(503, line ? `${fallback} ${line}` : fallback);
 }
 
-const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
-
 // Log output to display lines: escape sequences and control characters
 // removed, each line capped, then secrets redacted across the whole text (a
 // private key block spans lines).
 export function cleanLogLines(output, max = 2000) {
   const lines = String(output).split("\n");
   if (lines.at(-1) === "") lines.pop();
-  const cleaned = lines.slice(-max).map((line) => line.replace(ESCAPES, "").replace(/\t/g, "  ").replace(/[\x00-\x1f\x7f]/g, "").slice(0, 2000));
+  const cleaned = lines.slice(-max).map((line) => plainOutput(line).replace(/\t/g, "  ").slice(0, 2000));
   return cleaned.length ? redactTerminalOutput(cleaned.join("\n")).text.split("\n") : [];
 }
 

@@ -1,8 +1,9 @@
 import { AsyncButton } from "../ui/AsyncButton";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../ui/Modal";
 import { beginFileMutation, notifyFileMutation, onFileMutation } from "../editorChanges";
+import { visibleInterval } from "../visibility";
 import {
   ChevronRight,
   File,
@@ -66,6 +67,17 @@ import {
   siYaml,
 } from "simple-icons";
 import { deleteFile, moveFile, listDir, type DirEntry } from "../serverApi";
+
+// What Git and Finder keep for themselves is no part of a project to edit; the
+// Devices files list still shows it (`showAll`).
+const KEPT_BY_TOOLS = new Set([".git", ".DS_Store"]);
+const listedEntries = (entries: DirEntry[], showAll: boolean) => showAll ? entries : entries.filter((entry) => !KEPT_BY_TOOLS.has(entry.name));
+
+// How often the open folders are read again, so files an agent adds or removes
+// show up by themselves. Another device answers over SSH.
+const LIVE_MS = 3000;
+const REMOTE_LIVE_MS = 10_000;
+const LIVE_WAIT_MS = 15_000;
 
 // Keep the server's reason (missing folder, connection not ready) visible
 // instead of collapsing every failure into one generic line.
@@ -229,9 +241,12 @@ function FileIcon({ spec, size }: { spec: IconSpec; size: number }) {
   return <Ic size={size} className="ft-file" style={{ color: spec.color }} />;
 }
 
-interface TreeItem { path: string; name: string; isDir: boolean }
+const sameEntries = (shown: DirEntry[] | null, next: DirEntry[]) => JSON.stringify(shown) === JSON.stringify(next);
+
+interface TreeItem { path: string; name: string; isDir: boolean; link?: boolean }
 type Operation = { kind: "rename" | "delete" | "move"; item: TreeItem; destination?: string };
 interface TreeActions {
+  showAll: boolean;
   revision: number;
   expanded: ReadonlySet<string>;
   toggle: (path: string) => void;
@@ -240,18 +255,21 @@ interface TreeActions {
   drag: (item: TreeItem | null) => void;
   drop: (directory: string) => void;
   canDrop: (directory: string) => boolean;
+  /** Keeps an open folder's list fresh until the returned function is called. */
+  live: (refresh: () => Promise<void>) => () => void;
   // Set when folders are selectable too (a click opens them and picks them).
   selectDir?: (item: TreeItem) => void;
 }
 const TreeContext = createContext<TreeActions | null>(null);
 const FILE_DRAG = "application/x-pzza-file";
 
-function TreeNode({ path, name, isDir, depth, activePath, onOpenFile, host }: {
-  path: string; name: string; isDir: boolean; depth: number; activePath?: string;
+function TreeNode({ path, name, isDir, link, depth, activePath, onOpenFile, host }: {
+  path: string; name: string; isDir: boolean; link?: boolean; depth: number; activePath?: string;
   onOpenFile: (path: string) => void; host?: string;
 }) {
   const actions = useContext(TreeContext);
   const expanded = actions?.expanded.has(path) ?? false;
+  const showAll = actions?.showAll ?? false;
   const [children, setChildren] = useState<DirEntry[] | null>(null);
   const [error, setError] = useState("");
   const [over, setOver] = useState(false);
@@ -259,11 +277,23 @@ function TreeNode({ path, name, isDir, depth, activePath, onOpenFile, host }: {
     if (!isDir || !expanded) return;
     let alive = true;
     setError("");
-    listDir(path, host).then((result) => { if (alive) setChildren(result.entries); })
+    listDir(path, host).then((result) => { if (alive) setChildren(listedEntries(result.entries, showAll)); })
       .catch((cause: unknown) => { if (alive) { setError(listingErrorMessage(cause)); setChildren([]); } });
     return () => { alive = false; };
-  }, [path, host, isDir, expanded, actions?.revision]);
-  const item = { path, name, isDir };
+  }, [path, host, isDir, expanded, showAll, actions?.revision]);
+  const live = actions?.live;
+  useEffect(() => {
+    if (!isDir || !expanded || !live) return;
+    let alive = true;
+    const stop = live(async () => {
+      const entries = listedEntries((await listDir(path, host, AbortSignal.timeout(LIVE_WAIT_MS))).entries, showAll);
+      if (!alive) return;
+      setError("");
+      setChildren((shown) => sameEntries(shown, entries) ? shown : entries);
+    });
+    return () => { alive = false; stop(); };
+  }, [path, host, isDir, expanded, showAll, live]);
+  const item = { path, name, isDir, link };
   return <>
     <button
       className={`ft-row ${activePath === path && (!isDir || actions?.selectDir) ? "on" : ""} ${over ? "ft-drop-target" : ""}`}
@@ -311,18 +341,20 @@ function TreeNode({ path, name, isDir, depth, activePath, onOpenFile, host }: {
     {isDir && expanded ? children === null
       ? <div className="ft-loading"><Loader2 size={12} className="sw-spin" /></div>
       : error ? <div className="ft-loading" role="alert">{error}</div>
-      : children.map((child) => <TreeNode key={child.name} host={host} path={join(path, child.name)} name={child.name} isDir={child.dir} depth={depth + 1} activePath={activePath} onOpenFile={onOpenFile} />)
+      : children.map((child) => <TreeNode key={child.name} host={host} path={join(path, child.name)} name={child.name} isDir={child.dir} link={child.link} depth={depth + 1} activePath={activePath} onOpenFile={onOpenFile} />)
       : null}
   </>;
 }
 
-export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRoot, host, control }: {
+export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRoot, host, control, showAll = false }: {
   root: string; activePath?: string; onOpenFile: (path: string) => void; host?: string;
   // With it, a click on a folder also picks it (and activePath marks it).
-  onSelectDir?: (path: string, name: string) => void;
+  onSelectDir?: (path: string, name: string, link?: boolean) => void;
   // Clicking the root row picks a different root folder.
   onPickRoot: () => void;
   control?: { revision: number; path?: string; expanded?: boolean };
+  // Lists .git and .DS_Store too.
+  showAll?: boolean;
 }) {
   const [children, setChildren] = useState<DirEntry[] | null>(null);
   const [resolvedRoot, setResolvedRoot] = useState(root);
@@ -359,13 +391,51 @@ export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRo
   useEffect(() => {
     let alive = true;
     const key = JSON.stringify([root, host]);
-    if (listingKey.current !== key) { setChildren(null); listingKey.current = key; }
+    if (listingKey.current !== key) { setChildren(null); setResolvedRoot(root); listingKey.current = key; }
     setListingError("");
     listDir(root, host).then((result) => {
-      if (alive) { setResolvedRoot(result.path); setChildren(result.entries); }
+      if (alive) { setResolvedRoot(result.path); setChildren(listedEntries(result.entries, showAll)); }
     }).catch((cause: unknown) => { if (alive) { setChildren([]); setListingError(listingErrorMessage(cause)); } });
     return () => { alive = false; };
-  }, [root, host, revision]);
+  }, [root, host, revision, showAll]);
+  // One folder after the other: a device takes only so many requests at once.
+  // A folder that cannot be read right now keeps what it shows.
+  const treeElement = useRef<HTMLDivElement>(null);
+  const folders = useRef(new Set<() => Promise<void>>());
+  const live = useCallback((refresh: () => Promise<void>) => {
+    folders.current.add(refresh);
+    return () => { folders.current.delete(refresh); };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    const stop = live(async () => {
+      const result = await listDir(root, host, AbortSignal.timeout(LIVE_WAIT_MS));
+      if (!alive) return;
+      const entries = listedEntries(result.entries, showAll);
+      // The rows' paths start at it: after a first listing that failed it is still the previous folder's.
+      setResolvedRoot(result.path);
+      setListingError("");
+      setChildren((shown) => sameEntries(shown, entries) ? shown : entries);
+    });
+    return () => { alive = false; stop(); };
+  }, [root, host, showAll, live]);
+  useEffect(() => {
+    let stopped = false;
+    let running = false;
+    const refresh = async () => {
+      if (running || treeElement.current?.offsetParent == null) return;
+      running = true;
+      for (const folder of [...folders.current]) {
+        if (stopped) break;
+        if (folders.current.has(folder)) await folder().catch(() => {});
+      }
+      running = false;
+    };
+    const stop = visibleInterval(() => { void refresh(); }, host ? REMOTE_LIVE_MS : LIVE_MS);
+    const onFocus = () => { void refresh(); };
+    window.addEventListener("focus", onFocus);
+    return () => { stopped = true; stop(); window.removeEventListener("focus", onFocus); };
+  }, [host]);
   useEffect(() => {
     if (!menu) return;
     menuElement.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -377,11 +447,12 @@ export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRo
   const start = (next: Operation) => { setMenu(null); setError(""); setName(next.item.name); setOperation(next); };
   const canDrop = (directory: string) => {
     const source = dragged.current;
-    return !!source && !busy && directory !== source.path && !directory.startsWith(source.path + "/") && join(directory, source.name) !== source.path;
+    return !!source && !source.link && !busy && directory !== source.path && !directory.startsWith(source.path + "/") && join(directory, source.name) !== source.path;
   };
   const actions: TreeActions = {
-    revision, busy, expanded,
-    ...(onSelectDir ? { selectDir: (item: TreeItem) => onSelectDir(item.path, item.name) } : {}),
+    showAll,
+    revision, busy, expanded, live,
+    ...(onSelectDir ? { selectDir: (item: TreeItem) => onSelectDir(item.path, item.name, item.link) } : {}),
     toggle: path => setExpanded(current => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next; }),
     menu: (item, x, y) => { if (!busy) setMenu({ item, x, y }); },
     drag: (item) => { dragged.current = item; setMenu(null); },
@@ -417,7 +488,7 @@ export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRo
     finally { release?.(); setBusy(false); }
   };
   return <TreeContext.Provider value={actions}>
-    <div className="ft-body">
+    <div className="ft-body" ref={treeElement}>
       <button className={`ft-row ft-root ${onSelectDir && activePath === resolvedRoot ? "on" : ""}`} disabled={busy}
         // With selectable folders the root row picks the root itself.
         title={onSelectDir ? `${resolvedRoot}\nDrop files here to move them into this folder` : `${resolvedRoot}\nClick to open a different folder; drop files here to move them into this one`}
@@ -431,7 +502,7 @@ export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRo
       {children === null ? <div className="ft-loading"><Loader2 size={12} className="sw-spin" /></div>
         : listingError ? <div className="ft-loading" role="alert">{listingError}</div>
         : !children.length ? <div className="ft-loading">empty</div>
-        : children.map((child) => <TreeNode key={child.name} host={host} path={join(resolvedRoot, child.name)} name={child.name} isDir={child.dir} depth={0} activePath={activePath} onOpenFile={onOpenFile} />)}
+        : children.map((child) => <TreeNode key={child.name} host={host} path={join(resolvedRoot, child.name)} name={child.name} isDir={child.dir} link={child.link} depth={0} activePath={activePath} onOpenFile={onOpenFile} />)}
     </div>
     {menu ? createPortal(<div className="cselect-backdrop pzza-portal" onMouseDown={() => setMenu(null)} onContextMenu={(event) => { event.preventDefault(); setMenu(null); }}>
       <div ref={menuElement} className="menu ft-context-menu" role="menu" aria-label="File actions"
@@ -446,7 +517,8 @@ export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRo
             items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
           }
         }}>
-        <button className="menu-item" role="menuitem" onClick={() => start({ kind: "rename", item: menu.item })}><Pencil size={16} strokeWidth={1.9} aria-hidden="true" />Rename…</button>
+        {/* Links are removed but never moved (the file routes refuse that). */}
+        {menu.item.link ? null : <button className="menu-item" role="menuitem" onClick={() => start({ kind: "rename", item: menu.item })}><Pencil size={16} strokeWidth={1.9} aria-hidden="true" />Rename…</button>}
         <button className="menu-item" role="menuitem" onClick={() => start({ kind: "delete", item: menu.item })}><Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />Delete…</button>
       </div>
     </div>, document.body) : null}
@@ -455,7 +527,7 @@ export function FolderTree({ root, activePath, onOpenFile, onSelectDir, onPickRo
         <p className="ft-operation-path">{operation?.item.path}</p>
         {operation?.kind === "rename" ? <label>New name<input className="input" aria-label="New name" autoFocus value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
           : operation?.kind === "move" ? <p className="ft-operation-path">Move to: {operation.destination}</p>
-          : <p>This permanently deletes {operation?.item.isDir ? "this folder and everything inside it" : "this file"}, including unsaved editor changes. This cannot be undone.</p>}
+          : <p>This permanently deletes {operation?.item.link ? "this link. The folder it leads to stays" : `${operation?.item.isDir ? "this folder and everything inside it" : "this file"}, including unsaved editor changes`}. This cannot be undone.</p>}
         {error ? <p role="alert">{error}</p> : null}
         <div className="modal-actions">
           <button className="btn" type="button" disabled={busy} onClick={() => setOperation(null)}>Cancel</button>

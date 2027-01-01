@@ -3,12 +3,12 @@ import { registerAppControlHandler, registerAppControlState } from "../appContro
 import { AsyncButton } from "../ui/AsyncButton";
 import { notify } from "../state/notifications";
 import { Modal } from "../ui/Modal";
-import { DEFAULT_PROJECT_ROOT, bindProjectOperations, hasUnresolvedProjectSync, openDeviceAccessSetup, summarizeProjectSync, updateProjectSyncPreferences, useProjectSyncPreferences, useProjectSyncView } from "../state/projectSync";
+import { DEFAULT_PROJECT_ROOT, bindProjectOperations, hasUnresolvedProjectSync, leftAlone, openDeviceAccessSetup, summarizeProjectSync, updateProjectSyncPreferences, useProjectSyncPreferences, useProjectSyncView } from "../state/projectSync";
 import { hasUnsavedEditors } from "../editorChanges";
 import { syncSkips, syncSteps } from "../appControlConfirmations";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, Download, Folder, FolderPlus, FolderSync, KeyRound, ListChecks, Loader2, RefreshCw, X } from "lucide-react";
+import { Check, ChevronRight, Copy, Download, Folder, FolderPlus, FolderSync, KeyRound, ListChecks, Loader2, Minus, RefreshCw, X } from "lucide-react";
 import { useStore } from "../state/store";
 import { THIS_MAC, type Device } from "../devices";
 import { PathField } from "../ui/PathField";
@@ -41,7 +41,7 @@ function ScanProgress({ progress }: { progress: ProjectScanProgress | null }) {
   return (
     <div className="pj-scan-status" role="status">
       <Loader2 size={14} className="sw-spin" />
-      <span>Scanning{progress ? ` · ${progress.completed}/${progress.total} devices · ${progress.repos} repos` : " · connecting…"}{failed ? ` · ${failed} failed` : ""}</span>
+      <span>Scanning{progress ? ` · ${progress.completed}/${progress.total} devices · ${progress.repos} ${progress.repos === 1 ? "repository" : "repositories"}` : " · connecting…"}{failed ? ` · ${failed} failed` : ""}</span>
       <span className="pj-scan-time">{elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`}</span>
     </div>
   );
@@ -437,7 +437,7 @@ function DeviceLine({
       <>
         <span
           className={`pj-branch ${detached ? "pj-dim" : off ? "pj-warn" : "pj-acc"}`}
-          title={detached ? "detached HEAD" : off ? `not on selected baseline (${defaultBranch})` : "on selected baseline"}
+          title={detached ? "detached HEAD" : off ? `Sync switches this to ${defaultBranch}` : "On the branch Sync uses"}
         >
           {detached ? "detached" : (repo.branch ?? "?")}
         </span>
@@ -487,7 +487,7 @@ function RowDetails({ row, devices }: { row: Row; devices: ProjectDeviceRef[] })
         </span>
       </div>
       <div className="pj-detail-line">
-        <span className="pj-k">baseline</span>
+        <span className="pj-k">syncs to</span>
         <span className="pj-v">{row.defaultBranch ?? "neither remote development nor main is known; Sync will report this repository"}</span>
       </div>
       {devices.map((d) => {
@@ -542,6 +542,11 @@ function ProjectCard({
   const errorOf = (id: string) => scan?.devices.find((d) => d.id === id)?.error ?? null;
   const slash = row.rel.lastIndexOf("/");
   const name = row.rel.slice(slash + 1);
+  // What Sync could not simply bring up to date says so without opening the project.
+  const notes = open || !enabled ? [] : devices.flatMap((device) => {
+    const result = resultFor(device.id, row.projectId);
+    return result?.detail && (leftAlone(result) || ["failed", "dirty", "stashed"].includes(result.status)) ? [{ device, result }] : [];
+  });
   return (
     <div className={`pj-card ${enabled ? "" : "pj-card-off"}`}>
       <div className="pj-card-head" role="button" tabIndex={0} aria-expanded={open} onClick={onToggle} onKeyDown={(event) => {
@@ -559,15 +564,20 @@ function ProjectCard({
         <span className="pj-card-switches">
           {row.envs.length > 0 && envsGlobal ? (
             <span className="pj-switch-wrap" title={envOn ? "Env files sync for this project" : "Env files are left alone for this project"}>
-              <span className="pj-switch-label">env</span>
+              <span className="pj-switch-label">Env files</span>
               <Switch small on={envOn && enabled} onToggle={() => onSetRepo({ env: !envOn })} title="Sync env files for this project" />
             </span>
           ) : null}
           <span className="pj-switch-wrap" title={enabled ? "Included in sync" : "Excluded from sync"}>
-            <span className="pj-switch-label">sync</span>
+            <span className="pj-switch-label">Sync</span>
             <Switch small on={enabled} onToggle={() => onSetRepo({ enabled: !enabled })} title="Include this project in sync" />
           </span>
         </span>
+        {notes.length ? <span className="pj-notes">
+          {notes.map(({ device, result }) => <span key={device.id} className={`pj-row-note pj-out-${leftAlone(result) ? "left" : result.status}`} title={result.detail}>
+            <b>{device.name}</b> {result.detail}
+          </span>)}
+        </span> : null}
       </div>
       {open ? <><div className="pj-lines">
         {devices.map((d) => (
@@ -748,8 +758,11 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
       const view = viewRef.current;
       const inView = view.active && view.page === "repositories" && document.hasFocus();
       if (summary.needsAttention || !inView) notify({ category: "sync", event: summary.needsAttention ? "sync-error" : "sync-completed", title: summary.title, body: summary.body, target: { section: "sync" } });
-      // Refresh so branches/behind counts reflect the new state.
-      await runScan();
+      // Refresh so branches/behind counts reflect the new state. The sync itself
+      // is over: should the devices or the folder change meanwhile, the effect
+      // above stops this scan and starts its own.
+      syncInFlight.current = false;
+      await operationsRef.current.scan();
       return summary.complete;
     } catch (e) {
       notify({ category: "sync", event: "sync-error", title: "Sync failed", body: explainError(String((e as Error)?.message || e)), target: { section: "sync" } });
@@ -936,7 +949,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
                   ? scanProgress?.finished.find((device) => device.id === d.id)?.error
                     ? "scan failed"
                     : scanProgress?.finished.some((device) => device.id === d.id) ? "checked" : "scanning…"
-                  : d.error ? d.error : noRoot ? `no ${rootName} folder yet` : scan ? `${d.repos.length} repos` : "not scanned"}
+                  : d.error ? d.error : noRoot ? `no ${rootName} folder yet` : scan ? `${d.repos.length} ${d.repos.length === 1 ? "repository" : "repositories"}` : "not scanned"}
                 {devicesOff.includes(d.id) ? " · sync off" : ""}
                 {access && access.text !== d.error ? ` · ${access.text}` : ""}
               </span>
@@ -982,6 +995,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
                 label,
                 count: n(label) + (label === "failed" ? envFailed : 0),
               })),
+              { label: "left alone", count: d.results.filter(leftAlone).length },
               { label: "env copied", count: envCopied },
             ].filter((p) => p.count > 0);
             return (
@@ -1008,7 +1022,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
         {scanning ? <ScanProgress key={root} progress={scanProgress} /> : null}
         {!scan ? null : shown.length === 0 && !scanning ? (
           <p className="settings-empty">
-            {rows.length === 0 ? `No git repos under ${root} on any device.` : "Everything is in sync."}
+            {rows.length === 0 ? `No git repos under ${root} on any device.` : "Nothing needs attention."}
           </p>
         ) : (
           <ProjectTree folder={tree} expanded={expandedFolders} onExpand={expandFolder} renderFolderCheck={selecting ? (folder) => {
@@ -1066,9 +1080,9 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
         </div>
       ) : null}
       <p className="set-note pj-note">
-        Sync clones missing repos onto remote development when available, otherwise remote main. It first preserves local
-        edits in a durable stash and unmerged local commits in recovery refs, then aligns a clean checkout to that baseline
-        without creating a merge commit. Each project, device, and behavior can opt out safely in its settings.
+        Sync clones the repositories a device is missing and brings the others up to the remote development branch, or to
+        main where there is none. Nothing of yours is lost on the way: uncommitted edits are stashed and commits that are
+        not on the remote are kept under a recovery ref first.
       </p>
       </div>
       <div hidden={page !== "preferences"}>
@@ -1100,10 +1114,10 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
             </label>
             <label className="settings-row">
               <span className="settings-row-copy">
-                Align to the selected remote baseline
-                <small>Uses development when it exists, otherwise main. Off leaves this checkout untouched.</small>
+                Switch to the latest development or main
+                <small>Uses development when the remote has it, otherwise main. Off leaves every checkout on its branch.</small>
               </span>
-              <Switch on={opts.switchToDefault} onToggle={() => patchOpts({ switchToDefault: !opts.switchToDefault })} title="Align to the selected remote baseline" />
+              <Switch on={opts.switchToDefault} onToggle={() => patchOpts({ switchToDefault: !opts.switchToDefault })} title="Switch to the latest development or main" />
             </label>
             <label className="settings-row">
               <span className="settings-row-copy">
@@ -1147,35 +1161,26 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
         {/* Laid out like the Sync preferences page it summarizes: sections, then one row per choice. */}
         <div className="settings-hub-content">
         <section className="settings-section">
-          <h3>Projects</h3>
-          <div className="settings-row">
-            <div className="settings-row-copy">
-              <span><Folder aria-hidden="true" /> {root}</span>
-              <small>{scanning ? "Scanning devices…" : scan ? `${enabledCount} enabled ${enabledCount === 1 ? "project" : "projects"}` : "Not scanned yet"}</small>
-            </div>
+          <h3>{scanning ? "Scanning devices…" : !scan ? "Not scanned yet" : enabledCount === rows.length ? `${enabledCount} ${enabledCount === 1 ? "project" : "projects"}` : `${enabledCount} of ${rows.length} projects`}</h3>
+          <div className="sync-devices">
+            <span title="The folder Sync looks in on every device"><Folder aria-hidden="true" /> {root}</span>
+            {syncRefs.map((device) => <span key={device.id} title={device.host || "This device"}><DeviceIcon host={device.host} /> {device.name}</span>)}
           </div>
-          <div className="settings-row">
-            <div className="settings-row-copy">
-              <span>Devices</span>
-              {syncRefs.length ? (
-                <span className="sync-devices">
-                  {syncRefs.map((device) => <span key={device.id} title={device.host || "This device"}><DeviceIcon host={device.host} /> {device.name}</span>)}
-                </span>
-              ) : <small role="alert">None in sync. Turn one on under Devices in sync in Preferences.</small>}
-            </div>
-          </div>
+          {syncRefs.length ? null : <p className="set-note" role="alert">No device is in sync. Turn one on under Devices in sync in Preferences.</p>}
           {scanning ? <ScanProgress progress={scanProgress} /> : null}
           {syncing ? <p className="set-note" role="status">{cancelling ? "Stopping. Repositories mid-sync finish safely first." : "Cancel sync stops the rest. Repositories mid-sync finish safely."}</p> : null}
           {error ? <p className="set-note" role="alert">{error}</p> : null}
         </section>
         <section className="settings-section">
           <h3>What sync does</h3>
-          {syncSteps(opts).map((step) => (
-            <div className="settings-row" key={step.title}>
-              <div className="settings-row-copy"><span>{step.title}</span></div>
-              <span className={`state-badge ${step.on ? "is-on" : ""}`}>{step.on ? "On" : "Off"}</span>
-            </div>
-          ))}
+          <ul className="sync-steps">
+            {syncSteps(opts).map((step) => (
+              <li key={step.title} className={step.on ? "is-on" : undefined}>
+                {step.on ? <Check size={15} aria-hidden="true" /> : <Minus size={15} aria-hidden="true" />}
+                <span>{step.title}<small>{step.on ? step.detail : "Off in Preferences"}</small></span>
+              </li>
+            ))}
+          </ul>
           <p className="set-note">{syncSkips(opts)}</p>
         </section>
         </div>
@@ -1183,7 +1188,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
         <div className="modal-actions">
           <button className="btn" disabled={cancelling} onClick={() => syncing ? void cancelSync() : setConfirmSync(false)}>{syncing ? cancelling ? "Stopping…" : "Cancel sync" : "Cancel"}</button>
           {!scan && !scanning ? <AsyncButton className="btn" loading={scanning} icon={RefreshCw} onClick={() => void runScan()}>Retry scan</AsyncButton> : null}
-          <AsyncButton className="btn btn-danger" loading={syncing} disabled={scanning || !scan || syncRefs.length === 0} icon={FolderSync} onClick={() => void runSync()}>Sync projects</AsyncButton>
+          <AsyncButton className="btn btn-accent" loading={syncing} disabled={scanning || !scan || syncRefs.length === 0} icon={FolderSync} onClick={() => void runSync()}>Sync projects</AsyncButton>
         </div>
         </div>
       </Modal>

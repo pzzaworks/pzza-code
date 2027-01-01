@@ -6,7 +6,19 @@ const DASHES = /^\s*[╌┄╍┈]{4,}\s*$/;
 const FIXED_MAX = 900, LONG = 1500;
 
 export const html = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-export const cut = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+/** Whether a cut there would split a character in two; Telegram refuses a message with half of one. */
+const splits = (text, at) => /[\ud800-\udbff]/.test(text[at - 1] ?? "") && /[\udc00-\udfff]/.test(text[at] ?? "");
+export function cut(text, max) {
+  if (text.length <= max) return text;
+  const end = splits(text, max - 1) ? max - 2 : max - 1;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
+/** The same from the other end: what stands last stays. */
+export function cutStart(text, max) {
+  if (text.length <= max) return text;
+  const start = text.length - max + 1;
+  return `…${text.slice(splits(text, start) ? start + 1 : start)}`;
+}
 
 /** An agent's reply (agentReply's blocks), at most `max` characters. A long one folds. */
 export function replyHtml(blocks, max) {

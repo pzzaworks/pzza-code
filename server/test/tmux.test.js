@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { ACTIVITY_PROBE_SCRIPT, configuredModelSelection, detectSessionActivity, foregroundModelSelection, interpreterEntrypoint, normalizeEffectiveModel, processModelSelectors } from "../lib/session-activity.js";
 import { sessionActivity } from "../lib/tmux.js";
+import { remoteScript } from "./fixtures/remote-script.js";
 import { shQuote } from "../lib/shell.js";
 import { SESSION_AGENTS, agentForProgram } from "../lib/session-agents.js";
 
@@ -182,7 +183,7 @@ test("activity requests deduplicate in flight, cache briefly, refresh after expi
     assert.equal(command, "ssh");
     assert.ok(args.includes("ControlPath=~/.ssh/pzza-mux-%C"));
     // The node-less fallback must keep tabs intact and know every agent label.
-    assert.match(args.at(-1), /else tmux -u list-panes .*\bin claude\) command=claude ;; codex\) command=codex ;; opencode\) command=opencode ;; /);
+    assert.match(args.at(-1), /else PATH="[^"]*:\/opt\/homebrew\/bin[^"]*"; tmux -u list-panes .*\bin claude\) command=claude ;; codex\) command=codex ;; opencode\) command=opencode ;; /);
     assert.ok(options.timeout <= 10_000);
     callbacks.push(callback);
   });
@@ -225,6 +226,21 @@ test("activity requests deduplicate in flight, cache briefly, refresh after expi
   }
 });
 
+test("a device that cannot be reached is an error, not a device without sessions", async (t) => {
+  const answers = [];
+  const mock = t.mock.method(childProcess, "execFile", (command, args, options, callback) => callback(...answers.shift()));
+  syncBuiltinESMExports();
+  try {
+    answers.push([Object.assign(new Error("ssh"), { code: 255 }), ""], [null, "{}"], [null, "[]"]);
+    await assert.rejects(sessionActivity("away-device"), /Could not read/);
+    await assert.rejects(sessionActivity("away-device"), /Could not read/, "an answer that is no list is a failure too");
+    assert.deepEqual(await sessionActivity("away-device"), [], "a failure is not kept, and a device may have no sessions");
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 const execute = promisify(childProcess.execFile);
 const run = (command, args, options = {}) => execute(command, args, { timeout: 5_000, ...options });
 
@@ -233,7 +249,7 @@ test("the node-less activity fallback maps every catalog program name to its age
     for (const name of agent.detect.programs) assert.match(name, /^[A-Za-z0-9._-]+$/, `${agent.id}: ${name}`);
   }
   let script = "";
-  const mock = t.mock.method(childProcess, "execFile", (command, args) => { script = args.at(-1); });
+  const mock = t.mock.method(childProcess, "execFile", (command, args) => { script = remoteScript(args.at(-1)); });
   syncBuiltinESMExports();
   try { void sessionActivity("fallback-device"); } finally { mock.mock.restore(); syncBuiltinESMExports(); }
   const fallback = script.slice(script.indexOf("; else ") + "; else ".length, script.lastIndexOf("; fi"));
@@ -372,7 +388,7 @@ test("rename renames the real session or window, frees the old name and refuses 
 
 test("a tile that still knows a renamed session by an old name follows it instead of creating an empty one", async () => {
   const { renameCommand } = await import("../lib/tmux.js");
-  const { followRenamedScript, parsePreviousNames, currentSessionName, PREVIOUS_NAMES_OPTION, RENAMED_OSC } = await import("../lib/session-follow.js");
+  const { followRenamedScript, parsePreviousNames, followedNames, PREVIOUS_NAMES_OPTION, RENAMED_OSC } = await import("../lib/session-follow.js");
   const socket = `pzza-follow-${process.pid}-${Date.now()}`;
   const exec = promisify(childProcess.execFile);
   const tmux = (...args) => exec("tmux", ["-L", socket, ...args]);
@@ -398,18 +414,25 @@ test("a tile that still knows a renamed session by an old name follows it instea
       assert.deepEqual(await follow(name), { hint: `\x1b]${RENAMED_OSC};renamed\x07`, id }, name);
     }
     assert.deepEqual(await follow("never existed"), { hint: "", id: "" });
-    assert.equal(currentSessionName(await previous(), "work"), "it's -third");
-    assert.equal(currentSessionName(await previous(), "other"), "other");
-    assert.equal(currentSessionName(await previous(), "gone"), null);
+    assert.deepEqual(followedNames(await previous(), ["work", "other", "gone"]), [["work", "it's -third"]]);
 
     // A name taken again belongs to its new session: no tile follows the old one there.
     await tmux("new-session", "-d", "-s", "work", "sleep 120");
     assert.deepEqual(await follow("work"), { hint: "", id: "" });
-    // Renaming another session to an old name takes it out of every list.
+    // Renaming another session to an old name marks it as taken in every list.
     await tmux("kill-session", "-t", "=work");
     await rename("other", "api server");
-    assert.deepEqual(await previous(), [{ name: "api server", previous: ["other"] }, { name: "it's -third", previous: ["work"] }]);
+    assert.deepEqual(await previous(), [{ name: "api server", previous: ["other"] }, { name: "it's -third", previous: ["work"], taken: ["api server"] }]);
     assert.deepEqual(await follow("api server"), { hint: "", id: "" });
+    // A tile that missed both renames still finds its own session, and moves out of the way first.
+    assert.deepEqual(followedNames(await previous(), ["other", "api server"]), [["api server", "it's -third"], ["other", "api server"]]);
+    assert.deepEqual(followedNames(await previous(), ["api server"]), []);
+    await rename("api server", "last");
+    assert.deepEqual(followedNames(await previous(), ["other", "api server"]), [["other", "last"], ["api server", "it's -third"]]);
+    await rename("last", "api server");
+    // Three in a row, then two that swapped names: nobody is left without a session.
+    assert.deepEqual(followedNames([{ name: "d", previous: [], taken: ["c"] }, { name: "c", previous: [], taken: ["b"] }, { name: "b", previous: ["a"] }], ["a", "b", "c"]), [["c", "d"], ["b", "c"], ["a", "b"]]);
+    assert.deepEqual(followedNames([{ name: "a", previous: [], taken: ["b"] }, { name: "b", previous: ["t"], taken: ["a"] }], ["a", "b"]), []);
 
     // A real attach under the old name joins the renamed session, and nothing named "work" appears.
     const script = `${followRenamedScript(`tmux -L ${socket}`, "work")}[ -n "$pzza_follow" ] && tmux -L ${socket} new-session -d -t "$pzza_follow" -s pzza-v-follow-test`;
@@ -453,10 +476,12 @@ test("receiver scans, icons and termination distinguish explicit local from defa
     const calls = [];
     childProcess.execFile = (command, args, options, callback) => {
       calls.push({ command, host: command === 'ssh' ? args.at(-2) : '', timeout: options.timeout });
+      if (command === 'ssh') shared.push(args.includes('ControlPath=~/.ssh/pzza-mux-%C'));
       callback(null);
     };
+    const shared = [];
     syncBuiltinESMExports();
-    const { terminateSession, scanSessions, sessionActivity } = await import('./server/lib/tmux.js');
+    const { terminateSession, scanSessions, sessionActivity, listWindows, listPreviousNames } = await import('./server/lib/tmux.js');
     await terminateSession('same-name', undefined, '');
     await terminateSession('same-name');
     await terminateSession('same-name', undefined, 'other-device');
@@ -467,6 +492,10 @@ test("receiver scans, icons and termination distinguish explicit local from defa
     await sessionActivity();
     await sessionActivity('other-device');
     process.stdout.write(JSON.stringify(calls));
+    // What a refresh asks again and again opens no connection of its own.
+    shared.length = 0;
+    for (const list of [scanSessions, listWindows, listPreviousNames, sessionActivity]) await list('polled-device');
+    if (shared.join() !== 'true,true,true,true') throw new Error('not shared: ' + shared);
   `;
   const { stdout } = await exec(process.execPath, ["--input-type=module", "-e", script], {
     env: { ...process.env, PZZA_SERVER_HOST: "default-device" }, timeout: 5000,
@@ -541,7 +570,7 @@ test("duplicate routes to the source host, names the copy readably and reports f
     // The device picks the free name; the result carries it, never a random id.
     assert.equal(first.name, "source Copy 2");
     assert.equal(first.cwd, "/projects/live");
-    assert.match(calls[0].args.at(-1), /copy='source Copy'/);
+    assert.match(calls[0].args.at(-1), /copy=\\0047source Copy\\0047/);
     assert.equal(calls[0].command, "ssh");
     assert.ok(calls[0].args.includes("fixture-device"));
     assert.match(calls[0].args.at(-1), /=source:3/);
@@ -565,7 +594,7 @@ test("activity probe reads only pane terminals and falls back to every process w
   let scoped = "";
   const mock = t.mock.method(childProcess, "execFile", (command, args, options, callback) => {
     calls.push(command === "ps" ? `ps ${args[0]}` : command);
-    if (command === "tmux") return callback(null, "work\t0\t1\t1\t500\t/dev/ttys009\tzsh\t1700000000\t/tmp\n");
+    if (command === "tmux") return callback(null, "work\t0\t1\t1\t500\t/dev/ttys009\tzsh\t1700000000\t1\t/tmp\n");
     if (command === "ps" && args[0] === "-t") {
       assert.equal(args[1], "/dev/ttys009");
       return callback(null, scoped);
@@ -602,9 +631,9 @@ test("a scoped activity probe detects the agent of every pane in one session, no
   const mock = t.mock.method(childProcess, "execFile", (command, args, options, callback) => {
     if (command === "tmux") {
       return callback(null, [
-        "work\t0\t1\t1\t500\t/dev/ttys009\tzsh\t1700000000\t/tmp/a",
-        "work\t0\t1\t0\t600\t/dev/ttys010\tclaude\t1700000000\t/tmp/b",
-        "other\t0\t1\t1\t700\t/dev/ttys011\tclaude\t1700000000\t/tmp/c",
+        "work\t0\t1\t1\t500\t/dev/ttys009\tzsh\t1700000000\t1\t/tmp/a",
+        "work\t0\t1\t0\t600\t/dev/ttys010\tclaude\t1700000000\t1\t/tmp/b",
+        "other\t0\t1\t1\t700\t/dev/ttys011\tclaude\t1700000000\t1\t/tmp/c",
       ].join("\n") + "\n");
     }
     if (command === "ps" && args[0] === "-t") {
@@ -682,6 +711,27 @@ test("real activity probe matches a full process snapshot and reads each agent p
     mock.mock.restore();
     syncBuiltinESMExports();
   }
+});
+
+test("the activity probe tells which program takes several pasted lines as one message", { timeout: 20_000 }, async (t) => {
+  const root = await realpath(await mkdtemp("/tmp/pzza-paste-"));
+  const socket = path.join(root, "socket");
+  const tmux = (...args) => run("tmux", ["-S", socket, ...args]);
+  t.after(async () => {
+    await tmux("kill-server").catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  });
+  await tmux("-f", "/dev/null", "new-session", "-d", "-s", "takes", "printf '\\033[?2004h'; tmux wait-for -S ready; exec cat");
+  await tmux("wait-for", "ready");
+  await tmux("new-session", "-d", "-s", "plain", "exec cat");
+  // An older tmux does not know: then nothing is claimed.
+  const known = (await tmux("display-message", "-p", "-t", "=plain:", "#{bracket_paste_flag}")).stdout.trim() === "0";
+  const { probeSessionSnapshot } = await import("../lib/session-activity.js");
+  const { rows } = await probeSessionSnapshot(["-S", socket], undefined);
+  assert.deepEqual(rows.map((row) => [row.session, row.paste]).sort(), known ? [["plain", false], ["takes", true]] : [["plain", undefined], ["takes", undefined]]);
+  // Another device's answer keeps it, and nothing but a yes or no.
+  const remote = (paste) => detectSessionActivity([{ session: "api", window: 0, active: true, paneActive: true, paneCount: 1, command: "node", paste }], [])[0].paste;
+  assert.deepEqual([true, false, "1", undefined].map(remote), [true, false, undefined, undefined]);
 });
 
 test("real activity probe reports the conversation of each Claude Code process from its own session file", { skip: process.platform !== "darwin", timeout: 20_000 }, async (t) => {

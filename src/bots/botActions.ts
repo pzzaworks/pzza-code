@@ -1,4 +1,5 @@
 import { deviceForHost } from "../devices";
+import { closeHubs } from "../ui/hubStack";
 import { ALL_WORKSPACE_ID, existingWorkspaceId, tileInWorkspace, tileWorkspaceId } from "../workspaces";
 import { rememberSessionAgent } from "../state/sessionAgents";
 import { useStore } from "../state/store";
@@ -27,4 +28,5 @@ export async function openBotSession(bot: Bot): Promise<void> {
   if (tile && !tileInWorkspace(state, state.activeWorkspaceId, tile)) state.setWorkspace(tileWorkspaceId(state, tile));
   if (state.hiddenTiles.includes(id)) state.unhideTile(id);
   state.setActive(id);
+  closeHubs();
 }

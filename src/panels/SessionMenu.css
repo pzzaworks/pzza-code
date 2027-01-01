@@ -1,0 +1,46 @@
+/* The New session dialog (SessionMenu): what to start, one box for what it
+   should do and where, then how it runs, recent folders and running sessions. */
+.modal.creation-dialog { width: 620px; max-height: min(760px, calc(100dvh - 32px)); }
+.new-session-form { display: grid; gap: 12px; min-width: 0; }
+.ns-agents { display: flex; flex-wrap: wrap; gap: 2px; }
+.ns-agents .ns-agent { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; width: auto; height: 32px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.ns-agents .ns-agent:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.ns-agents .ns-agent[aria-checked="true"] { color: var(--text); border-color: var(--hairline-strong); background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 600; }
+.ns-agents .ns-agent:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+
+.ns-box { min-width: 0; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); background: var(--input, var(--surface-alt)); transition: border-color 0.12s; }
+.ns-box:focus-within { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+.ns-ask { display: block; box-sizing: border-box; width: 100%; min-height: 84px; padding: 14px 16px 6px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-lg); line-height: 1.5; resize: none; }
+.ns-name-line { display: flex; align-items: center; gap: 8px; padding: 8px 16px 0; }
+.ns-name-line .ns-input { flex: 1; min-width: 0; height: 40px; padding: 0; font-size: var(--fs-lg); }
+.new-session-form .ns-input { border: 0; background: transparent; color: var(--text); }
+.new-session-form :is(.ns-input, .ns-ask):is(:focus, :focus-visible) { outline: none; }
+.new-session-form :is(.ns-input, .ns-ask)::placeholder { color: var(--muted); }
+.ns-name-limit { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* Where and how share one quiet shape: a label you can press, no frame until
+   you do. A light theme fills its selects, which these are not meant to be. */
+:root .new-session-form :is(.ns-where, .ns-how, .ns-agents) .cselect:not(:hover, .cselect-open) { background: transparent; }
+.ns-where, .ns-how { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.ns-where { padding: 6px 8px 8px; }
+:is(.ns-where, .ns-how) :is(.cselect.ns-pill, .path-field.ns-pill, .ns-toggle, .ns-name-pill) { display: inline-flex; align-items: center; gap: 6px; width: auto; max-width: 220px; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--fs-md); }
+:is(.ns-where, .ns-how) :is(.cselect.ns-pill, .path-field.ns-pill, .ns-toggle, .ns-name-pill):is(:hover, .cselect-open, :focus-within):not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+:is(.ns-where, .ns-how) :is(.cselect.ns-pill, .path-field.ns-pill) :is(.cselect-value, .path-field-value) { min-width: 0; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; font-size: var(--fs-md); color: inherit; }
+:is(.ns-where, .ns-how) :is(.ns-pill, .ns-toggle):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+.ns-how .ns-toggle.on { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); font-weight: 600; }
+.ns-how .cselect.ns-mode-danger { color: var(--danger-foreground, var(--danger)); }
+.ns-pill-path { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.ns-name-pill { flex: 1 1 130px; cursor: text; }
+.ns-name-pill .ns-input { flex: 1; min-width: 0; width: 60px; height: 28px; padding: 0; font: inherit; }
+.new-session-form .ns-create { gap: 6px; margin-left: auto; height: 32px; padding: 0 14px; border-radius: var(--r-md); }
+
+.ns-heading { margin: 4px 0 4px; font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
+.ns-folders { display: grid; }
+.ns-folder { display: flex; align-items: center; gap: 9px; min-width: 0; height: 32px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.ns-folder > svg { flex: 0 0 auto; }
+.ns-folder:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.ns-folder.on { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ns-folder:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+.ns-folder-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--fs-md); }
+.ns-folder-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-sm); }
+@media (max-width: 560px) { .ns-agents .ns-agent { padding: 0 8px; } }

@@ -4,6 +4,7 @@
 // installed the agent runs without the WebSocket terminal (the desktop app uses
 // the Rust PTY instead), so the import failure is logged and swallowed.
 import { DEVBOX, IS_CLIENT } from "./config.js";
+import { remoteShell } from "./remote-shell.js";
 import { sh, shOn, shQuote, SSH_TOKEN } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 import { quickChatAttachmentGuard } from "./quick-chat.js";
@@ -19,10 +20,14 @@ export function createPtyOutputFlow(ws, term) {
   let outstanding = 0;
   let paused = false;
   let ended = false;
+  let lost = false;
   let disposed = false;
   let drainTimer;
   const finish = () => {
-    if (ended && outstanding === 0 && ws.readyState === ws.OPEN) ws.close();
+    if (ended && outstanding === 0 && ws.readyState === ws.OPEN) {
+      if (lost) ws.close(1011, "terminal connection lost");
+      else ws.close();
+    }
   };
   return {
     data(data) {
@@ -57,9 +62,11 @@ export function createPtyOutputFlow(ws, term) {
       }
       finish();
     },
-    exit() {
+    /** ssh ends with 255 when its connection failed or dropped; the session itself may still run. */
+    exit(code) {
       if (ended || disposed) return;
       ended = true;
+      lost = code === 255;
       finish();
       if (outstanding > 0) {
         drainTimer = setTimeout(() => ws.close(1011, "terminal drain timed out"), 30000);
@@ -185,7 +192,7 @@ export async function startPtyBridge(server) {
           if (process.env.PZZA_TMUX_SOCKET !== undefined) delete ptyEnv.TMUX;
           if (attachedHost) {
             delete ptyEnv.PZZA_TMUX_SOCKET;
-            term = pty.spawn("ssh", ["-tt", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", attachedHost, `sh -lc ${shQuote(attach)}`], {
+            term = pty.spawn("ssh", ["-tt", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", attachedHost, remoteShell(attach, [], { login: true })], {
               name: "xterm-256color",
               cols,
               rows,
@@ -203,7 +210,7 @@ export async function startPtyBridge(server) {
 
           flow = createPtyOutputFlow(ws, term);
           term.onData((data) => flow.data(data));
-          term.onExit(() => flow.exit());
+          term.onExit(({ exitCode }) => flow.exit(exitCode));
         } else if (msg.type === "input" && term) {
           if (typeof msg.data !== "string") { ws.close(1008, "invalid terminal input"); return; }
           term.write(msg.data);

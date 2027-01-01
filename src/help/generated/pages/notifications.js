@@ -7,13 +7,19 @@ function _createMdxContent(props) {
     li: "li",
     p: "p",
     strong: "strong",
+    table: "table",
+    tbody: "tbody",
+    td: "td",
+    th: "th",
+    thead: "thead",
+    tr: "tr",
     ul: "ul",
     ...props.components
   }, {NotificationsDemo} = _components;
   if (!NotificationsDemo) _missingMdxReference("NotificationsDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(NotificationsDemo, {}), "\n", _jsx(_components.p, {
-      children: "The bell in the menu bar counts what you have not read. Open it for the latest notifications: each one shows the agent's logo, its session and device, and what it said. The logo is live, as on the tile: it moves while the agent works and sleeps while it is idle. What an agent waits on stays on top, and the panel counts it."
+      children: "The bell in the top bar counts what you have not read. Open it for the latest notifications: each one shows the agent's logo, its session and device, and what it said. The logo is live, as on the tile: it moves while the agent works and sleeps while it is idle. What an agent waits on stays on top, and the panel counts it."
     }), "\n", _jsx(_components.h2, {
       id: "answer-without-opening-the-tile",
       children: "Answer without opening the tile"
@@ -50,11 +56,84 @@ function _createMdxContent(props) {
       id: "when-you-are-notified",
       children: "When you are notified"
     }), "\n", _jsx(_components.p, {
-      children: "Terminal notifications come from a bell, an approval prompt, a question or a process exit. A hidden tile also notifies when its agent finishes a turn, quoting what it said last, or when a plain shell in it prints something. What happens in a tile you are looking at does not notify."
+      children: "Terminal notifications come from a bell, an approval prompt, a question or a process exit. A hidden tile also notifies when its agent finishes a turn, quoting what it said last, or when a command in it ends or stops at a question, such as a password. What happens in a tile you are looking at does not notify."
     }), "\n", _jsxs(_components.p, {
       children: ["In ", _jsx(_components.strong, {
         children: "Settings → Notifications → Preferences"
       }), " you can turn on system alerts for when the app is not focused, pause alerts for an hour, and switch off whole categories or single events. History stays on this device for 30 days, up to 300 entries."]
+    }), "\n", _jsx(_components.h2, {
+      id: "sounds",
+      children: "Sounds"
+    }), "\n", _jsx(_components.p, {
+      children: "PzzaCode can be heard too: small, dull switches with a little depth under them, and a voice that says what happened. Both are on from the start."
+    }), "\n", _jsxs(_components.table, {
+      children: [_jsx(_components.thead, {
+        children: _jsxs(_components.tr, {
+          children: [_jsx(_components.th, {
+            children: "You hear"
+          }), _jsx(_components.th, {
+            children: "The voice says, for example"
+          }), _jsx(_components.th, {
+            children: "It means"
+          })]
+        })
+      }), _jsxs(_components.tbody, {
+        children: [_jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "A few small switches, and the room opens"
+          }), _jsx(_components.td, {
+            children: "Welcome to PzzaCode."
+          }), _jsx(_components.td, {
+            children: "PzzaCode opened"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "Two switches up"
+          }), _jsx(_components.td, {}), _jsx(_components.td, {
+            children: "An agent or a bot started to work"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "Two switches down"
+          }), _jsx(_components.td, {
+            children: "All done. It's ready for you."
+          }), _jsx(_components.td, {
+            children: "It is done"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "Two switches up, twice"
+          }), _jsx(_components.td, {
+            children: "I need you for a second."
+          }), _jsx(_components.td, {
+            children: "It needs you: an approval or a question"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "Two low switches, and it turns dark"
+          }), _jsx(_components.td, {
+            children: "Something went wrong. Take a look."
+          }), _jsx(_components.td, {
+            children: "Something failed"
+          })]
+        }), _jsxs(_components.tr, {
+          children: [_jsx(_components.td, {
+            children: "One switch"
+          }), _jsx(_components.td, {
+            children: "You have a new notification."
+          }), _jsx(_components.td, {
+            children: "Any other notification"
+          })]
+        })]
+      })]
+    }), "\n", _jsx(_components.p, {
+      children: "While an agent works, its steps are there quietly: reading, running a command, editing, compacting, sending out a subagent, and an error on the way. This works for Claude Code, Codex, Gemini CLI, Qwen Code, Pi and Kimi Code, on other devices as well, and needs nothing in the agent's own settings or hooks. Agents differ in pitch, so you learn to hear which one it was. When many finish at once you hear a few of them, not all."
+    }), "\n", _jsx(_components.p, {
+      children: "The voice changes its words, and it does not repeat itself: when several agents finish within a few seconds, you are told once and hear the sounds for the rest. A question is always said, unless the voice is already talking. The voices are computer-made. Their lines are recordings that come with the app, so nothing is sent anywhere."
+    }), "\n", _jsxs(_components.p, {
+      children: ["In ", _jsx(_components.strong, {
+        children: "Settings → Sounds"
+      }), " you can choose a woman's or a man's voice or turn it off, pick the language it speaks (English at first, or any other that dictation knows), listen to each sound, set the volume, and turn off single sounds or all of them. It is silent while you dictate and while alerts are paused."]
     }), "\n", _jsxs(_components.p, {
       children: ["For Claude Code's own modes and allow rules, see ", _jsx(_components.a, {
         href: "/docs/claude-code-permission-prompts",

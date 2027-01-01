@@ -18,7 +18,7 @@ export function openWsPty(
   cwd: string | undefined,
   onData: (bytes: Uint8Array, consumed: () => void) => void,
   onError?: (msg: string) => void,
-  onClose?: () => void,
+  onClose?: (code: number) => void,
   window?: number,
   host?: string,
   managedChat?: { agent: SessionAgentId; identity: string },
@@ -78,12 +78,13 @@ export function openWsPty(
     });
   };
   ws.onerror = () => onError?.("connection to devbox server failed");
-  ws.onclose = () => {
+  ws.onclose = (event) => {
     queue.length = 0;
     queuedBytes = 0;
     const intentional = closed;
     closed = true;
-    if (!intentional) onClose?.();
+    // A clean close follows the terminal's own end; any other is a lost connection.
+    if (!intentional) onClose?.(event.wasClean && (event.code === 1000 || event.code === 1005) ? 0 : 255);
   };
 
   return {

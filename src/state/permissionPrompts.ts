@@ -42,6 +42,10 @@ export interface PermissionTarget {
 }
 /** The agent in a tile's active pane and how many panes share its window. */
 export interface PaneForeground {
+  /** A shell waits there: nothing it started is in the foreground. */
+  shell?: boolean;
+  /** False when it reads pasted lines one by one; undefined when the device could not say. */
+  paste?: boolean;
   agent: string | undefined;
   /** Undefined when the device could not say. */
   panes: number | undefined;
@@ -504,6 +508,23 @@ async function freshPrompt(target: PermissionTarget, full: boolean, agent: strin
   return (whole && detectPermissionPrompt(whole, agent)) || prompt;
 }
 
+// Once an answer had its time: a prompt still on screen did not take it. One
+// that has left is for the watcher to settle, which first waits to see that it
+// stays away, so it is looked at once more after that.
+async function checkAnswerTaken(tileId: string, promptId: string): Promise<void> {
+  const sent = () => {
+    const entry = usePermissionPrompts.getState().pending[tileId];
+    return entry?.id === promptId && entry.phase === "sent" ? entry : undefined;
+  };
+  if (!sent()) return;
+  const screen = await targets.get(tileId)?.freshScreen().catch(() => null);
+  const latest = sent();
+  if (!latest) return;
+  const prompt = screen && detectPermissionPrompt(screen, latest.prompt.agent);
+  if (screen && !(prompt && followPermissionPrompt(latest.prompt, prompt))) setTimeout(() => void checkAnswerTaken(tileId, promptId), SENT_TIMEOUT_MS);
+  else lock(tileId, latest, "interrupted");
+}
+
 /**
  * Answers a tile's pending prompt with one of its choices. Keys are sent only
  * when the pane still runs that agent alone in its window and a fresh read of
@@ -566,10 +587,7 @@ export async function answerPermission(tileId: string, promptId: string, choiceI
     const ticked = picked?.length ? current.choices.filter(option => picked.includes(option.id)).map(option => option.label).join(", ") : undefined;
     patch(tileId, { phase: "sent", sentLabel: ticked ?? choice?.label });
     holdTile(tileId, ANSWERED_HOLD_MS);
-    setTimeout(() => {
-      const after = usePermissionPrompts.getState().pending[tileId];
-      if (after?.id === promptId && after.phase === "sent") lock(tileId, after, "interrupted");
-    }, SENT_TIMEOUT_MS);
+    setTimeout(() => void checkAnswerTaken(tileId, promptId), SENT_TIMEOUT_MS);
     return "sent";
   } catch (error) {
     if (sentAny) lock(tileId, entry, "interrupted");

@@ -3,7 +3,7 @@
 .bot-snore { position: absolute; top: -0.5em; left: calc(100% - 1.5em); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-weight: 600; line-height: 1; color: var(--muted); pointer-events: none; }
 .bot-snore i { position: absolute; font-style: normal; opacity: 0; }
 .bot-snore i:first-child { opacity: 1; }
-.bot-hand { position: absolute; top: -7px; left: calc(100% - 5px); color: var(--warning); font-size: 14px; font-weight: 800; line-height: 1; }
+.bot-hand { position: absolute; top: -7px; left: calc(100% - 5px); color: var(--warning); font-size: var(--fs-lg); font-weight: 800; line-height: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .bot-snore i { animation: botSnore 3.6s linear var(--beat) infinite backwards; }
   .bot-snore i:nth-child(2) { animation-delay: calc(var(--beat) + 1.2s); }

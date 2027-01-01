@@ -12,6 +12,8 @@ import {
   validateGitCiFailuresRequest, validateGitDiffRequest, validateGitRemoveWorktreeRequest, validateGitChangesRequest, validateRepoFile,
 } from "../lib/git-review.js";
 
+import { remoteShell } from "../lib/remote-shell.js";
+
 const run = promisify(execFile);
 
 async function tempDir(t, prefix) {
@@ -98,11 +100,18 @@ test("changes come from a real repository, locally and through the device script
   await writeFile(path.join(repo, "d.txt"), "d\n");
   await git("add", "d.txt");
   await mkdir(path.join(repo, "sub"));
+  // A new folder is listed by its files; a repository inside it is not ours to show.
+  await mkdir(path.join(repo, "fresh", "deep"), { recursive: true });
+  await writeFile(path.join(repo, "fresh", "deep", "one.txt"), "1\n");
+  await writeFile(path.join(repo, "fresh", "two.txt"), "2\n");
+  await makeRepo(path.join(repo, "nested"));
+  await writeFile(path.join(repo, "nested", "own.txt"), "own\n");
   const expected = {
     root: repo, truncated: false,
     files: byPath([
       { path: "a.txt", status: "modified" }, { path: "renamed b.txt", status: "renamed", from: "b.txt" },
       { path: "c.txt", status: "deleted" }, { path: "d.txt", status: "added" }, { path: "new file.txt", status: "untracked" },
+      { path: "fresh/deep/one.txt", status: "untracked" }, { path: "fresh/two.txt", status: "untracked" },
     ]),
   };
   const local = await gitChanges({ host: "", path: path.join(repo, "sub") });
@@ -182,8 +191,23 @@ test("check rollups summarize to passing, failing, pending or none", () => {
   assert.equal(summarizeChecks([{ state: "PENDING" }]), "pending");
   assert.equal(summarizeChecks([{ status: "IN_PROGRESS" }, { status: "COMPLETED", conclusion: "FAILURE" }]), "failing");
   assert.equal(summarizeChecks([{ state: "ERROR" }]), "failing");
+  // Cancelled because the same check started again: the newer run decides.
+  const check = (conclusion, startedAt, name = "test") => ({ name, workflowName: "CI", status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, startedAt });
+  const cancelled = check("CANCELLED", "2030-01-01T10:00:00Z");
+  assert.equal(summarizeChecks([cancelled, check("SUCCESS", "2030-01-01T10:05:00Z")]), "passing");
+  assert.equal(summarizeChecks([check("", "2030-01-01T10:05:00Z"), cancelled]), "pending");
+  assert.equal(summarizeChecks([cancelled, check("FAILURE", "2030-01-01T10:05:00Z")]), "failing");
+  assert.equal(summarizeChecks([cancelled, check("SUCCESS", "2030-01-01T10:05:00Z", "lint")]), "failing");
+  assert.equal(summarizeChecks([check("FAILURE", "2030-01-01T10:00:00Z"), check("SUCCESS", "2030-01-01T10:05:00Z")]), "failing");
   assert.deepEqual(parsePullRequest(JSON.stringify({ number: 12, url: "https://github.com/o/r/pull/12", state: "OPEN", isDraft: true, statusCheckRollup: [] })),
-    { number: 12, url: "https://github.com/o/r/pull/12", state: "OPEN", draft: true, checks: "none" });
+    { number: 12, url: "https://github.com/o/r/pull/12", state: "OPEN", draft: true, checks: "none", merge: null });
+  const verdict = (extra) => parsePullRequest(JSON.stringify({ number: 12, url: "https://github.com/o/r/pull/12", state: "OPEN", isDraft: false, statusCheckRollup: [], mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", ...extra })).merge;
+  assert.equal(verdict({}), "ready");
+  assert.equal(verdict({ mergeStateStatus: "HAS_HOOKS" }), "ready");
+  for (const mergeStateStatus of ["BLOCKED", "BEHIND", "UNSTABLE", "UNKNOWN", "DRAFT"]) assert.equal(verdict({ mergeStateStatus }), null, mergeStateStatus);
+  assert.equal(verdict({ mergeable: "CONFLICTING", mergeStateStatus: "DIRTY" }), "conflicts");
+  assert.equal(verdict({ isDraft: true }), null);
+  assert.equal(verdict({ state: "MERGED" }), null);
   for (const bad of ["nope", "{}", JSON.stringify({ number: 1, url: "javascript:alert(1)", state: "OPEN" }), JSON.stringify({ number: 1, url: "https://x", state: "WEIRD" })]) {
     assert.equal(parsePullRequest(bad), null, bad);
   }
@@ -201,10 +225,10 @@ test("remote info reads origin, branch and gh, caches per folder, and tolerates 
   const bin = path.join(root, "bin");
   await mkdir(bin);
   const fakeGh = path.join(bin, "gh");
-  const pr = { number: 7, url: "https://github.com/pzza/code/pull/7", state: "OPEN", isDraft: false, statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }] };
+  const pr = { number: 7, url: "https://github.com/pzza/code/pull/7", state: "OPEN", isDraft: false, statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }], mergeable: "MERGEABLE", mergeStateStatus: "CLEAN" };
   await writeFile(fakeGh, `#!/bin/sh\necho call >> ${JSON.stringify(path.join(root, "gh-calls"))}\nprintf '%s' '${JSON.stringify(pr)}'\n`);
   await chmod(fakeGh, 0o755);
-  const expected = { web: "https://github.com/pzza/code/tree/feature/x", pr: { number: 7, url: pr.url, state: "OPEN", draft: false, checks: "passing" }, ghAvailable: true };
+  const expected = { web: "https://github.com/pzza/code/tree/feature/x", pr: { number: 7, url: pr.url, state: "OPEN", draft: false, checks: "passing", merge: "ready" }, ghAvailable: true };
   clearGitRemoteCache();
   assert.deepEqual(await gitRemote({ host: "", path: repo }, { ghCommand: fakeGh }), expected);
   assert.deepEqual(await gitRemote({ host: "", path: repo }, { ghCommand: fakeGh }), expected);
@@ -339,11 +363,25 @@ test("squash and rebase merges count as merged and delete their branch; unmerged
   for (const name of ["open", "partial", "empty"]) assert.equal(await branchExists(name), true, name);
 });
 
-test("the remote command is one ssh call with every argument single-quoted", () => {
+test("remote reads share the device's connection, a few at a time", async () => {
+  let running = 0, most = 0, calls = 0;
+  const execImpl = (command, args, options, callback) => {
+    calls += 1; running += 1; most = Math.max(most, running);
+    assert.ok(args.includes("ControlPath=~/.ssh/pzza-mux-%C"));
+    setTimeout(() => { running -= 1; callback(Object.assign(new Error("not a repository"), { code: 3 }), "", ""); }, 5);
+  };
+  const results = await Promise.allSettled(Array.from({ length: 12 }, (_, index) => gitChanges({ host: "busy-device", path: `/repo-${index}` }, { execImpl })));
+  assert.ok(results.every((result) => result.reason?.status === 404 || result.reason?.status === 400), JSON.stringify(results[0].reason));
+  assert.equal(calls, 12);
+  assert.ok(most <= 4, `${most} at once`);
+});
+
+test("the remote command is one ssh call with every argument single-quoted", async () => {
   const [cmd, args] = remoteGitReviewCommand("devbox", "echo \"$1\"", ["/tmp/x'; rm -rf /; '"]);
   assert.equal(cmd, "ssh");
   assert.deepEqual(args.slice(0, 7), ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", "devbox"]);
-  assert.equal(args[7], `'sh' '-c' 'echo "$1"' 'pzza-git' '/tmp/x'\\''; rm -rf /; '\\'''`);
+  assert.equal(args[7], remoteShell('echo "$1"', ["/tmp/x'; rm -rf /; '"]));
+  assert.equal((await run("sh", ["-c", args[7]])).stdout, "/tmp/x'; rm -rf /; '\n");
 });
 
 test("the router validates, answers JSON and rejects other methods", { timeout: 15000 }, async () => {
@@ -385,7 +423,7 @@ test("failing CI logs are fetched with gh, trimmed per job and saved inside the 
   const fixtures = path.join(root, "fixtures");
   await mkdir(fixtures);
   await writeFile(path.join(fixtures, "runs.json"), JSON.stringify(runs));
-  await writeFile(path.join(fixtures, "logs-11.txt"), [`build\tCompile\t\u001b[31merror TS2322\u001b[0m: bad type`, "", ...testLines, ""].join("\n"));
+  await writeFile(path.join(fixtures, "logs-11.txt"), [`build\tCompile\t\u001b[31merror TS2322\u001b(B\u001b[m: \u001b]8;;https://example.com\u001b\\bad\u001b]8;;\u0007 type\u001b7`, "", ...testLines, ""].join("\n"));
   const bin = path.join(root, "bin");
   await mkdir(bin);
   const calls = path.join(root, "gh-calls");
@@ -464,6 +502,9 @@ test("CI run selection keeps the newest commit's failed runs only and caps them"
   assert.equal(failedCiRuns("not json"), null);
   assert.equal(failedCiRuns("{}"), null);
   assert.deepEqual(failedCiRuns("[]"), { sha: null, runs: [] });
+  const rerun = [{ databaseId: 22, workflowName: "CI", headSha: sha, conclusion: "success" }, { databaseId: 21, workflowName: "CI", headSha: sha, conclusion: "cancelled" }];
+  assert.deepEqual(failedCiRuns(JSON.stringify(rerun)).runs, []);
+  assert.deepEqual(failedCiRuns(JSON.stringify(rerun.slice(1))).runs.map((run) => run.id), [21]);
   const many = Array.from({ length: 6 }, (_, index) => ({ databaseId: index + 1, workflowName: `W${index}`, headSha: sha, conclusion: "failure" }));
   assert.deepEqual(failedCiRuns(JSON.stringify(many)).runs.map((run) => run.id), [1, 2, 3, 4]);
   assert.deepEqual(failedCiRuns(JSON.stringify([{ databaseId: "1; rm", headSha: sha, conclusion: "failure" }])), { sha: null, runs: [] });

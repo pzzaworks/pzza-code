@@ -13,11 +13,11 @@ function _createMdxContent(props) {
   if (!Kbd) _missingMdxReference("Kbd", true);
   return _jsxs(_Fragment, {
     children: [_jsx(DetachDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Any session can leave the grid and run in a window of its own. In the desktop app, press ", _jsx(_components.strong, {
+      children: ["Any session can leave the grid and run in a window of its own. In the desktop app, choose ", _jsx(_components.strong, {
         children: "Detach into its own window"
-      }), " in the tile's header, next to ", _jsx(_components.strong, {
-        children: "Move or hand over"
-      }), ", or drag the tile's header past the edge of the PzzaCode window and let go when ", _jsx(_components.strong, {
+      }), " in the tile's ", _jsx(_components.strong, {
+        children: "…"
+      }), " menu, or drag the tile's header past the edge of the PzzaCode window and let go when ", _jsx(_components.strong, {
         children: "Release to open in its own window"
       }), " shows."]
     }), "\n", _jsx(_components.h2, {
@@ -46,7 +46,7 @@ function _createMdxContent(props) {
       }), "\n", _jsx(_components.li, {
         children: "The window's close button puts the session back in its own workspace. It never ends the session."
       }), "\n", _jsxs(_components.li, {
-        children: ["Drag the window by its header over the PzzaCode window: the workspace tab under the pointer, or the grid, lights up with ", _jsx(_components.strong, {
+        children: ["Drag the window by its header over the PzzaCode window: the workspace under the pointer, or the grid, lights up with ", _jsx(_components.strong, {
           children: "Reattach to"
         }), " or ", _jsx(_components.strong, {
           children: "Move to"

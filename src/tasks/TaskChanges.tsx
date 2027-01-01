@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 import { GitCommitHorizontal, LoaderCircle } from "lucide-react";
+import { ChangeGroups, walkChanges } from "../grid/ChangeGroups";
+import { firstToRead } from "../grid/changeOrder";
 import { CodeDiffView, type GitDiffState, type DiffAsk } from "../grid/CodeChanges";
 import { useStore } from "../state/store";
 import { useEditorTheme } from "../theme/editorTheme";
@@ -36,21 +38,13 @@ export function TaskChanges({ task, candidate, live, initialPath }: { task: Task
   const stats = live.stats;
   const files = stats?.files ?? [];
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath ?? null);
-  const file = files.find((item) => item.path === selectedPath) ?? files[0] ?? null;
+  const file = files.find((item) => item.path === selectedPath) ?? firstToRead(files) ?? null;
   // A new commit or edit reads the open file again.
   const revision = `${stats?.head ?? ""}:${stats?.added ?? 0}:${stats?.removed ?? 0}:${stats?.uncommitted ?? 0}`;
   const diff = useTaskDiff(task, candidate, file, revision);
   const editorTheme = useEditorTheme();
   const tileOpen = useStore((state) => state.tiles.some((tile) => tile.id === candidate.tileId));
   const ask: DiffAsk = { tileId: candidate.tileId, available: tileOpen && live.agentRunning !== false, send: (line) => sendPromptToTile(candidate.tileId, line) };
-  const rows = useRef(new Map<string, HTMLButtonElement>());
-  const onKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next = event.key === "ArrowDown" ? files[index + 1] : event.key === "ArrowUp" ? files[index - 1] : undefined;
-    if (!next) return;
-    event.preventDefault();
-    setSelectedPath(next.path);
-    rows.current.get(next.path)?.focus();
-  };
 
   if (!stats) {
     return <div className="cp-body task-changes-body"><div className="cp-note">{live.statsError ? <span role="alert">{live.statsError}</span> : <><LoaderCircle size={14} className="sw-spin" aria-hidden="true" /> Reading changes…</>}</div></div>;
@@ -65,26 +59,25 @@ export function TaskChanges({ task, candidate, live, initialPath }: { task: Task
               <ul>{stats.commits.map((commit) => <li key={commit.sha}><code>{commit.sha.slice(0, 7)}</code> {commit.subject}</li>)}</ul>
             </details>
           ) : null}
-          <div className="cp-files" role="list" aria-label="Changed files">
-            {files.map((item, index) => {
+          <div className="cp-files" role="list" aria-label="Changed files" onKeyDown={(event) => walkChanges(event, ".cp-file")}>
+            <ChangeGroups files={files} isOpen={(item) => item.path === file?.path}>{(item) => {
               const at = item.path.lastIndexOf("/");
               const on = item.path === file?.path;
               return (
                 <div role="listitem" key={`${item.status}:${item.path}`}>
                   <button type="button" className={`cp-file${on ? " on" : ""}`} aria-current={on ? "true" : undefined}
-                    ref={(element) => { if (element) rows.current.set(item.path, element); else rows.current.delete(item.path); }}
-                    onClick={() => setSelectedPath(item.path)} onKeyDown={(event) => onKey(event, index)} title={item.path}
+                    onClick={() => setSelectedPath(item.path)} title={item.path}
                     aria-label={`${item.path}, ${item.status}${item.added === null ? ", binary" : `, ${item.added} added, ${item.removed} removed`}`}>
                     <span className={`code-changes-status code-changes-status-${item.status}`} aria-hidden="true">{MARK[item.status]}</span>
                     <span className="cp-file-name">{at < 0 ? item.path : item.path.slice(at + 1)}</span>
-                    {at > 0 ? <span className="cp-file-dir">{item.path.slice(0, at)}</span> : null}
+                    {at > 0 ? <span className="cp-file-dir"><bdi dir="ltr">{item.path.slice(0, at)}</bdi></span> : null}
                     <span className="cp-file-lines" aria-hidden="true">
                       {item.added === null ? <span className="cp-binary">binary</span> : <>{item.added ? <span className="cp-add">+{item.added}</span> : null}{item.removed ? <span className="cp-del">−{item.removed}</span> : null}</>}
                     </span>
                   </button>
                 </div>
               );
-            })}
+            }}</ChangeGroups>
           </div>
           {stats.truncated ? <div className="cp-note">Showing the first {files.length} files</div> : null}
           {!stats.baseFound ? <div className="cp-note">{task.base} is not a local branch here, so only uncommitted changes show.</div> : null}

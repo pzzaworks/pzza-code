@@ -259,7 +259,7 @@ test("the device's exit codes and failures are reported per session", async () =
     failed: [
       { session: "taken", error: RUNNING },
       { session: "broken", error: "The terminal service could not create it." },
-      { session: "gone", error: "Could not reach the device." },
+      { session: "gone", error: "Could not reach the device.", unreachable: true },
     ],
   });
 });

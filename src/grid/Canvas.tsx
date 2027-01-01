@@ -1,8 +1,9 @@
+import { agentLabelOf } from "../state/agentSessions";
 import { activityAgent, IdleVeil, LiveSessionIcon, WorkTracker, runningAgent, useSessionActivity } from "../ui/LiveSessionIcon";
+import { ResolveConflictsButton } from "../ui/ResolveConflictsButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { useShallow } from "zustand/react/shallow";
 import { createPortal } from "react-dom";
 import { MotionConfig, motion } from "framer-motion";
 import {
@@ -11,7 +12,6 @@ import {
   FileCode,
   FileText,
   Folder,
-  FolderGit2,
   FolderInput,
   FolderOpen,
   ClipboardPaste,
@@ -21,28 +21,29 @@ import {
   CircleCheck,
   CircleDashed,
   CircleX,
+  FileDiff,
   GitBranch,
   GitMerge,
   GitPullRequest,
   GitPullRequestCreateArrow,
   GitPullRequestDraft,
-  History,
   Loader2,
   Maximize2,
   Minimize2,
-  Mic,
   PictureInPicture2,
-  Plus,
   Send,
   TriangleAlert,
   X,
   type LucideIcon,
+  Globe,
 } from "lucide-react";
 import { TerminalIcon } from "../icons/TerminalIcon";
-import { fileTileFolder, fileTilePath, isFileTile, isSessionTile, sessionTileById, useStore, workspaceSpans, type FileTile, type Session, type Tile } from "../state/store";
+import { fileTileFolder, fileTilePath, isFileTile, isSessionTile, sessionTileById, tileFolder, useStore, workspaceSpans, type FileTile, type Session, type Tile } from "../state/store";
+import { useSessionFolders } from "../state/sessionFolders";
 import { usePermissionPrompts } from "../state/permissionPrompts";
 import { openTerminalInFileTile, useFileTileConversions } from "../openFiles";
 import { deviceForHost, deviceNameFor } from "../devices";
+import { moveInMenu, useMenuFocus } from "../ui/menuKeyboard";
 import { Modal } from "../ui/Modal";
 import { MoveSessionDialog } from "./MoveSessionDialog";
 import { moveTargets } from "../sessionMove";
@@ -50,9 +51,15 @@ import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { copyToClipboard, Terminal } from "../terminal/Terminal";
 import { TileCodePanel } from "../lazySurfaces";
 import { CodeSplitHandle } from "./CodeSplitHandle";
+import { FooterPorts } from "./FooterPorts";
+import { showTilePage, TilePage } from "./TilePage";
+import { editorOpen } from "./pageAddress";
+import { useSessionPorts } from "./sessionPorts";
 import { duplicateSession, fetchSessionPath, killSession, locateWindows, type GitFolderStatus, type GitRemoteInfo, type KillOutcome } from "../serverApi";
 import { terminateTarget } from "../windowIdentity";
 import { openWebPage } from "../tileGit";
+import { editsSentence } from "../gitEdits";
+import { EditsCount } from "../ui/EditsCount";
 import { registerAppControlHandler, registerAppControlState } from "../appControlRuntime";
 import { confirmEditorDiscard, hasUnsavedEditors } from "../editorChanges";
 import { confirmAction } from "../ui/ConfirmDialog";
@@ -65,16 +72,19 @@ import {
   renameStartValue,
   SESSION_FOLLOWED_EVENT,
   sessionDisplayName,
-  sessionIcon,
   type TileStatus,
 } from "../sessionMeta";
 import { existingWorkspaceId, tileInWorkspace, tileWorkspaceId, wsKeyOf } from "../workspaces";
 import { useWorkspaceIconSet, workspaceIcon } from "../workspaceIcons";
 import { digitFromCode, IS_MAC, isTileModifier, tileBadge } from "../shortcuts";
+import { switchTilePart, useTilePartShortcut } from "./tileFocus";
 import { useDictation } from "../state/dictation";
 import { DictationButton } from "../ui/Dictation";
 import { useExclusiveMenu } from "../ui/menuBus";
-import { unreadTileIds, useNotifications } from "../state/notifications";
+import { useNotifications } from "../state/notifications";
+import { waitingSessions, type WaitingSession } from "./waiting";
+import { closeHubs, hubOnScreen } from "../ui/hubStack";
+import { TileWaiting } from "./TileWaiting";
 import { useSessionRefresh } from "../state/sessionRefresh";
 import { STATUS_BAR_ID, type BarItemId } from "../barItems";
 import { TileAgentUsage, useSessionAutoCompact } from "./TileAgentUsage";
@@ -87,6 +97,7 @@ import { arrangeTiles, chooseResize, screenRowTracks, sizedRowTrack, useCanvasSi
 import { setLayoutPreview } from "./layoutPreview";
 import { createDragGhost, useTileDragTarget, workspaceTabAt, workspaceTabBoxes, type DragGhost, type TabBox } from "./tileDrag";
 import { compactPath } from "./compactPath";
+import { SessionMenu } from "../panels/SessionMenu";
 import { BroadcastBar, useBroadcastPresence } from "./BroadcastBar";
 import { CheckpointsButton, TileCheckpoints } from "./Checkpoints";
 import { AgentSessionsHost } from "./AgentSessions";
@@ -96,6 +107,7 @@ import { TILES_RENAMED_EVENT, followRenamedSessions, moveAgentToWorktree, movedT
 import { landWorktree, useWorktreeInfo, useWorktreeTaskTitle, type LandKind, type LandResult } from "../worktreeLand";
 import { installPathDrops, usePathDrag } from "../terminal/folderDrop";
 import { AsciiBackdrop } from "../ui/AsciiBackdrop";
+import { onTileAction, type TileActionRequest } from "./tileActions";
 
 // Header buttons in display order, in groups split by a short divider: input
 // (dictation, editor) | Git (worktrees, checkpoints) | session (move,
@@ -103,18 +115,19 @@ import { AsciiBackdrop } from "../ui/AsciiBackdrop";
 // but "terminal" (the Git ones once its folder is known); a file tile has
 // "terminal" (Open terminal here), move, fullscreen, hide and close.
 const HEADER_ACTIONS = [
-  { id: "terminal", Icon: TerminalIcon, group: "input" },
-  { id: "mic", Icon: Mic, group: "input" },
-  { id: "code", Icon: FileCode, group: "input" },
-  { id: "worktrees", Icon: FolderGit2, group: "git" },
-  { id: "checkpoints", Icon: History, group: "git" },
-  { id: "move", Icon: FolderInput, group: "session" },
-  { id: "detach", Icon: PictureInPicture2, group: "session" },
-  { id: "duplicate", Icon: Copy, group: "session" },
-  { id: "fullscreen", Icon: Maximize2, group: "view" },
-  { id: "hide", Icon: EyeOff, group: "view" },
-  { id: "close", Icon: X, group: "close" },
-] as const satisfies ReadonlyArray<{ id: string; Icon: LucideIcon; group: string }>;
+  { id: "terminal", group: "input" },
+  { id: "mic", group: "input" },
+  { id: "code", group: "input" },
+  { id: "page", group: "input" },
+  { id: "worktrees", group: "git" },
+  { id: "checkpoints", group: "git" },
+  { id: "move", group: "session" },
+  { id: "detach", group: "session" },
+  { id: "duplicate", group: "session" },
+  { id: "fullscreen", group: "view" },
+  { id: "hide", group: "view" },
+  { id: "close", group: "close" },
+] as const satisfies ReadonlyArray<{ id: string; group: string }>;
 
 // The class of each shown header button: a divider goes before the first
 // shown button of every group but the first, so hiding a group's first
@@ -126,9 +139,9 @@ function headerActionClasses<T extends { id: string; group: string }>(shown: rea
   }));
 }
 type HeaderAction = typeof HEADER_ACTIONS[number]["id"];
-// The empty workspace's preview header shows a terminal tile's buttons.
-const PREVIEW_ACTIONS = HEADER_ACTIONS.filter(({ id }) => id !== "terminal");
-const PreviewSessionIcon = sessionIcon();
+// What you do to a tile now and then lives in its "…" menu at every width, so
+// the header keeps to the editor, the page, Git, maximize and close.
+const MENU_ACTIONS: readonly HeaderAction[] = ["duplicate", "detach", "move", "hide"];
 
 // What differs between a terminal tile and a file tile: its icon, device
 // badge, own header actions, body and footer. Move, maximize and hide are
@@ -148,10 +161,10 @@ interface TileParts {
   footer?: ReactNode;
 }
 
-// What a narrowing header gives up first: these buttons move into its "…"
-// menu, least used first. Dictation, a file tile's Terminal, Worktrees and
+// What a narrowing header gives up, after the ones that are always in its "…"
+// menu: these buttons move there too, least used first. Dictation, a file tile's Terminal, Worktrees and
 // Checkpoints (whose panels open at their own button) and Close stay.
-const OVERFLOW_ORDER = ["duplicate", "detach", "move", "hide", "fullscreen", "code"] as const satisfies readonly HeaderAction[];
+const OVERFLOW_ORDER = ["duplicate", "detach", "move", "hide", "fullscreen", "page", "code"] as const satisfies readonly HeaderAction[];
 // Room the title keeps before anything else gives way: about a dozen
 // characters, so the session stays recognizable in a narrow tile.
 const TITLE_ROOM = 104;
@@ -190,14 +203,14 @@ interface HeaderFit { inline: HeaderAction[]; moved: HeaderAction[]; compactDevi
  */
 function fitHeader(shown: readonly HeaderAction[], movable: readonly HeaderAction[], { room, shortcut, device }: HeaderRoom): HeaderFit {
   const free = room - TITLE_ROOM;
-  const moved: HeaderAction[] = [];
+  const moved: HeaderAction[] = MENU_ACTIONS.filter((id) => movable.includes(id) && shown.includes(id));
   const inline = () => shown.filter((action) => !moved.includes(action));
   const fits = (badges: number) => actionsWidth(inline(), moved.length > 0) + badges <= free;
   if (fits(shortcut + (device?.full ?? 0))) return { inline: inline(), moved, compactDevice: false, showShortcut: true };
   const badges = shortcut + (device?.icon ?? 0);
   for (const id of OVERFLOW_ORDER) {
     if (fits(badges)) break;
-    if (movable.includes(id) && shown.includes(id)) moved.push(id);
+    if (movable.includes(id) && shown.includes(id) && !moved.includes(id)) moved.push(id);
   }
   return { inline: inline(), moved: OVERFLOW_ORDER.filter((id) => moved.includes(id)), compactDevice: !!device, showShortcut: fits(badges) || !shortcut };
 }
@@ -211,7 +224,7 @@ function measureHeader(element: HTMLElement): HeaderRoom {
   const spacer = element.querySelector<HTMLElement>(":scope > .tile-head-spacer");
   const actions = element.querySelector<HTMLElement>(":scope > .tile-actions");
   // Every child but the title, the badges and the buttons keeps its own width.
-  const fixed = width(".stat") + width(".tile-icon") + (spacer ? parseFloat(getComputedStyle(spacer).minWidth) || 0 : 0)
+  const fixed = width(".stat") + width(".tile-icon") + width(".tile-waiting") + (spacer ? parseFloat(getComputedStyle(spacer).minWidth) || 0 : 0)
     + (actions ? parseFloat(getComputedStyle(actions).marginLeft) || 0 : 0);
   const others = children.filter((child) => !child.matches(".tile-kbd, .tile-device")).length;
   const room = element.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - fixed - Math.max(0, others - 1) * gap;
@@ -227,17 +240,18 @@ function measureHeader(element: HTMLElement): HeaderRoom {
 
 // The header measures itself and keeps every button that fits; the rest are
 // in its "…" menu (`menu` names the buttons that can go there), so buttons
-// never shrink. Without `actions` it is a static preview; with them, only the
-// given ones show.
-function SessionHeader({ status, icon, title, shortcut, device, actions, menu, tileId = "", dragRegion = false, ...events }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
+// never shrink. Only the given `actions` show.
+function SessionHeader({ status, waiting, icon, title, shortcut, device, actions, menu, tileId = "", dragRegion = false, ...events }: Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   status: TileStatus;
+  /** What its session has for you, unread. */
+  waiting?: WaitingSession;
   /** The header is a native window's title bar (a detached session window): its free space moves the window (src/tileWindow). */
   dragRegion?: boolean;
   icon: ReactNode;
   title: ReactNode;
   shortcut?: number;
   device?: TileDeviceBadge;
-  actions?: Partial<Record<HeaderAction, ReactNode>>;
+  actions: Partial<Record<HeaderAction, ReactNode>>;
   menu?: Partial<Record<HeaderAction, TileMenuEntry>>;
   tileId?: string;
 }) {
@@ -249,7 +263,6 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, menu, t
   const drag = dragRegion ? { "data-tile-window-drag": true } : {};
   const head = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<HeaderRoom | null>(null);
-  const measured = actions !== undefined;
   // The shortcut badge's width from when it last showed, so a header that
   // hid it does not measure room for it that it then lacks.
   const shortcutWidth = useRef(0);
@@ -257,7 +270,7 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, menu, t
   // its badges change (rounded, so a subpixel change does not re-render the row).
   useLayoutEffect(() => {
     const element = head.current;
-    if (!element || !measured) return;
+    if (!element) return;
     const read = () => {
       const next = measureHeader(element);
       if (next.shortcut) shortcutWidth.current = next.shortcut;
@@ -269,32 +282,29 @@ function SessionHeader({ status, icon, title, shortcut, device, actions, menu, t
     const observer = new ResizeObserver(read);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [measured, device?.name, shortcut]);
-  const present = actions ? HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined).map(({ id }) => id) : [];
+  }, [device?.name, shortcut, waiting?.kind]);
+  const present = HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined).map(({ id }) => id);
   // Only buttons with a menu entry can move (a detached window's own buttons cannot).
   const movable = HEADER_ACTIONS.filter(({ id }) => menu?.[id] !== undefined).map(({ id }) => id);
-  const { inline, moved, compactDevice, showShortcut } = room ? fitHeader(present, movable, room) : { inline: present, moved: [], compactDevice: false, showShortcut: true };
+  const { inline, moved, compactDevice, showShortcut } = room ? fitHeader(present, movable, room) : { inline: present.filter((id) => !MENU_ACTIONS.includes(id)), moved: [], compactDevice: false, showShortcut: true };
   const entries = moved.flatMap((id) => (menu?.[id] ? [menu[id]] : []));
   return <div className="tile-head" ref={head} {...events} {...drag}>
-    <span className={`stat stat-${status}`} title={status} />
+    <span className={`stat stat-${waiting?.kind ?? status}`} title={waiting ? undefined : status} />
     <span className="tile-icon">{icon}</span>
     {title}
+    {waiting ? <TileWaiting waiting={waiting} /> : null}
     {shortcut && shown("shortcut") && showShortcut ? <kbd className="kbd tile-kbd" title="Activate">{tileBadge(shortcut)}</kbd> : null}
     {device && shown("device") ? <span className={`tile-device${compactDevice ? " is-compact" : ""}`} title={device.title ?? `Running on ${device.name}`}>
       <DeviceIcon host={device.host} size={11} /><span className="tile-device-name">{device.name}</span>
     </span> : null}
     <div className="tile-head-spacer" {...drag} />
     <div className="tile-actions">
-      {actions
-        ? headerActionClasses([
+      {headerActionClasses([
           ...HEADER_ACTIONS.filter(({ id }) => inline.includes(id) && id !== "close"),
           ...(entries.length ? [{ id: "more", group: "view" } as const] : []),
           ...HEADER_ACTIONS.filter(({ id }) => id === "close" && inline.includes(id)),
         ]).map(({ id, className }) => <span key={id} className={className}>
           {id === "more" ? <TileOverflowMenu tileId={tileId} entries={entries} /> : actions[id]}
-        </span>)
-        : headerActionClasses(PREVIEW_ACTIONS.filter(({ id }) => shown(id))).map(({ id, Icon, className }) => <span key={id} className={className}>
-          <span className={`tile-btn ${id === "close" ? "tile-btn-danger" : ""}`}><Icon size={id === "close" ? 14 : 13} /></span>
         </span>)}
     </div>
   </div>;
@@ -311,7 +321,7 @@ function startedLabel(createdAt: number): string {
 }
 
 function gitTitle(git: GitFolderStatus): string {
-  const parts = [git.detached ? `Detached at ${git.branch}` : `Branch ${git.branch}`, git.dirty ? "uncommitted changes" : "clean"];
+  const parts = [git.detached ? `Detached at ${git.branch}` : `Branch ${git.branch}`, git.dirty ? editsSentence(git.edits) : "clean"];
   if (git.ahead !== null && git.behind !== null) parts.push(`${git.ahead} to push, ${git.behind} to pull`);
   return parts.join(" · ");
 }
@@ -325,10 +335,9 @@ const CHECKS: Record<"passing" | "failing" | "pending", { icon: LucideIcon; labe
 // The footer's Git item: the branch with commits to push (↑) and pull (↓),
 // its pull request and checks when gh knows them, and a warning when another
 // tile's agent works on the same branch of the same checkout (a click on it
-// offers to start this tile's agent in its own worktree). With uncommitted
-// changes the branch icon turns amber and opens the changed files in the
-// tile's editor; the branch opens its pull
-// request, or the branch page, in the browser. Failing checks get a button
+// offers to start this tile's agent in its own worktree). Uncommitted changes
+// are counted beside it, and a click opens them in the tile's editor; the
+// branch opens its pull request, or the branch page, in the browser. Failing checks get a button
 // that sends their logs to the tile's agent (disabled without one).
 function FooterGit({ git, remote, shared, onReview, onIsolate, isolating, onSendChecks, sendingChecks }: {
   git: GitFolderStatus; remote: GitRemoteInfo | null | undefined; shared: string[]; onReview: () => void;
@@ -337,16 +346,15 @@ function FooterGit({ git, remote, shared, onReview, onIsolate, isolating, onSend
   const pr = remote?.pr && remote.pr.state !== "CLOSED" ? remote.pr : null;
   const target = pr?.url ?? remote?.web ?? null;
   const check = pr && pr.state === "OPEN" && pr.checks !== "none" ? CHECKS[pr.checks] : null;
+  // Commits still to push are not in what GitHub calls ready.
+  const merge = pr?.merge === "ready" && git.ahead ? null : pr?.merge ?? null;
+  const mergeWord = merge === "ready" ? "Ready to merge" : merge === "conflicts" ? "Conflicts" : null;
   const PrIcon = pr?.state === "MERGED" ? GitMerge : pr?.draft ? GitPullRequestDraft : GitPullRequest;
-  const prLabel = pr ? `Pull request #${pr.number}${pr.state === "MERGED" ? " · merged" : pr.draft ? " · draft" : ""}${check ? ` · ${check.label}` : ""}` : "";
+  const prLabel = pr ? `Pull request #${pr.number}${pr.state === "MERGED" ? " · merged" : pr.draft ? " · draft" : ""}${check ? ` · ${check.label}` : ""}${mergeWord ? ` · ${mergeWord.toLowerCase()}` : ""}` : "";
   const title = [gitTitle(git), prLabel, target ? (pr ? "Click to open the pull request" : "Click to open the branch in the browser") : ""].filter(Boolean).join("\n");
   const stop = (event: { stopPropagation(): void }) => event.stopPropagation();
   return <span className="tile-strip-git">
-    {git.dirty
-      ? <button type="button" className="tile-strip-git-icon tile-strip-review" title="Uncommitted changes · click to review them" aria-label="Review uncommitted changes" onMouseDown={stop} onClick={onReview}>
-        <GitBranch size={11} aria-hidden="true" />
-      </button>
-      : <span className="tile-strip-git-icon"><GitBranch size={11} aria-hidden="true" /></span>}
+    <span className="tile-strip-git-icon"><GitBranch size={11} aria-hidden="true" /></span>
     <button type="button" className="tile-strip-branch-btn" title={title} disabled={!target} onMouseDown={stop} onClick={() => { if (target) openWebPage(target); }}>
       <code className="tile-strip-branch">{git.branch}</code>
       {git.ahead ? <span className="tile-strip-ab" aria-label={`${git.ahead} to push`}><ArrowUp size={9} strokeWidth={2.4} aria-hidden="true" />{git.ahead}</span> : null}
@@ -354,8 +362,12 @@ function FooterGit({ git, remote, shared, onReview, onIsolate, isolating, onSend
       {pr ? <span className={`tile-strip-pr ${pr.state === "MERGED" ? "is-merged" : ""}`} aria-label={prLabel}>
         <PrIcon size={10} aria-hidden="true" />{pr.number}
         {check ? <check.icon size={10} className={`tile-strip-check is-${pr.checks}`} aria-hidden="true" /> : null}
+        {mergeWord ? <span className={`tile-strip-merge is-${merge}`}>{mergeWord}</span> : null}
       </span> : null}
     </button>
+    {git.dirty ? <button type="button" className="tile-strip-review" title={`Review the changes\n${editsSentence(git.edits)}`} aria-label={`Review the changes: ${editsSentence(git.edits)}`} onMouseDown={stop} onClick={onReview}>
+      <FileDiff size={11} aria-hidden="true" /><EditsCount edits={git.edits} />
+    </button> : null}
     {pr && check && pr.checks === "failing" ? <button type="button" className="tile-strip-ci-send" aria-label="Send failing checks to agent"
       title={onSendChecks ? "Send failing checks to agent\nSaves the failed CI logs to a file and asks this tile's agent to fix them" : "Send failing checks to agent\nNo agent running in this tile"}
       disabled={!onSendChecks || sendingChecks} aria-busy={sendingChecks || undefined} onMouseDown={stop} onClick={onSendChecks}>
@@ -427,6 +439,9 @@ function FooterWorktree({ host, path, git, hasPullRequest }: { host: string; pat
         {failure?.outcome.text}
         {url ? <>{" "}<button type="button" className="wt-link" onClick={() => openWebPage(url)}>{url}</button></> : null}
       </p>
+      {failure?.outcome.conflict ? <div className="modal-actions">
+        <ResolveConflictsButton conflict={failure.outcome.conflict} onResult={(outcome) => setFailure({ kind: "merge", outcome })} />
+      </div> : null}
     </Modal>
   </span>;
 }
@@ -494,6 +509,7 @@ function TileStatusStrip({ tileId, session, window: windowIndex, host, gitHost, 
   // Status bar items can be turned off in Settings > Appearance.
   const hiddenBarItems = useStore((s) => s.hiddenBarItems);
   const shown = (id: BarItemId) => !hiddenBarItems.includes(id);
+  const ports = useSessionPorts(gitHost, session, visible && shown("status:ports") ? "shown" : "off");
   // Auto compact on one of its agents reads the session even with both items hidden.
   const autoCompact = useSessionAutoCompact(gitHost, session);
   return <div className="tile-strip">
@@ -501,6 +517,7 @@ function TileStatusStrip({ tileId, session, window: windowIndex, host, gitHost, 
     {git && shown("status:git") ? <FooterGit git={git} remote={remote} shared={shared} onReview={() => { if (path) useStore.getState().openTileChanges(tileId, path); }} onIsolate={isolate} isolating={isolating}
       onSendChecks={sendChecks} sendingChecks={sendingChecks} /> : null}
     {git && path && shown("status:worktree") ? <FooterWorktree host={gitHost} path={path} git={git} hasPullRequest={!!remote?.pr && remote.pr.state !== "CLOSED"} /> : null}
+    {ports.length ? <FooterPorts tileId={tileId} host={gitHost} session={session} ports={ports} /> : null}
     {/* Usage is read on the device the session runs on: this one, or gitHost's through its agent. */}
     {shown("status:usage") || shown("status:account") || autoCompact ? <TileAgentUsage tileId={tileId} session={session} window={windowIndex} host={gitHost} visible={visible}
       showUsage={shown("status:usage")} showAccount={shown("status:account")} /> : null}
@@ -587,7 +604,7 @@ function escapeIsFree(event: KeyboardEvent): boolean {
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest(".xterm, .cm-editor, input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu']")) return false;
   // Dropdown panels stay mounted while closed, so only a rendered menu counts.
-  return !document.querySelector(".pzza-portal, .modal") && ![...document.querySelectorAll(".menu")].some((menu) => menu.getClientRects().length > 0);
+  return !document.querySelector(".pzza-portal:not([hidden])") && ![...document.querySelectorAll(".menu")].some((menu) => menu.getClientRects().length > 0);
 }
 
 // Uniform N-column grid, filtered to the active workspace. One tile can be
@@ -601,11 +618,12 @@ function escapeIsFree(event: KeyboardEvent): boolean {
  */
 export interface CanvasWindowTile { tileId: string; actions: ReactNode }
 
-export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void; windowTile?: CanvasWindowTile }) {
+export function Canvas({ windowTile }: { windowTile?: CanvasWindowTile }) {
   const storeTiles = useStore((s) => s.tiles);
   const windowTileId = windowTile?.tileId;
   const tiles = useMemo(() => (windowTileId === undefined ? storeTiles : storeTiles.filter((t) => t.id === windowTileId)), [storeTiles, windowTileId]);
   const allSessions = useStore((s) => s.allSessions);
+  const sessionPaths = useSessionFolders();
   const workspaceColumns = useStore((s) => s.workspaceColumns);
   const defaultColumns = useStore((s) => s.defaultColumns);
   const activeId = useStore((s) => s.activeId);
@@ -645,12 +663,12 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const toggleTileCode = useStore((s) => s.toggleTileCode);
   const setTileCodeRoot = useStore((s) => s.setTileCodeRoot);
   const recordingTileId = useDictation((state) => state.recording?.tileId);
-  // Tiles with unread terminal notifications get a solid green dot; everything
-  // else stays grey. Viewing the tile marks its notifications read, which also
-  // clears the workspace tab dot when no other unread remains there.
-  const unreadTiles = useNotifications(useShallow(unreadTileIds));
-  const unreadTileSet = useMemo(() => new Set(unreadTiles), [unreadTiles]);
+  // A tile with unread notifications says so in its header. Viewing the tile marks them read, which also clears the workspace tab
+  // dot when no other unread remains there.
+  const notices = useNotifications((s) => s.items);
+  const waitingByTile = useMemo(() => new Map(waitingSessions(notices).map((waiting) => [waiting.tileId, waiting])), [notices]);
   const activateTile = useCallback((id: string) => {
+    closeHubs();
     useStore.getState().setActive(id);
     useNotifications.getState().readTile(id);
   }, []);
@@ -698,6 +716,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   const closeTileMenus = useCallback(() => setMoveFor(null), []);
   const tileMenuOpen = moveFor !== null;
   useExclusiveMenu("tile-menu", tileMenuOpen, closeTileMenus);
+  const moveMenu = useRef<HTMLDivElement>(null);
+  useMenuFocus(tileMenuOpen, moveMenu);
   useEffect(() => {
     if (!tileMenuOpen) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeTileMenus(); };
@@ -823,6 +843,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [activateTile]);
+
+  useTilePartShortcut(gridRef);
 
   // Cmd+J (Ctrl+J elsewhere) jumps to the next tile waiting on you: one with
   // an unread terminal notification, after the active tile in tile order and
@@ -1048,7 +1070,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const step = ARROW_STEPS[event.key];
-      if (!step || !event.ctrlKey || !event.altKey || event.metaKey || event.isComposing) return;
+      if (!step || !event.ctrlKey || !event.altKey || event.metaKey || event.isComposing || hubOnScreen()) return;
       if (!IS_MAC && event.target instanceof Element && event.target.closest(".cm-editor")) return;
       const state = useStore.getState();
       const order = wsTilesRef.current;
@@ -1135,7 +1157,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
   // hiding, or maximizing only toggles CSS visibility. Re-mounting would
   // re-attach the terminal to tmux, renegotiate its size, and paint garbage
   // until a reload; keeping it alive avoids that entirely.
-  const noneVisible = wsTiles.length === 0;
+  const noneVisible = wsTiles.length === 0 && !windowTile;
+  const emptyWorkspace = noneVisible ? workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name : undefined;
   const animatedBackground = useStore((s) => s.animatedBackground);
 
   const effFull = windowTileId ?? fullId;
@@ -1199,6 +1222,9 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       return { c: span.c, r: span.r, left: box.left + left, top: box.top + top, width: box.width, height: box.height };
     };
   };
+  // The session the question about ending it is for, and the agent that would stop with it.
+  const closingTile = sessionTileById(tiles, closing);
+  const closingAgent = closingTile && runningAgent(closingTile.session ?? closingTile.name, closingTile.window, closingTile.host);
   // Only tiles currently on screen take part in a broadcast.
   const selectedTiles = wsTiles.filter(isSessionTile).filter((tile) => selectedIds.includes(tile.id) && (!effFull || tile.id === effFull));
   // The composer slides away with its last chips once fewer than two tiles are selected.
@@ -1315,6 +1341,20 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     renameSettled.current = false;
     setRenaming({ id: tile.id, val: shown, initial: shown });
   };
+  // What the command palette asks of one tile; each opens what its header button does.
+  const tileAction = useRef<(tile: TileActionRequest) => void>(() => {});
+  tileAction.current = ({ tileId, kind }) => {
+    const tile = tiles.find((entry) => entry.id === tileId);
+    if (!tile) return;
+    if (kind === "rename") startRename(tile, sessionDisplayName(tile, tileTitles));
+    else if (kind === "terminate") { setCloseError(null); setClosing(tileId); }
+    else {
+      const box = gridRef.current?.querySelector(`[data-tile-id="${CSS.escape(tileId)}"]`);
+      const anchor = (box?.querySelector('button[aria-label="Move or hand over"]:not([disabled])') ?? box?.querySelector(".tile-head") ?? box)?.getBoundingClientRect();
+      if (anchor) setMoveFor({ id: tileId, x: anchor.right, y: anchor.bottom });
+    }
+  };
+  useEffect(() => onTileAction((request) => tileAction.current(request)), []);
   const cancelRename = () => {
     renameSettled.current = true;
     setRenaming(null);
@@ -1397,9 +1437,14 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
     const base = t.session ?? t.name;
     const { cmd, args } = attachCommand(sessionConnection(t.host, connection), base, t.cwd, t.window);
     const isLocal = !sessionConnection(t.host, connection).host;
-    const rs = allSessions.find((s) => s.name === base);
-    const fullPath = t.path ?? rs?.path;
-    const codeOpen = tileCode[t.id]?.open ?? false;
+    // The list holds the connected device's sessions; another's may share a name.
+    const rs = t.host ? undefined : allSessions.find((s) => s.name === base);
+    const folder = tileFolder(t, sessionPaths);
+    const codeOpen = editorOpen(tileCode[t.id]);
+    const sideOpen = tileCode[t.id]?.open ?? false;
+    const pageOpen = sideOpen && !codeOpen;
+    const pageLabel = pageOpen ? "Close page" : "Show page";
+    const togglePage = () => { if (pageOpen) useStore.getState().closeTilePage(t.id); else void showTilePage(t.id); };
     // Header actions, shared by the inline buttons and the narrow-tile More menu.
     const toggleCode = () => {
       if (codeOpen) {
@@ -1409,19 +1454,18 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       // Open immediately at the best known path; a remote tile's live
       // cwd lookup is an ssh round trip and must not delay the panel.
       const hadRoot = !!tileCode[t.id]?.root;
-      toggleTileCode(t.id, fullPath);
+      toggleTileCode(t.id, folder);
       if (hadRoot) return;
       // Then re-root at the terminal's live cwd (a fresh session has
       // no scanned path yet), unless a folder or file was picked meanwhile.
       void fetchSessionPath(base, t.host, t.window).then((live) => {
         const current = useStore.getState().tileCode[t.id];
-        if (live && live !== fullPath && current?.open && !current.path && current.root === fullPath) {
+        if (live && live !== folder && current?.open && !current.path && current.root === folder) {
           setTileCodeRoot(t.id, live);
         }
       });
     };
     const codeLabel = codeOpen ? "Back to terminal" : "Code editor";
-    const folder = fullPath ?? (t.cwd?.startsWith("/") ? t.cwd : undefined);
     return {
       icon: <LiveSessionIcon session={base} window={t.window} host={t.host} />,
       device: { host: t.host, name: tileDevice(t.host) },
@@ -1439,6 +1483,9 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           }}
         >
           <FileCode size={13} />
+        </button>),
+        page: (<button className={`tile-btn ${pageOpen ? "tile-btn-on" : ""}`} title={pageLabel} aria-label={pageLabel} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); togglePage(); }}>
+          <Globe size={13} />
         </button>),
         // Both read the session's folder, so they wait until it is known.
         worktrees: folder ? <WorktreesButton tileId={t.id} /> : undefined,
@@ -1484,10 +1531,11 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       // The same actions as items of the header's "…" menu, for a narrow tile.
       menu: {
         code: { label: codeLabel, icon: FileCode, on: codeOpen, onSelect: () => toggleCode() },
+        page: { label: pageLabel, icon: Globe, on: pageOpen, onSelect: togglePage },
         duplicate: { label: "Duplicate session", icon: Copy, disabled: duplicating !== null, onSelect: () => { void duplicate(t).catch(() => {}); } },
         ...(HAS_TAURI ? { detach: { label: "Detach into its own window", icon: PictureInPicture2, onSelect: () => detachTile(t.id) } } : {}),
       },
-      bodyClass: codeOpen ? `tile-body-code-${tileCode[t.id]?.layout ?? "side-by-side"}` : "",
+      bodyClass: sideOpen ? `tile-body-code-${tileCode[t.id]?.layout ?? "side-by-side"}` : "",
       body: <>
         {((refreshingLocal && (refreshingSessions === null || refreshingSessions.includes(t.session ?? t.name))) || launchCheckLocal) && isLocal ? <div className="term-surface term-refreshing" role="status">
           {refreshingLocal && !launchCheckLocal ? <><Loader2 size={14} className="sw-spin" aria-hidden="true" /> {restoringLocal ? "Restoring session…" : "Refreshing session…"}</> : null}
@@ -1506,10 +1554,11 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           />
         </ErrorBoundary>}
         <WorkTracker tileId={t.id} session={base} window={t.window} host={t.host} />
-        {/* Never over the tile in use, an open editor or an approval that waits. */}
-        <IdleVeil session={base} window={t.window} host={t.host} onScreen={visible} off={!idleShade || activeId === t.id || fullId === t.id || codeOpen || !!pendingPermissions[t.id]} />
+        {/* Never over the tile in use, an open editor, a lost session or an approval that waits. */}
+        <IdleVeil session={base} window={t.window} host={t.host} onScreen={visible} off={!idleShade || activeId === t.id || fullId === t.id || sideOpen || statuses[t.id] === "failed" || !!pendingPermissions[t.id]} />
         {codeOpen ? <TileCodePanel tileId={t.id} /> : null}
-        {codeOpen ? <CodeSplitHandle tileId={t.id} /> : null}
+        {pageOpen ? <ErrorBoundary label="The page" className="tile-code"><TilePage tileId={t.id} host={t.host ?? connection.host ?? ""} session={base} deviceName={tileDevice(t.host)} active={activeId === t.id} /></ErrorBoundary> : null}
+        {sideOpen ? <CodeSplitHandle tileId={t.id} /> : null}
       </>,
       footer: <>
         <ErrorBoundary label="Checkpoints" variant="quiet">
@@ -1578,10 +1627,8 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       (w) => w.id === tileWorkspaceId(assignment, t),
     )?.color;
     const status = statuses[t.id] ?? "idle";
-    // Grey by default; solid green only while this tile owns unread
-    // notifications. Output activity no longer blinks the dot.
-    const hasUnread = unreadTileSet.has(t.id);
-    const displayStatus = hasUnread ? "notify" : status === "failed" ? "failed" : "idle";
+    const waiting = waitingByTile.get(t.id);
+    const displayStatus = status === "failed" ? "failed" : "idle";
     const displayName = sessionDisplayName(t, tileTitles);
     const isRenaming = renaming?.id === t.id;
     const shortcutIdx = wsTiles.findIndex((x) => x.id === t.id);
@@ -1628,6 +1675,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
       // one stands out. Skipped while maximized.
       !isActive && !isFull ? "tile-inactive" : "",
       isSelected ? "tile-selected" : "",
+      waiting?.kind === "asks" && !isSelected ? "tile-asks" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -1686,6 +1734,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
             toggleFull();
           }}
           status={displayStatus}
+          waiting={waiting}
           icon={parts.icon}
           title={isRenaming ? (
             <input
@@ -1702,6 +1751,9 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
               onKeyDown={(e) => {
                 if (e.key === "Enter") commitRename(t);
                 else if (e.key === "Escape" && !renaming.pending) cancelRename();
+                else return;
+                // The field is gone: the keyboard goes back to the tile. One that is being renamed takes it itself.
+                requestAnimationFrame(() => { if (document.activeElement === document.body && gridRef.current) switchTilePart(gridRef.current, t.id); });
               }}
               onBlur={() => {
                 // Switching to another app is not a decision: a terminal tile's
@@ -1829,7 +1881,7 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
           agentTiles={agentTileIds()} onSelectAgents={selectAgents} onRemove={toggleSelected} onClear={clearSelection}
         />
       ) : null}
-      {pathDrag.label && pathDrag.target !== "none" ? (
+      {pathDrag.label && (pathDrag.target === "terminal" || pathDrag.target === "open") ? (
         // Fixed to the canvas's visible box so a scrolled canvas is still fully covered.
         <div className={`canvas-drop-overlay ${pathDrag.target === "open" ? "canvas-drop-overlay-on" : ""}`} aria-hidden="true" style={canvasBox()}>
           <div className="canvas-drop-label">
@@ -1843,30 +1895,16 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
         <div className="grid-empty grid-empty-overlay">
           {/* With the animated background on, the one behind the whole grid shows here. */}
           {animatedBackground ? null : <AsciiBackdrop theme="graphite" seed={13} scrim="dim" />}
-          <section className="tile empty-session-window" aria-label="Empty workspace session preview">
-            <SessionHeader
-              aria-hidden="true"
-              status="idle"
-              icon={<PreviewSessionIcon size={14} />}
-              title={<span className="tile-title">Session</span>}
-              shortcut={1}
-              device={{ name: tileDevice(undefined) }}
-            />
-            <div className="empty-session-body">
-              <div className="empty-session-prompt" aria-hidden="true"><span>›</span><span className="empty-session-cursor" /></div>
-              <p>Start a session in this workspace.</p>
-              <button type="button" className="btn btn-accent empty-session-create" onClick={onNewSession}>
-                <Plus size={16} />
-                New Session
-              </button>
-            </div>
+          <section className="tile empty-session-window" aria-label="Start the first session here">
+            <h2>{emptyWorkspace ? <>What should run in <b>{emptyWorkspace}</b>?</> : "What should run first?"}</h2>
+            <ErrorBoundary label="New session"><SessionMenu embedded close={() => {}} /></ErrorBoundary>
           </section>
         </div>
       ) : null}
 
-      <Modal open={!!closing} onClose={() => { if (!terminating) setClosing(null); }} title="Terminate session" size="sm">
+      <Modal open={!!closing} onClose={() => { if (!terminating) setClosing(null); }} title={closingTile ? `Terminate ${sessionDisplayName(closingTile, tileTitles)}?` : "Terminate session"} size="sm">
         <p className="move-q">
-          Terminate ends {sessionTileById(tiles, closing)?.window !== undefined ? "this window" : "the session"} and everything running in it. This cannot be undone.
+          This ends the {closingTile?.window !== undefined ? "window" : "session"} and everything running in it{closingAgent ? `, ${agentLabelOf(closingAgent)} included` : ""}. It cannot be undone.
         </p>
         {closeError ? <p className="pj-error" role="alert">{closeError}</p> : null}
         <div className="modal-actions">
@@ -1924,9 +1962,14 @@ export function Canvas({ onNewSession, windowTile }: { onNewSession: () => void;
         ? createPortal(
             <div className="layout-pop-backdrop pzza-portal" onMouseDown={() => setMoveFor(null)}>
               <div
+                ref={moveMenu}
                 className="menu layout-pop"
+                role="group"
+                aria-label="Move or hand over"
+                tabIndex={-1}
                 style={{ right: window.innerWidth - moveFor.x, top: moveFor.y + 6 }}
                 onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={moveInMenu}
               >
                 {(() => {
                   const target = tiles.find((x) => x.id === moveFor.id);

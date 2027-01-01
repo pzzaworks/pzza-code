@@ -7,6 +7,7 @@ import { outputWorking } from "../tasks/taskStatus";
 import { paneForeground } from "./permissionForeground";
 import { paneLines } from "./paneMode";
 import { detectPermissionPrompt } from "./permissionPrompts";
+import { shellQuestion } from "./shellQuestion";
 import { holdTile } from "./tileHold";
 import { hasPendingPermission } from "../state/permissionPrompts";
 import { agentLastWords, asksUser, endsWithHousekeeping } from "../../server/lib/agent-last-words.js";
@@ -19,8 +20,8 @@ import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agen
 // A coding agent printing output is just working, so its tile is dotted only
 // once the output goes quiet after moving (the idle rule of the checkpoint
 // turn watch and the task tracker): it finished its turn or waits for you.
-// A shell or other program is dotted the moment it produces output. Viewing
-// the tile clears the dot via the existing readTile path, and the resumed
+// Any other program is dotted when it ends, or stops at a question such as a
+// password: a server that logs all day has nothing to tell. Viewing the tile clears the dot via the existing readTile path, and the resumed
 // terminal replays everything in order.
 
 const POLL_MS = 4000;
@@ -49,11 +50,26 @@ const agentTurns = new Map<string, { agent: SessionAgentId; since: number; moved
 // Slack for the device and this machine reading time a little apart.
 const CLOCK_SLACK_MS = 5000;
 
+// What each hidden tile's window runs. `quiet` programs end without a word:
+// an agent (its turns are told above) and a full-screen program. `movedAt` is
+// when its output last moved, until its screen was searched for a question.
+const programs = new Map<string, { window: number; command: string; quiet: boolean; movedAt?: number }>();
+
+// Shells from the one scripts run in to the ones people type in. A script
+// shows up as its shell, so `bash` giving way to `zsh` is a script that ended.
+const SHELL_RANK = new Map<string, number>([
+  ["sh", 0], ["dash", 0], ["bash", 1],
+  ...["zsh", "fish", "ksh", "mksh", "tcsh", "csh", "nu", "xonsh", "elvish", "login"].map((name): [string, number] => [name, 2]),
+]);
+const programName = (command: string) => command.replace(/[\x00-\x1f\x7f-\x9f]/g, "").slice(0, 40);
+const commandEnded = (before: string, now: string) => (SHELL_RANK.get(before) ?? -1) < (SHELL_RANK.get(now) ?? -1);
+
 function prune(known: Set<string>) {
   for (const id of [...lastSeen.keys()]) if (!known.has(id)) lastSeen.delete(id);
   for (const id of [...hiddenStreak.keys()]) if (!known.has(id)) hiddenStreak.delete(id);
   for (const id of [...dotted]) if (!known.has(id)) dotted.delete(id);
   for (const id of [...agentTurns.keys()]) if (!known.has(id)) agentTurns.delete(id);
+  for (const id of [...programs.keys()]) if (!known.has(id)) programs.delete(id);
 }
 
 function hasUnreadBgDot(tileId: string): boolean {
@@ -66,7 +82,7 @@ function hasUnreadBgDot(tileId: string): boolean {
 type Tile = Session;
 
 // One dot per hidden burst, and only for a tile that is still hidden.
-function dot(tile: Tile, activity: number, title: string, body: string, agent?: SessionAgentId): void {
+function dot(tile: Tile, activity: number, title: string, body: string, sound: "asks" | "done", agent?: SessionAgentId): void {
   if (useStore.getState().tileObserved[tile.id] !== false || hasPendingPermission(tile.id)) return;
   if (dotted.has(tile.id) || hasUnreadBgDot(tile.id)) return;
   const live = useStore.getState();
@@ -82,7 +98,7 @@ function dot(tile: Tile, activity: number, title: string, body: string, agent?: 
     target: { tileId: tile.id },
     dedupeKey: `bg-activity:${tile.id}:${activity}`,
     source: label || "Terminal", device, agent,
-  });
+  }, { sound });
 }
 
 // Rows read from the bottom of a pane for a prompt.
@@ -115,12 +131,12 @@ async function announceTurn(tile: Tile, target: { host?: string; session: string
   if (lines && endsWithHousekeeping(lines)) return;
   const words = lines ? agentLastWords(lines, agent) : null;
   if (words && asksUser(words)) {
-    dot(tile, activity, `${label} is asking you`, words, agent);
+    dot(tile, activity, `${label} is asking you`, words, "asks", agent);
   } else if (words) {
-    dot(tile, activity, `${label} finished its turn`, words, agent);
+    dot(tile, activity, `${label} finished its turn`, words, "done", agent);
   } else {
     dot(tile, activity, `${label} finished and may need you`,
-      `${label} stopped working while this tile was hidden. Open it to see where it left off.`, agent);
+      `${label} stopped working while this tile was hidden. Open it to see where it left off.`, "done", agent);
   }
 }
 
@@ -143,6 +159,7 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
       hiddenStreak.delete(tile.id);
       dotted.delete(tile.id);
       agentTurns.delete(tile.id);
+      programs.delete(tile.id);
     }
   }
   if (!hidden.length) return;
@@ -174,9 +191,28 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
       if (!candidates.length) continue;
       const peak = candidates.reduce((a, b) => (b.activity > a.activity ? b : a));
       if (!Number.isInteger(peak.activity) || peak.activity < 0) continue;
-      // A dot for a full-screen program is pure noise. Shells, REPLs and
-      // coding agents get dots.
-      if (FULL_SCREEN_COMMANDS.has(shortCommand(peak.command))) {
+      const command = shortCommand(peak.command);
+      const fullScreen = FULL_SCREEN_COMMANDS.has(command);
+      const before = programs.get(tile.id);
+      if (!before || before.window !== peak.window || before.command !== command) {
+        let quiet = fullScreen;
+        if (!fullScreen && !SHELL_RANK.has(command)) {
+          try {
+            quiet = !!sessionAgent((await paneForeground(host, session, tile.window, freshForeground))?.agent);
+            freshForeground = false;
+          } catch {
+            // Unknown for now: looked up again on the next poll.
+            continue;
+          }
+        }
+        programs.set(tile.id, { window: peak.window, command, quiet });
+        if (before && !before.quiet && before.window === peak.window && commandEnded(before.command, command)) {
+          const name = SHELL_RANK.has(before.command) ? "A script" : programName(before.command);
+          dot(tile, peak.activity, `${name} finished`, "It ended while this tile was hidden. Open it to see the result.", "done");
+        }
+      }
+      // A full-screen program redraws all the time.
+      if (fullScreen) {
         lastSeen.set(tile.id, peak.activity);
         continue;
       }
@@ -204,6 +240,9 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
         // An agent that just exited still finishes its turn quietly.
         const working = agent ?? turn?.agent;
         if (working) {
+          // Started through a launcher, the agent was not known at first.
+          const program = programs.get(tile.id);
+          if (program) program.quiet = true;
           agentTurns.set(tile.id, {
             agent: working,
             since: turn?.since ?? now,
@@ -212,13 +251,23 @@ export async function pollBackgroundActivity(now = Date.now()): Promise<void> {
             busy: (turn?.busy ?? false) || status === "busy",
             looked: turn?.looked,
           });
-          continue;
+        } else {
+          const program = programs.get(tile.id);
+          if (program) program.movedAt = now;
         }
-        dot(tile, peak.activity, "Terminal has new activity",
-          "New output arrived while this tile was hidden. Open it to catch up.");
         continue;
       }
       lastSeen.set(tile.id, peak.activity);
+      const program = programs.get(tile.id);
+      if (program?.movedAt !== undefined && !program.quiet && !outputWorking({ now, outputMovedAt: program.movedAt })) {
+        program.movedAt = undefined;
+        const lines = await paneLines({ host, session, window: tile.window }).catch(() => null);
+        const question = lines && shellQuestion(lines);
+        if (question) {
+          const name = SHELL_RANK.has(command) ? "A script" : programName(command);
+          dot(tile, peak.activity, `${name} is waiting for an answer`, question, "asks");
+        }
+      }
       // First sight of a tile that started out hidden: its agent may have been
       // waiting since before the app opened.
       if (previous === undefined && !hasPendingPermission(tile.id)) {

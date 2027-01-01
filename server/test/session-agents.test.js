@@ -7,7 +7,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import {
   RESUME_SESSION, SESSION_AGENTS, SESSION_AGENT_IDS, agentCanAutoResume, agentCanContinue, agentForProgram, agentTakesPrompt, agentTakesSystem,
-  defaultSessionAgentMode, sessionAgent, sessionAgentCommand, sessionAgentMode, sessionAgentResumeAllowlist,
+  defaultSessionAgentMode, sessionAgent, sessionAgentCommand, sessionAgentLaunch, sessionAgentMode, sessionAgentResumeAllowlist,
   agentBinaryAllowed, agentBinaryPathRules, sessionAgentResumeCommand, sessionPromptError, validSessionPrompt,
 } from "../lib/session-agents.js";
 import { NATIVE_CATALOG_PATH, nativeAgentCatalog } from "../../scripts/agent-catalog.mjs";
@@ -222,9 +222,9 @@ test("every agent names its compact command, or none, as one fixed slash command
   }
 });
 
-test("starting prompts are one line and can never become a flag", () => {
-  assert.ok(validSessionPrompt("fix the login bug"));
-  for (const prompt of ["", "   ", "two\nlines", "tab\tinside", "x".repeat(4001), 42, "--dangerously-skip-permissions", " -p x", "line separator"]) {
+test("starting prompts keep their lines and can never become a flag", () => {
+  for (const prompt of ["fix the login bug", "two\nlines", "tab\tinside", "C:\\Users\\me"]) assert.ok(validSessionPrompt(prompt), prompt);
+  for (const prompt of ["", "   ", "x".repeat(4001), 42, "bell\u0007", "escape\u001b[A", "return\r", "line separator"]) {
     assert.ok(!validSessionPrompt(prompt), JSON.stringify(prompt));
     assert.throws(() => sessionAgentCommand({ id: "claude", mode: "default", prompt }));
   }
@@ -232,16 +232,26 @@ test("starting prompts are one line and can never become a flag", () => {
   // fish reads \' inside single quotes as an escaped quote, which would end the
   // quoting early and run the rest, so no backslash ever reaches the shell.
   for (const prompt of ["x\\' ; touch /tmp/pwned ; echo \\'", "C:\\Users\\me", "trailing\\", "\\"]) {
-    assert.ok(!validSessionPrompt(prompt), prompt);
-    assert.equal(sessionPromptError(prompt), "The starting prompt can't contain backslashes.");
-    assert.throws(() => sessionAgentCommand({ id: "claude", mode: "default", prompt }), /can't contain backslashes/);
+    assert.match(sessionAgentCommand({ id: "claude", mode: "default", prompt }), /^claude --permission-mode manual "\$\(printf %s [A-Za-z0-9+/=]+ \| base64 --decode\)"$/);
   }
   assert.equal(sessionPromptError("fix the login bug"), null);
-  assert.match(sessionPromptError("--yolo"), /cannot start with "-"/);
   // goose continues only by id in a restore: never from a request, with or without a prompt.
   assert.throws(() => sessionAgentCommand({ id: "goose", mode: "approve", resume: true, prompt: "x" }), /cannot continue/);
   for (const value of [null, "claude", { id: "claude" }, { id: "claude", mode: "yolo" }, { id: "bash", mode: "default" }, { id: "codex", mode: "default", args: "--x" }, { id: "claude", mode: "default", resume: "yes" }]) {
     assert.throws(() => sessionAgentCommand(value));
+  }
+});
+
+test("lines, backslashes and lists reach the agent as they were written", async () => {
+  const shells = [["/bin/sh"], ["/bin/dash"], ["/bin/bash"], ["/bin/zsh", "-f"], ["/opt/homebrew/bin/fish", "--no-config"], ["/usr/bin/fish", "--no-config"]].filter(([file]) => existsSync(file));
+  for (const prompt of ["Match \\d+\\.\\d+ in C:\\logs\\", "Fix these:\n- the login test\n\t- on $HOME and `id`", "x\\' ; exit 9 ; echo \\'"]) {
+    const line = sessionAgentCommand({ id: "claude", mode: "default", prompt }).replace(/^claude --permission-mode manual /, "printf '%s' ");
+    for (const [file, ...flags] of shells) assert.equal((await execFileAsync(file, [...flags, "-c", line], { timeout: 5000 })).stdout, prompt, file);
+  }
+  // A list starts with "-", which an agent would read as a flag.
+  for (const agent of SESSION_AGENTS.filter(agentTakesPrompt)) {
+    const { argv } = sessionAgentLaunch({ id: agent.id, mode: agent.modes[0].id, prompt: "--yolo now" });
+    assert.ok(argv.includes("\n--yolo now") && !argv.includes("--yolo now"), agent.id);
   }
 });
 

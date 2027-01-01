@@ -3,15 +3,16 @@ import { deviceForHost, deviceHost, deviceNameFor, type Device } from "../device
 import { isSessionTile, sessionTileById, useStore, type Session } from "./store";
 import { useSessionAgents, rememberSessionAgent } from "./sessionAgents";
 import { confirmAction } from "./confirmations";
-import { createSessionInApp, sessionNameBase, takenSessionNames, uniqueSessionName, useSessionCreation } from "../sessionActions";
+import { createSessionInApp, sessionNameBase, sessionNamesInUse, uniqueSessionName, useSessionCreation } from "../sessionActions";
 import { runningAgent, sessionAtShell } from "../ui/LiveSessionIcon";
 import { runLocalAppCommand } from "../appControl";
 import { tileGitTarget } from "../tileGit";
+import { fetchSessionPath } from "../serverApi";
 import { tileWorkspaceId } from "../workspaces";
 import { sessionAgent, sessionAgentCommand, sessionAgentResumeIdCommand, validAgentAccount } from "../../server/lib/session-agents.js";
 import type { AgentSessionRow } from "../../server/lib/agent-sessions.js";
 
-// Past coding-agent conversations (the Agent sessions dialog and its app
+// Past coding-agent conversations (the Agent sessions window and its app
 // commands): which tile the dialog is open for, the filters it remembers, and
 // the two ways back into a conversation, each with the checks that keep it
 // safe. A new tile starts the agent on the conversation in its folder; the
@@ -48,7 +49,7 @@ const FILTERS_KEY = "pzza.agentSessions.filters.v1";
 const SCOPES: readonly AgentSessionsScope[] = ["folder", "repo", "everywhere"];
 const TIMES: readonly AgentSessionsTime[] = ["today", "week", "month", "all"];
 const VIEWS: readonly AgentSessionsView[] = ["grouped", "timeline"];
-const DEFAULT_FILTERS: AgentSessionsFilters = { scope: "folder", time: "all", view: "grouped" };
+const DEFAULT_FILTERS: AgentSessionsFilters = { scope: "everywhere", time: "all", view: "grouped" };
 
 const pick = <T extends string>(options: readonly T[], value: unknown, fallback: T): T => options.find((option) => option === value) ?? fallback;
 
@@ -209,6 +210,9 @@ export function newTileBlocker(row: AgentSessionRow, host: string, loaded: reado
   return null;
 }
 
+const otherFolder = (row: AgentSessionRow) =>
+  `${agentLabelOf(row.agent)} continues the newest conversation of the folder it starts in, and this tile is in another folder. Resume it in a new PzzaCode session instead.`;
+
 /**
  * Why the conversation cannot be resumed in this tile, or null: the tile has
  * to be a terminal on the conversation's device, sitting at its shell prompt
@@ -222,9 +226,7 @@ export function resumeHereBlocker(tileId: string | null, row: AgentSessionRow, h
   if (!target) return "The tile this list was opened from is closed.";
   const devices = useStore.getState().devices;
   if (target.host !== host) return `This tile runs on ${deviceNameFor(devices, target.host || undefined)}, but the conversation is on ${deviceNameFor(devices, host || undefined)}.`;
-  if (row.resume === "last" && target.folder !== row.cwd) {
-    return `${agentLabelOf(row.agent)} continues the newest conversation of the folder it starts in, and this tile is in another folder. Resume it in a new PzzaCode session instead.`;
-  }
+  if (row.resume === "last" && target.folder !== row.cwd) return otherFolder(row);
   const { tile } = target;
   const session = tile.session ?? tile.name;
   const running = runningAgent(session, tile.window, tile.host);
@@ -271,7 +273,7 @@ export async function resumeInNewTile({ host, row, mode, loaded = [], anchorTile
   const anchor = anchorTileId ? state.tiles.find((tile) => tile.id === anchorTileId) : undefined;
   const destination = workspaceId ?? (anchor ? tileWorkspaceId(state, anchor) : undefined);
   const folder = resumeFolder(row);
-  const name = uniqueSessionName(sessionNameBase(folderName(folder) || agent.id), takenSessionNames(deviceHost(device)));
+  const name = uniqueSessionName(sessionNameBase(folderName(folder) || agent.id), await sessionNamesInUse(deviceHost(device)));
   const chosen = validMode(row.agent, mode);
   // An agent that reopens by id gets the conversation's id; one that can only
   // continue its newest conversation continues it, in its folder.
@@ -301,9 +303,13 @@ export async function resumeInTile({ tileId, host, row, mode, loaded = [], confi
   const target = agentSessionsTile(tileId);
   const agent = sessionAgent(row.agent);
   if (!target || !agent) throw new Error("The tile this list was opened from is closed.");
-  // The folder is changed first only when the tile is somewhere else.
+  // The folder is changed first only when the tile is somewhere else. What the
+  // app last listed may be a cd behind, so the device is asked now.
+  const { tile } = target;
+  const here = await fetchSessionPath(tile.session ?? tile.name, tile.host, tile.window) || target.folder;
   const folder = resumeFolder(row);
-  const command = agentSessionCommand(row, mode, folder && folder !== target.folder ? folder : undefined);
+  if (row.resume === "last" && here !== row.cwd) throw new Error(otherFolder(row));
+  const command = agentSessionCommand(row, mode, folder && folder !== here ? folder : undefined);
   if (confirm) {
     const accepted = await confirmAction({
       title: "Resume this conversation here?",

@@ -12,7 +12,7 @@ function _createMdxContent(props) {
     children: [_jsx(PromptsDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Saved prompts are the requests you send all the time, like \"write tests\" or \"review this diff\", kept ready to go. PzzaCode starts you off with a few, and you manage them in ", _jsx(_components.strong, {
         children: "Settings → General → Saved prompts"
-      }), ": add one with a name and a one-line prompt, then edit, reorder or delete them there. You can keep up to 50, each up to 2000 characters."]
+      }), ": add one with a name and a prompt, then edit, reorder or delete them there. A prompt can have several lines, such as a checklist. You can keep up to 50, each up to 8000 characters."]
     }), "\n", _jsxs(_components.p, {
       children: ["To send one to the active tile, open the command palette (", _jsx(Kbd, {
         children: "⌘K"
@@ -20,11 +20,11 @@ function _createMdxContent(props) {
         children: "Prompt"
       }), " and pick a ", _jsx(_components.strong, {
         children: "Prompt: name"
-      }), " row. Enter sends it to that tile's agent right away."]
+      }), " row. Enter sends it to that tile's agent right away. A prompt with several lines needs an agent in the tile: a plain shell would run each line on its own, so PzzaCode does not send it there."]
     }), "\n", _jsxs(_components.p, {
       children: ["The broadcast bar works a little differently. Its ", _jsx(_components.strong, {
         children: "Saved prompts"
-      }), " button fills the message box instead of sending, so you can check or tweak the prompt before it goes to every selected tile."]
+      }), " button adds the prompt to the message box instead of sending, so you can check or tweak the prompt before it goes to every selected tile."]
     })]
   });
 }

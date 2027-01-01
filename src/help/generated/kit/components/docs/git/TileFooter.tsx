@@ -12,6 +12,7 @@ import {
   CircleCheck,
   CircleDashed,
   CircleX,
+  FileDiff,
   GitBranch,
   GitMerge,
   GitPullRequest,
@@ -24,10 +25,17 @@ import {
 } from "lucide-react";
 
 /** GitFolderStatus (src/serverApi.ts). */
+/** What is not committed: lines added and removed, and new files. */
+export interface Edits {
+  added: number;
+  removed: number;
+  fresh?: number;
+}
+
 export interface FooterGit {
   branch: string;
   detached?: boolean;
-  dirty?: boolean;
+  edits?: Edits;
   ahead?: number | null;
   behind?: number | null;
 }
@@ -38,6 +46,7 @@ export interface FooterPullRequest {
   state: "OPEN" | "MERGED" | "CLOSED";
   draft?: boolean;
   checks: "passing" | "failing" | "pending" | "none";
+  merge?: "ready" | "conflicts";
 }
 
 /** A linked worktree (useWorktreeInfo in src/worktreeLand.ts) and the footer's landing state. */
@@ -77,7 +86,7 @@ export function compactPath(path: string): string {
 }
 
 function gitTitle(git: FooterGit): string {
-  const parts = [git.detached ? `Detached at ${git.branch}` : `Branch ${git.branch}`, git.dirty ? "uncommitted changes" : "clean"];
+  const parts = [git.detached ? `Detached at ${git.branch}` : `Branch ${git.branch}`, git.edits ? "uncommitted changes" : "clean"];
   if (git.ahead != null && git.behind != null) parts.push(`${git.ahead} to push, ${git.behind} to pull`);
   return parts.join(" · ");
 }
@@ -88,25 +97,31 @@ const CHECKS: Record<"passing" | "failing" | "pending", { icon: LucideIcon; labe
   pending: { icon: CircleDashed, label: "checks running" },
 };
 
+/** EditsCount (src/ui/EditsCount.tsx): "+53 −6 · 2 new". */
+export function EditsCount({ edits: { added, removed, fresh } }: { edits: Edits }) {
+  return (
+    <span className="edits-count">
+      {added ? <span className="edits-added">+{added}</span> : null}
+      {removed ? <span className="edits-removed">−{removed}</span> : null}
+      {fresh ? <span className="edits-rest">{fresh} new</span> : null}
+    </span>
+  );
+}
+
 function GitItem({ info, git }: { info: TileFooterInfo; git: FooterGit }) {
   const shared = info.shared ?? [];
   const pr = info.pr && info.pr.state !== "CLOSED" ? info.pr : null;
   const target = !!pr || !!info.web;
   const check = pr && pr.state === "OPEN" && pr.checks !== "none" ? CHECKS[pr.checks] : null;
+  const mergeWord = pr?.merge === "ready" && !git.ahead ? "Ready to merge" : pr?.merge === "conflicts" ? "Conflicts" : null;
   const PrIcon = pr?.state === "MERGED" ? GitMerge : pr?.draft ? GitPullRequestDraft : GitPullRequest;
-  const prLabel = pr ? `Pull request #${pr.number}${pr.state === "MERGED" ? " · merged" : pr.draft ? " · draft" : ""}${check ? ` · ${check.label}` : ""}` : "";
+  const prLabel = pr ? `Pull request #${pr.number}${pr.state === "MERGED" ? " · merged" : pr.draft ? " · draft" : ""}${check ? ` · ${check.label}` : ""}${mergeWord ? ` · ${mergeWord.toLowerCase()}` : ""}` : "";
   const title = [gitTitle(git), prLabel, target ? (pr ? "Click to open the pull request" : "Click to open the branch in the browser") : ""].filter(Boolean).join("\n");
   return (
     <span className="tile-strip-git">
-      {git.dirty ? (
-        <button type="button" className="tile-strip-git-icon tile-strip-review" title="Uncommitted changes · click to review them" aria-label="Review uncommitted changes">
-          <GitBranch size={11} aria-hidden="true" />
-        </button>
-      ) : (
-        <span className="tile-strip-git-icon">
-          <GitBranch size={11} aria-hidden="true" />
-        </span>
-      )}
+      <span className="tile-strip-git-icon">
+        <GitBranch size={11} aria-hidden="true" />
+      </span>
       <button type="button" className="tile-strip-branch-btn" title={title} disabled={!target}>
         <code className="tile-strip-branch">{git.branch}</code>
         {git.ahead ? (
@@ -126,9 +141,16 @@ function GitItem({ info, git }: { info: TileFooterInfo; git: FooterGit }) {
             <PrIcon size={10} aria-hidden="true" />
             {pr.number}
             {check ? <check.icon size={10} className={`tile-strip-check is-${pr.checks}`} aria-hidden="true" /> : null}
+            {mergeWord ? <span className={`tile-strip-merge is-${pr.merge}`}>{mergeWord}</span> : null}
           </span>
         ) : null}
       </button>
+      {git.edits ? (
+        <button type="button" className="tile-strip-review" title="Review the changes" aria-label="Review the changes">
+          <FileDiff size={11} aria-hidden="true" />
+          <EditsCount edits={git.edits} />
+        </button>
+      ) : null}
       {pr && check && pr.checks === "failing" ? (
         <button
           type="button"
@@ -194,12 +216,12 @@ function WorktreeItem({ git, worktree, hasPullRequest }: { git: FooterGit; workt
           type="button"
           className="tile-strip-wt-action"
           aria-label={mergeLabel}
-          disabled={(!!git.dirty && !task) || busy !== undefined}
+          disabled={(!!git.edits && !task) || busy !== undefined}
           aria-busy={busy === "merge" || undefined}
           title={
             viaTask
               ? `${mergeLabel}${viaTask}`
-              : git.dirty
+              : git.edits
                 ? `${mergeLabel}\nCommit or discard this worktree's changes first`
                 : `${mergeLabel}\nMerges ${branch} in the main checkout after a confirmation`
           }

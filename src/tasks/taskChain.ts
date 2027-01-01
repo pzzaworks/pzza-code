@@ -8,7 +8,7 @@ import { fetchSessions, scanDevice } from "../serverApi";
 import { existingWorkspaceId } from "../workspaces";
 import { agentTakesPrompt, sessionAgent, SESSION_PROMPT_MAX_LENGTH } from "../../server/lib/session-agents.js";
 import { fetchTaskStats } from "./taskApi";
-import { useTasks, type ChainPreset, type ChainRole, type ChainStep, type Task, type TaskChain } from "./taskStore";
+import { failureReason, useTasks, type ChainPreset, type ChainRole, type ChainStep, type Task, type TaskChain } from "./taskStore";
 
 // Chains: steps that run one after another in one worktree on one branch,
 // each an agent given one instruction. A step finishes on the same signals
@@ -48,13 +48,20 @@ export const REVIEW_FILE = ".pzza/review.md";
 
 const squash = (value: string) => value.replace(/\s+/g, " ").trim();
 
-// Instructions go on the agent's command line: one line, at most the prompt
-// limit, the task's prompt shortened to fit around the fixed text.
-function fit(template: (prompt: string) => string, prompt: string): string {
-  const room = SESSION_PROMPT_MAX_LENGTH - squash(template("")).length - 1;
-  const clean = squash(prompt);
+/** What the user wrote, in its own lines: a list or a piece of code means something by them. */
+const written = (value: string) => value.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").trim();
+
+// An instruction has at most `limit` characters: the task's prompt is
+// shortened to fit into the fixed text around it. A prompt of several lines
+// stands apart from that text.
+const PLACE = "\0";
+function fit(template: (prompt: string) => string, prompt: string, limit = SESSION_PROMPT_MAX_LENGTH): string {
+  const fixed = squash(template(PLACE));
+  const clean = written(prompt);
+  const apart = clean.includes("\n") ? "\n\n" : "";
+  const room = limit - fixed.length - 2 * apart.length;
   const fitted = clean.length > room ? `${clean.slice(0, Math.max(0, room - 1))}…` : clean;
-  return squash(template(fitted)).slice(0, SESSION_PROMPT_MAX_LENGTH);
+  return fixed.replace(apart ? / ?\0 ?/ : PLACE, () => `${apart}${fitted}${apart}`).trim().slice(0, limit);
 }
 
 /** What a step needs to know about the ones before it. */
@@ -96,9 +103,11 @@ export function stepInstruction(task: Pick<Task, "prompt" | "base">, steps: read
       ? fit((prompt) => `Address the review in ${REVIEW_FILE} for this task: ${prompt} Fix each finding that holds, then delete ${REVIEW_FILE}.`, task.prompt)
       : fit((prompt) => `Find and fix problems in the changes on this branch against ${task.base} for this task: ${prompt} ${context}`, task.prompt);
     case "custom": {
-      const own = squash(step.custom ?? "");
+      const own = written(step.custom ?? "");
       // An instruction too long to leave room for the task goes alone.
-      return own.length > SESSION_PROMPT_MAX_LENGTH - 200 ? own.slice(0, SESSION_PROMPT_MAX_LENGTH) : fit((prompt) => `${own} This step is part of this task: ${prompt}`, task.prompt);
+      if (own.length > SESSION_PROMPT_MAX_LENGTH - 200) return own.slice(0, SESSION_PROMPT_MAX_LENGTH);
+      const between = own.includes("\n") ? "\n\n" : " ";
+      return `${own}${between}${fit((prompt) => `This step is part of this task: ${prompt}`, task.prompt, SESSION_PROMPT_MAX_LENGTH - own.length - between.length)}`;
     }
   }
 }
@@ -110,7 +119,7 @@ export interface StepSpec { role: ChainRole; agent: ChainStep["agent"]; custom?:
 export function chainSteps(task: Pick<Task, "prompt" | "base">, specs: readonly StepSpec[]): ChainStep[] {
   const steps: ChainStep[] = specs.map((spec, index) => ({
     id: crypto.randomUUID(), role: spec.role, agent: spec.agent, status: index === 0 ? "running" : "waiting",
-    ...(spec.role === "custom" ? { custom: squash(spec.custom ?? "") } : {}),
+    ...(spec.role === "custom" ? { custom: written(spec.custom ?? "") } : {}),
   }));
   if (steps[0]) Object.assign(steps[0], { instruction: stepInstruction(task, steps, 0), startedAt: Date.now() });
   return steps;
@@ -139,7 +148,6 @@ export function chainSummary(chain: TaskChain): string {
 const busy = new Set<string>();
 const task = (taskId: string): Task | undefined => useTasks.getState().tasks.find((item) => item.id === taskId);
 const tileIdOf = (host: string, name: string) => (host ? `${host}::${name}` : name);
-const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback).slice(0, 600);
 
 function setChain(taskId: string, change: Partial<TaskChain>): void {
   const current = task(taskId)?.chain;
@@ -148,6 +156,19 @@ function setChain(taskId: string, change: Partial<TaskChain>): void {
 
 function withStep(steps: readonly ChainStep[], index: number, change: Partial<ChainStep>): ChainStep[] {
   return steps.map((step, position) => (position === index ? { ...step, ...change } : step));
+}
+
+/** Whether the user stopped the chain; one stopped while a step was being started stays stopped. */
+const stopped = (taskId: string): boolean => task(taskId)?.chain?.state === "stopped";
+
+// Step `index` is under way in its session. When the chain was stopped in the
+// meantime the step counts as done, like one stopped while it ran.
+function stepStarted(taskId: string, index: number, change: Pick<ChainStep, "session" | "tileId" | "startedAt">): void {
+  const steps = task(taskId)?.chain?.steps;
+  if (!steps) return;
+  setChain(taskId, stopped(taskId)
+    ? { steps: withStep(steps, index, { ...change, status: "done", endedAt: Date.now() }) }
+    : { steps: withStep(steps, index, { ...change, status: "running", sawWork: undefined, note: undefined }), state: "running", handoff: undefined });
 }
 
 /** A session name for a step that needs its own: the task's slug, the step and the agent. */
@@ -203,6 +224,7 @@ async function startStep(taskId: string, steps: ChainStep[], index: number): Pro
   if (!item || !candidate?.worktree) return;
   const step = steps[index];
   const instruction = stepInstruction(item, steps, index, await stepContext(item, steps, index));
+  if (stopped(taskId)) return;
   const tiles = useStore.getState().tiles;
   const earlier = steps.slice(0, index).reverse().find((other) => other.session && other.tileId && other.agent.id === step.agent.id && other.agent.mode === step.agent.mode && (other.agent.account ?? "") === (step.agent.account ?? "")
     && tiles.some((tile) => tile.id === other.tileId));
@@ -215,24 +237,36 @@ async function startStep(taskId: string, steps: ChainStep[], index: number): Pro
     // The tile stays open on the login shell after its agent exits: typed
     // there, the instruction would run as a shell command.
     const absent = await agentAbsence(earlier.tileId, step.agent.id);
+    if (stopped(taskId)) return;
     if (absent) {
       setChain(taskId, { steps: withStep(steps, index, { status: "paused", instruction, note: absent }), state: "paused", handoff: undefined });
       return;
     }
     setChain(taskId, { steps: withStep(steps, index, { instruction }), state: "running", handoff: { step: index, kind: "send", session: earlier.session, at: now } });
     try {
-      await sendPromptToTile(earlier.tileId, instruction);
+      await sendPromptToTile(earlier.tileId, instruction, { fold: true });
     } catch (error) {
-      setChain(taskId, { steps: withStep(steps, index, { status: "failed", instruction, note: errorText(error, "Could not type the instruction") }), state: "paused", handoff: undefined });
+      if (stopped(taskId)) return;
+      setChain(taskId, { steps: withStep(steps, index, { status: "failed", instruction, note: failureReason(error, "Could not type the instruction") }), state: "paused", handoff: undefined });
       return;
     }
     useTasks.getState().updateCandidate(taskId, candidate.id, { session: earlier.session, tileId: earlier.tileId, agent: step.agent, promptDelivery: "sent" });
-    setChain(taskId, { steps: withStep(steps, index, { status: "running", session: earlier.session, tileId: earlier.tileId, startedAt: now, sawWork: undefined, note: undefined, instruction }), state: "running", handoff: undefined });
+    stepStarted(taskId, index, { session: earlier.session, tileId: earlier.tileId, startedAt: now });
     return;
   }
   const session = stepSession(item.slug, index, step.agent.id);
   setChain(taskId, { steps: withStep(steps, index, { instruction }), state: "running", handoff: { step: index, kind: "launch", session, at: now } });
   await launchStep(taskId, index, session);
+}
+
+// The session being created for a step of each task right now.
+const creating = new Map<string, { session: string; done: Promise<unknown> }>();
+
+/** The session a task's chain is still opening, once its creation has ended either way; undefined when it opens none. */
+export async function sessionBeingOpened(taskId: string): Promise<string | undefined> {
+  const opening = creating.get(taskId);
+  await opening?.done;
+  return opening?.session;
 }
 
 // Opens a session for a step in the chain's worktree and points the task at it.
@@ -245,15 +279,23 @@ async function launchStep(taskId: string, index: number, session: string): Promi
   const takes = agentTakesPrompt(sessionAgent(step.agent.id));
   try {
     // Sessions are created one at a time, after any task launch or new session in progress.
-    const tileId = await enqueueLaunch(async () => { await creationIdle(); return createSessionInApp({
-      name: session, deviceId: item.deviceId, cwd: candidate.worktree,
-      workspaceId: existingWorkspaceId(useStore.getState(), item.workspaceId),
-      agent: { id: step.agent.id, mode: step.agent.mode, ...(step.agent.account ? { account: step.agent.account } : {}), ...(takes && step.instruction ? { prompt: step.instruction } : {}) },
-    }); });
+    const tileId = await enqueueLaunch(async () => {
+      await creationIdle();
+      if (stopped(taskId)) return null;
+      const created = createSessionInApp({
+        name: session, deviceId: item.deviceId, cwd: candidate.worktree,
+        workspaceId: existingWorkspaceId(useStore.getState(), item.workspaceId),
+        agent: { id: step.agent.id, mode: step.agent.mode, ...(step.agent.account ? { account: step.agent.account } : {}), ...(takes && step.instruction ? { prompt: step.instruction } : {}) },
+      });
+      creating.set(taskId, { session, done: created.catch(() => { /* reported below */ }).finally(() => creating.delete(taskId)) });
+      return created;
+    });
+    if (tileId === null) return;
     useTasks.getState().updateCandidate(taskId, candidate.id, { session, tileId, agent: step.agent, promptDelivery: takes ? "command" : "pending" });
-    setChain(taskId, { steps: withStep(task(taskId)?.chain?.steps ?? steps, index, { status: "running", session, tileId, startedAt: Date.now(), sawWork: undefined, note: undefined }), state: "running", handoff: undefined });
+    stepStarted(taskId, index, { session, tileId, startedAt: Date.now() });
   } catch (error) {
-    setChain(taskId, { steps: withStep(task(taskId)?.chain?.steps ?? steps, index, { status: "failed", note: errorText(error, "Could not start this step") }), state: "paused", handoff: undefined });
+    if (stopped(taskId)) return;
+    setChain(taskId, { steps: withStep(task(taskId)?.chain?.steps ?? steps, index, { status: "failed", note: failureReason(error, "Could not start this step") }), state: "paused", handoff: undefined });
   }
 }
 
@@ -373,7 +415,7 @@ export async function reconcileChains(): Promise<void> {
         }
         const step = steps[handoff.step];
         if (candidate) useTasks.getState().updateCandidate(item.id, candidate.id, { session: handoff.session, tileId, agent: step.agent, promptDelivery: agentTakesPrompt(sessionAgent(step.agent.id)) ? "command" : "pending" });
-        setChain(item.id, { steps: withStep(steps, handoff.step, { status: "running", session: handoff.session, tileId, startedAt: step.startedAt ?? Date.now() }), state: "running", handoff: undefined });
+        stepStarted(item.id, handoff.step, { session: handoff.session, tileId, startedAt: step.startedAt ?? Date.now() });
       } else if (Date.now() - handoff.at >= SETTLE_MS) {
         await launchStep(item.id, handoff.step, handoff.session);
       } else {

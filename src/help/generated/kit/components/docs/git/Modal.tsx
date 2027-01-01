@@ -47,6 +47,11 @@ export function Modal({
   );
 }
 
+/** A window people work in, such as Tasks and Settings (src/ui/HubModal.tsx). */
+export function HubModal({ className = "", ...modal }: Omit<Parameters<typeof Modal>[0], "size" | "role">) {
+  return <Modal {...modal} className={`hub-modal ${className}`} />;
+}
+
 /** A confirmation (confirmAction in src/state/confirmations.ts) as the app's ConfirmationHost shows it. */
 export function Confirmation({ title, message, confirmLabel = "Confirm", danger = false }: { title: string; message: string; confirmLabel?: string; danger?: boolean }) {
   return (

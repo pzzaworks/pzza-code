@@ -10,8 +10,8 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Globe } from "lucide-react";
 import { FLAGS } from "./flags";
-import { SelectButton, SettingsScene } from "./parts";
-import { WIN_SIZE } from "../../home/Scenes";
+import { SelectButton } from "./parts";
+import { SETTINGS_SIZE, SettingsWindow } from "../settings/SettingsWindow";
 
 // The languages dictation recognizes, in the app's order (src/supportedLanguages.ts).
 const LANGUAGES: { code: string; label: string; country: string }[] = [
@@ -44,11 +44,8 @@ const LANGUAGES: { code: string; label: string; country: string }[] = [
 const MAX_MY_LANGUAGES = 6;
 // The demo's languages, main first.
 const MINE = ["en", "es"];
-/* The open list may reach to 8px above the window's bottom edge (menuBox:
-   room below the trigger is the window height less 13px, plus the 5px gap),
-   so the card shows the window down to the canvas padding under the tiles
-   (they end 10px above the window's bottom). */
-const LIST_CARD_BOTTOM = WIN_SIZE.height - 5;
+/** Tall enough for the open list under its button. */
+const WINDOW = { width: SETTINGS_SIZE.width, height: 680 };
 /* What the visitor typed in the list's search. The open list is 320px tall,
    which leaves room for nine and a half of its 28px rows: unfiltered, the
    tenth would show cut in half. The query keeps the -ish languages, the
@@ -113,14 +110,14 @@ interface MenuBox {
 
 /** Where LanguageMenu puts its list for a trigger at `rect`, in a window the scene's size. */
 function menuBox(rect: { left: number; top: number; bottom: number; width: number }): MenuBox {
-  const width = Math.min(Math.max(rect.width, 280), WIN_SIZE.width - 16);
-  const below = WIN_SIZE.height - rect.bottom - 13;
+  const width = Math.min(Math.max(rect.width, 280), WINDOW.width - 16);
+  const below = WINDOW.height - rect.bottom - 13;
   const above = rect.top - 13;
   const height = Math.max(80, Math.min(320, Math.max(below, above)));
   return {
     width,
     height,
-    left: Math.max(8, Math.min(rect.left, WIN_SIZE.width - width - 8)),
+    left: Math.max(8, Math.min(rect.left, WINDOW.width - width - 8)),
     top: below >= height ? rect.bottom + 5 : Math.max(8, rect.top - height - 5),
   };
 }
@@ -142,7 +139,7 @@ export function LanguagesShot() {
     const frame = element?.closest(".pz-window");
     if (!element || !frame) return;
     const win = frame.getBoundingClientRect();
-    const scale = win.width / WIN_SIZE.width;
+    const scale = win.width / WINDOW.width;
     const rect = element.getBoundingClientRect();
     setBox(
       menuBox({
@@ -242,7 +239,7 @@ export function LanguagesShot() {
     ) : null;
 
   return (
-    <SettingsScene backdrop="chat" section="general" page="dictation" bottom={LIST_CARD_BOTTOM} overlay={menu}>
+    <SettingsWindow backdrop="chat" section="general" page="dictation" height={WINDOW.height} overlay={menu}>
       <div className="settings-page general-settings">
         <section className="set-section settings-section" aria-label="Voice dictation">
           <h3 className="set-title">Voice dictation</h3>
@@ -309,6 +306,6 @@ export function LanguagesShot() {
           <p className="set-note">One download, no subscription or API key. Audio stays on your Mac. Stopping inserts text without submitting it.</p>
         </section>
       </div>
-    </SettingsScene>
+    </SettingsWindow>
   );
 }

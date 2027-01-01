@@ -31,6 +31,7 @@ import {
   requestToken,
   tokenOk,
 } from "./lib/http.js";
+import { checkPage, pageAlive, webPageUrl } from "./lib/page-check.js";
 import { listPorts, listPortDetails, terminateListener, stopPortContainer } from "./lib/ports.js";
 import { listSessions, listWindows, scanSessions, sessionActivity, paneOutputActivity, terminateSession, duplicateSession, renameSession, listPreviousNames, WINDOW_ID } from "./lib/tmux.js";
 import { normalizeSessionName } from "./lib/session-name.js";
@@ -53,6 +54,7 @@ import { createTelegram } from "./lib/telegram.js";
 import { SPEND_FRESH_MS, computeSpend } from "./lib/spend.js";
 import { sessionCostRouter } from "./lib/session-cost.js";
 import { sessionAgentCostsRouter } from "./lib/session-agent-costs.js";
+import { sessionStepsRouter } from "./lib/session-steps.js";
 import { agentSessionsRouter } from "./lib/agent-sessions.js";
 import { deviceInfo } from "./lib/device-info.js";
 import { deviceStatsRouter } from "./lib/device-stats.js";
@@ -71,7 +73,7 @@ import { filesRouter } from "./lib/files.js";
 import { desktopMessage } from "./lib/paths.js";
 import { codeSearchRouter } from "./lib/code-search.js";
 import { startPtyBridge, sweepOrphanViews } from "./lib/pty.js";
-import { PaneModeRequestError, paneLines, paneLinesRequest, paneMode, paneModeRequest, paneScroll, paneScrollRequest, paneTarget } from "./lib/pane-mode.js";
+import { PaneModeRequestError, paneHistory, paneLines, paneLinesRequest, paneMode, paneModeRequest, paneScroll, paneScrollRequest, paneTarget } from "./lib/pane-mode.js";
 import { scanProjects, syncProjects, cancelProjectSync, createProjectsRoot } from "./lib/projects.js";
 
 // A query-param host, validated for safe ssh use ("" when absent/invalid).
@@ -147,6 +149,7 @@ async function handleRequest(req, res) {
   if (await sessionCostRouter(req, res, url, json)) return;
   // Every agent of one tmux session: usage, context, and compacting one.
   if (await sessionAgentCostsRouter(req, res, url, json)) return;
+  if (await sessionStepsRouter(req, res, url, json)) return;
   // One past conversation as turns, for a handoff (agent-conversations.js).
   if (url.pathname === "/agent-sessions/conversation" && req.method === "GET") {
     const host = url.searchParams.get("host") || "";
@@ -179,8 +182,8 @@ async function handleRequest(req, res) {
   }
   if (url.pathname === "/usage/fix" && req.method === "POST") {
     const body = await readBody(req);
-    if (!body || body.provider !== "claude") return json(res, 400, { error: "Automatic fix is only available for Claude tokens." });
-    const fixed = await fixClaudeToken();
+    if (!body || body.provider !== "claude" || typeof body.label !== "string") return json(res, 400, { error: "Automatic fix is only available for Claude accounts." });
+    const fixed = await fixClaudeToken(body.label);
     if (!fixed.ok) return json(res, 503, { error: fixed.error });
     return json(res, 200, { fixed: true });
   }
@@ -249,6 +252,14 @@ async function handleRequest(req, res) {
     try { return json(res, 200, await paneLines(request)); }
     catch (error) { return json(res, 503, { error: error.message }); }
   }
+  // A tile's whole history for the searches over it.
+  if (url.pathname === "/session/pane-history" && req.method === "POST") {
+    let request;
+    try { request = paneLinesRequest(await readBody(req)); }
+    catch (error) { return json(res, 400, { error: error instanceof PaneModeRequestError ? error.message : "Invalid request" }); }
+    try { return json(res, 200, await paneHistory(request)); }
+    catch (error) { return json(res, 503, { error: error.message }); }
+  }
   // A tile's pane scroll for the session scrollbar: read it, or with `to`
   // scroll copy-mode to that many rows above the bottom first.
   if (url.pathname === "/session/pane-scroll" && req.method === "POST") {
@@ -273,7 +284,8 @@ async function handleRequest(req, res) {
   if (url.pathname === "/sessions/activity" && req.method === "GET") {
     const host = url.searchParams.has("host") ? url.searchParams.get("host") : undefined;
     if (host && !SSH_TOKEN.test(host)) return json(res, 400, { error: "invalid host" });
-    return json(res, 200, await sessionActivity(host));
+    try { return json(res, 200, await sessionActivity(host)); }
+    catch { return json(res, 503, { error: "Could not read session activity on this device" }); }
   }
   // Last-output epoch per tmux pane, so hidden tiles can show a live dot
   // without streaming any pty output.
@@ -321,7 +333,15 @@ async function handleRequest(req, res) {
     try { return json(res, 200, await listPortDetails(host)); }
     catch (error) { return json(res, 503, { error: error.message }); }
   }
-  if (url.pathname === "/ports") return json(res, 200, await listPorts());
+  if (url.pathname === "/ports/page") {
+    const page = webPageUrl(url.searchParams.get("url"));
+    if (!page) return json(res, 400, { error: "Only web pages are looked at." });
+    return json(res, 200, url.searchParams.get("load") === "1" ? await checkPage(page) : await pageAlive(page));
+  }
+  if (url.pathname === "/ports") {
+    try { return json(res, 200, await listPorts()); }
+    catch (error) { return json(res, 503, { error: error.message }); }
+  }
   if (url.pathname === "/ports/kill" && req.method === "POST") {
     const body = await readBody(req);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json(res, 400, { error: "invalid request" });

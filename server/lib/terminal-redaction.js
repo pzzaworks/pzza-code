@@ -4,6 +4,11 @@
 const IDENTIFIER_PART_MAX = 24;
 const identifierLike = value => value.split(/[\/_.-]+/).filter(Boolean).every(part => part.length <= IDENTIFIER_PART_MAX);
 
+// More lines than the largest private key in use takes. A block whose end is
+// not there (a cut off print, or just its first line in some code) hides this
+// many, not all that follows; long random runs after it are still masked.
+const PRIVATE_KEY_MAX_LINES = 250;
+
 /**
  * Masks secrets in terminal text: private key blocks, lines that assign a
  * token, password or key, credentials in URLs, bearer and basic auth, known
@@ -13,11 +18,11 @@ const identifierLike = value => value.split(/[\/_.-]+/).filter(Boolean).every(pa
  */
 export function redactTerminalOutput(text, { keepIdentifiers = false } = {}) {
   let redacted = false;
-  let privateKey = false;
+  let privateKey = 0;
   const mask = () => { redacted = true; return "[REDACTED]"; };
   const lines = text.split("\n").map(line => {
-    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(line)) privateKey = true;
-    if (privateKey) { if (/-----END [A-Z ]*PRIVATE KEY-----/.test(line)) privateKey = false; return mask(); }
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(line)) privateKey = PRIVATE_KEY_MAX_LINES;
+    if (privateKey) { privateKey = /-----END [A-Z ]*PRIVATE KEY-----/.test(line) ? 0 : privateKey - 1; return mask(); }
     if (/\b(?:[A-Za-z0-9_]*(?:token|password|passwd|secret|credential|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_]*)["']?\s*[:=]\s*\S/i.test(line) || /\b(?:authorization|proxy-authorization)\s*:\s*\S/i.test(line)) return mask();
     return line.replace(/\b(?:https?:\/\/)[^\s/@]+@/gi, match => match.slice(0, match.indexOf("://") + 3) + mask() + "@")
       .replace(/(\w+:\/\/)[^\s/@:]+:[^\s/@]*@/g, (_, scheme) => scheme + mask() + "@")

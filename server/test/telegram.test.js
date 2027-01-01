@@ -7,7 +7,7 @@ import { pictureOf } from "../lib/bot-mascots.js";
 import { readChoices, screenAsks } from "../lib/agent-questions.js";
 import { createBots } from "../lib/bots.js";
 import { workThrough } from "../lib/bots-service.js";
-import { questionHtml, replyHtml } from "../lib/telegram-text.js";
+import { cut, cutStart, questionHtml, replyHtml } from "../lib/telegram-text.js";
 import { checkWord, createLinkStore, createTelegram } from "../lib/telegram.js";
 import { createTokenStore, telegramCall, TelegramError } from "../lib/telegram-api.js";
 import { createRelay } from "../../telegram-relay/relay.js";
@@ -50,7 +50,7 @@ function setup({ on = ["Nightwatch"], crew = null, ...options } = {}) {
     activity: async () => [...world.sessions].map(([session, item]) => ({ session, active: true, command: "claude", launch: { status: item.status } })),
     output: async () => [...world.sessions].map(([session, item]) => ({ session, window: 0, activity: item.epoch, command: "claude" })),
     paste: async (_host, name, text) => { world.pasted.push([name, text]); },
-    screen: async (_host, name) => world.sessions.get(name).screen,
+    screen: async (_host, name) => { if (world.unreadableAfter !== undefined && world.unreadableAfter-- <= 0) throw new Error("Could not reach the bot's session on this device."); return world.sessions.get(name).screen; },
     interrupt: async () => {},
     press: async (_host, name, keys) => { world.pressed.push(...keys); world.onPress(world.sessions.get(name), keys); },
   };
@@ -216,6 +216,32 @@ test("a bot that needs leave shows its options, and a tap picks exactly that one
   phone.tap(rows[0].callback_data);
   await until(() => phone.calls.filter(([method]) => method === "answerCallbackQuery").length === 2, "the second tap");
   assert.equal(world.pressed.length, 3);
+  await telegram.stop();
+});
+
+test("a bot that needs its user says so, also when its screen cannot be read just then", async () => {
+  const { bots, ids, world, clock, phone, telegram, add } = setup();
+  add("Nightwatch");
+  await telegram.start();
+  bots.handle("/bots/ask", { id: ids.Nightwatch, prompt: "Run the tests" });
+  await bots.tick();
+  const session = world.sessions.get("Nightwatch");
+  Object.assign(session, { epoch: 2, status: "idle", screen: CLAUDE_ASKS });
+  world.unreadableAfter = 1;
+  for (let turn = 0; turn < 6; turn++) { clock.now += 5000; await bots.tick(); }
+  await until(() => phone.sent().some(message => message.text.includes("needs you")), "it needs its user");
+  assert.ok(phone.sent().at(-1).reply_markup.inline_keyboard[0][0].callback_data.startsWith("c:"));
+  await telegram.stop();
+});
+
+test("the next job is told on the clock it is planned on", async () => {
+  const { bots, ids, phone, telegram, add } = setup();
+  add("Nightwatch");
+  await telegram.start();
+  bots.handle("/bots/ask", { id: ids.Nightwatch, prompt: "Look around", when: { kind: "weekly", time: "09:00", days: [0, 1, 2, 3, 4, 5, 6], zone: "Pacific/Kiritimati" } });
+  phone.write("/status");
+  await until(() => phone.sent().some(message => message.text.includes("Next job")), "its status");
+  assert.match(phone.sent().at(-1).text, /Next job .*09:00/);
   await telegram.stop();
 });
 
@@ -497,6 +523,17 @@ test("a question reads like a message: whole sentences, the question in bold, it
   assert.ok(text.includes("everyone who follows the repository can read it"), text);
   assert.ok(text.endsWith("<b>Do you want to proceed?</b>"), text);
   assert.ok(start >= 2);
+});
+
+test("a long text is never cut through a character", () => {
+  for (const max of [20, 21, 22, 23]) {
+    assert.ok(cut("🍕".repeat(40), max).isWellFormed(), `end at ${max}`);
+    assert.ok(cutStart("🍕".repeat(40), max).isWellFormed(), `start at ${max}`);
+    assert.ok(replyHtml([{ fixed: false, text: "🍕".repeat(40) }], max).isWellFormed());
+  }
+  assert.equal(cut("short", 20), "short");
+  assert.equal(cut("0123456789", 5), "0123…");
+  assert.equal(cutStart("0123456789", 5), "…6789");
 });
 
 test("text from a terminal never becomes markup, and a long reply folds", () => {

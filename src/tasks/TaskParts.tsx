@@ -2,33 +2,27 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from "react-dom";
 import { CircleCheck, CircleDashed, CircleX, FlaskConical, GitPullRequestArrow, LoaderCircle, MoreHorizontal, X, type LucideIcon } from "lucide-react";
 import { openWebPage } from "../tileGit";
-import { visibleInterval } from "../visibility";
 import { AgentIcon } from "../icons/AgentIcon";
 import type { GitPullRequest } from "../serverApi";
 import { sessionAgent, sessionAgentMode } from "../../server/lib/session-agents.js";
 import type { CandidateLive } from "./taskLive";
 import { PHASE_LABEL, phaseColumn, type CandidatePhase } from "./taskStatus";
 import { failedWithWorktree, useTasksUi, type CandidateCheck, type CandidateStatsSummary, type Task, type TaskCandidate } from "./taskStore";
+import { ResolveConflictsButton } from "../ui/ResolveConflictsButton";
 
 // Small pieces the Tasks window and Help share, built from the app's own
 // menu classes (usage-dot, menu-item, icon-btn).
-
-/** The current time, ticking while `enabled`, for elapsed times. */
-export function useNow(enabled: boolean, interval = 1000): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!enabled) return;
-    setNow(Date.now());
-    // No wake-ups while the window is hidden; a tick comes due on return.
-    return visibleInterval(() => setNow(Date.now()), interval);
-  }, [enabled, interval]);
-  return now;
-}
 
 // ---------------------------------------------------------------- reading
 
 export function agentName(candidate: Pick<TaskCandidate, "agent">): string {
   return sessionAgent(candidate.agent.id)?.label ?? candidate.agent.id;
+}
+
+/** An attempt's name among the task's others: numbered when the same agent made more than one. */
+export function attemptName(task: Pick<Task, "candidates">, candidate: TaskCandidate): string {
+  const same = task.candidates.filter((item) => item.agent.id === candidate.agent.id);
+  return same.length > 1 ? `${agentName(candidate)} ${same.findIndex((item) => item.id === candidate.id) + 1}` : agentName(candidate);
 }
 
 export function modeName(candidate: Pick<TaskCandidate, "agent">): string {
@@ -127,9 +121,10 @@ export function PrChip({ pr, url }: { pr: GitPullRequest | null | undefined; url
   const Icon = CHECKS_ICON[pr.checks];
   const state = pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : pr.draft ? "draft" : "open";
   return (
-    <span className="task-meta-item task-chip-pr" title={`Pull request #${pr.number}: ${state}, ${CHECKS_TEXT[pr.checks]}`}>
+    <span className="task-meta-item task-chip-pr" title={`Pull request #${pr.number}: ${state}, ${CHECKS_TEXT[pr.checks]}${pr.merge === "ready" ? ", ready to merge" : pr.merge === "conflicts" ? ", has conflicts" : ""}`}>
       <GitPullRequestArrow size={11} aria-hidden="true" />#{pr.number}
       {pr.state === "OPEN" ? <Icon size={11} aria-label={CHECKS_TEXT[pr.checks]} className={pr.checks === "pending" ? "sw-spin" : undefined} /> : <span>{state}</span>}
+      {pr.merge ? <span className={`tile-strip-merge is-${pr.merge}`}>{pr.merge === "ready" ? "Ready to merge" : "Conflicts"}</span> : null}
     </span>
   );
 }
@@ -237,6 +232,7 @@ export function TaskNotice() {
     <div className={`set-note task-notice ${notice.failed ? "is-error" : ""}`} role={notice.failed ? "alert" : "status"}>
       <span>{notice.text}</span>
       {notice.url ? <button type="button" className="btn btn-sm" onClick={() => { if (notice.url) openWebPage(notice.url); }}>Open</button> : null}
+      {notice.conflict ? <ResolveConflictsButton conflict={notice.conflict} onResult={useTasksUi.getState().say} /> : null}
       <button type="button" className="dismiss-btn" aria-label="Dismiss" onClick={() => useTasksUi.getState().say(null)}><X size={14} aria-hidden="true" /></button>
     </div>
   );

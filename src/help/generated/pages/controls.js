@@ -3,6 +3,7 @@ import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runti
 function _createMdxContent(props) {
   const _components = {
     a: "a",
+    h2: "h2",
     p: "p",
     strong: "strong",
     ...props.components
@@ -14,15 +15,40 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["The first group is about input. ", _jsx(_components.strong, {
         children: "Start dictation"
-      }), " lets you speak into that terminal (Mac only), and ", _jsx(_components.strong, {
+      }), " lets you speak into that terminal (Mac only), ", _jsx(_components.strong, {
         children: "Code editor"
-      }), " opens the editor beside it. The Git group follows once the session's folder is known: ", _jsx(_components.strong, {
+      }), " opens the editor beside it, and ", _jsx(_components.strong, {
+        children: "Show page"
+      }), " opens ", _jsx(_components.a, {
+        href: "/docs/page",
+        children: "the page the session serves"
+      }), " there. The Git group follows once the session's folder is known: ", _jsx(_components.strong, {
         children: "Worktrees"
       }), " opens the Git worktrees of the session's repository, or of every repository in its folder, and ", _jsx(_components.strong, {
         children: "Checkpoints"
       }), " shows the folder's saved states so you can compare or restore one, or save one now."]
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
+        children: "Maximize"
+      }), " gives the tile the whole canvas and turns into ", _jsx(_components.strong, {
+        children: "Restore"
+      }), ", and ", _jsx(_components.strong, {
+        children: "Terminate"
+      }), " ends the session after you confirm."]
+    }), "\n", _jsx(_components.h2, {
+      id: "the--menu",
+      children: "The … menu"
+    }), "\n", _jsxs(_components.p, {
+      children: ["What you do now and then is in the ", _jsx(_components.strong, {
+        children: "…"
+      }), " menu beside them. ", _jsx(_components.strong, {
+        children: "Duplicate session"
+      }), " opens a fresh terminal in the same folder on the same device, and ", _jsx(_components.strong, {
+        children: "Detach into its own window"
+      }), " gives the session a window of its own (see ", _jsx(_components.a, {
+        href: "/docs/detach",
+        children: "Detached windows"
+      }), "). ", _jsx(_components.strong, {
         children: "Move or hand over"
       }), " sends the session to another workspace, ", _jsx(_components.a, {
         href: "/docs/move-claude-code-session-to-another-machine",
@@ -30,26 +56,13 @@ function _createMdxContent(props) {
       }), ", or ", _jsx(_components.a, {
         href: "/docs/handoff",
         children: "hands it to another agent or account"
-      }), ", ", _jsx(_components.strong, {
-        children: "Detach into its own window"
-      }), " opens it as a window of its own (see ", _jsx(_components.a, {
-        href: "/docs/detach",
-        children: "Detached windows"
-      }), "), and ", _jsx(_components.strong, {
-        children: "Duplicate session"
-      }), " opens a fresh terminal in the same folder on the same device. ", _jsx(_components.strong, {
-        children: "Maximize"
-      }), " gives the tile the whole canvas and turns into ", _jsx(_components.strong, {
-        children: "Restore"
       }), ". ", _jsx(_components.strong, {
         children: "Hide"
-      }), " puts the tile out of sight while its session keeps running, and ", _jsx(_components.strong, {
-        children: "Terminate"
-      }), " ends the session after you confirm."]
+      }), " puts the tile out of sight while its session keeps running."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Tiles you are not working in show their buttons a little quieter, and a narrow tile keeps its buttons full size: the ones that no longer fit move into a ", _jsx(_components.strong, {
+      children: ["Tiles you are not working in show their buttons a little quieter, and a narrow tile keeps its buttons full size: when they no longer fit, Maximize, then Page and Code move into the ", _jsx(_components.strong, {
         children: "…"
-      }), " menu at the end of the header, least used first (Duplicate, Detach, Move, Hide, Maximize, then Code), so none is ever dropped. You can turn any button except Terminate off in ", _jsx(_components.strong, {
+      }), " menu too, so none is ever dropped. You can turn any button except Terminate off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"
       }), "."]
     })]

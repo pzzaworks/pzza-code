@@ -30,6 +30,7 @@
   color: var(--muted);
 }
 .code-picker-search-icon { flex: 0 0 auto; }
+.code-picker-filter .code-picker-input { height: 26px; font-size: var(--fs-sm); }
 .code-picker-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -99,8 +100,11 @@
 }
 :root[data-appearance="light"] .code-picker .code-picker-text mark { color: inherit; }
 
-/* Narrow editors keep their file name: the pickers stay on their shortcuts
-   and the command palette. */
+/* Narrow editors keep their file name: the symbols go first, then the other
+   pickers, which stay on their shortcuts and in the command palette. */
 @container code (width <= 520px) {
+  .tile-code-bar > .code-picker-btn-symbols { display: none; }
+}
+@container code (width <= 400px) {
   .tile-code-bar > .code-picker-btn { display: none; }
 }

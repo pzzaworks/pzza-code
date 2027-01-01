@@ -41,7 +41,7 @@
 // csh/tcsh expand history on "!" even inside single quotes, so each "!" is
 // written as \! between quoted runs: csh, sh, bash, zsh and fish all read
 // that as a literal "!".
-// Text with line breaks or backslashes (only a system prompt may have them) is
+// Text with line breaks or backslashes (a prompt or a system prompt) is
 // typed encoded: a line break would submit the command early, and fish reads
 // backslashes inside single quotes. csh is the one shell that cannot decode it.
 const base64 = text => btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(""));
@@ -1002,11 +1002,6 @@ export function agentTakesPrompt(agent) {
   return agent?.prompt.style !== "none";
 }
 
-// A starting prompt is typed into a shell as one argument: it must be a single
-// line (a newline would submit the command early) without control characters,
-// and must not start with "-", which an agent would read as a flag. Backslashes
-// are refused because fish treats \' inside single quotes as an escaped quote,
-// so a prompt like x\' ; cmd would end the quoting there and run cmd.
 /** Whether the agent can be started with text added to its system prompt. */
 export function agentTakesSystem(agent) {
   return !!agent?.system;
@@ -1027,15 +1022,17 @@ export function sessionSystemError(value) {
 function systemArgs({ system }, value) {
   if (value === undefined) return [];
   const text = value.trim();
-  return [system.flag, system.key ? `${system.key}=${JSON.stringify(text)}` : text.startsWith("-") ? `\n${text}` : text];
+  return [system.flag, system.key ? `${system.key}=${JSON.stringify(text)}` : neverFlag(text)];
 }
+
+// Text that starts with "-", as a list does, would be read as a flag.
+const neverFlag = text => (text.startsWith("-") ? `\n${text}` : text);
 
 /** Why a starting prompt cannot be typed, or null when it can. */
 export function sessionPromptError(value) {
-  if (typeof value === "string" && value.includes("\\")) return "The starting prompt can't contain backslashes.";
-  const valid = typeof value === "string" && value.trim().length > 0 && value.length <= SESSION_PROMPT_MAX_LENGTH &&
-    !value.trim().startsWith("-") && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value);
-  return valid ? null : `Starting prompts are one line of at most ${SESSION_PROMPT_MAX_LENGTH} characters and cannot start with "-".`;
+  if (typeof value !== "string" || !value.trim()) return "Write the starting prompt.";
+  if (value.length > SESSION_PROMPT_MAX_LENGTH) return `Starting prompts have at most ${SESSION_PROMPT_MAX_LENGTH} characters.`;
+  return /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/.test(value) ? "The starting prompt has characters that cannot be typed." : null;
 }
 
 export function validSessionPrompt(value) {
@@ -1083,8 +1080,8 @@ export function sessionAgentLaunch(value, restore = false) {
   const prompting = value.prompt !== undefined;
   const base = prompting && agent.prompt.baseArgs ? agent.prompt.baseArgs : agent.baseArgs;
   const prompt = !prompting ? []
-    : agent.prompt.style === "flag" ? [agent.prompt.flag, value.prompt.trim()]
-      : [...(agent.prompt.separator ? [agent.prompt.separator] : []), value.prompt.trim()];
+    : agent.prompt.style === "flag" ? [agent.prompt.flag, neverFlag(value.prompt.trim())]
+      : [...(agent.prompt.separator ? [agent.prompt.separator] : []), neverFlag(value.prompt.trim())];
   return {
     env: [...(value.account !== undefined ? [[agent.account.env, value.account]] : []), ...Object.entries(selected.env ?? {})],
     ...forVersion(selected, [agent.command, ...base, ...(value.resume ? agent.resume.args : agent.freshArgs),
@@ -1135,7 +1132,7 @@ export function sessionAgentResumeIdCommand(choice, cwd) {
   if (choice.session === undefined) throw new Error("Choose the conversation to reopen.");
   const command = sessionAgentCommand(choice);
   if (cwd === undefined) return command;
-  // Backslashes are refused for fish, as in sessionPromptError.
+  // fish reads backslashes inside single quotes, so a folder with one is refused.
   if (typeof cwd !== "string" || !cwd.startsWith("/") || cwd.length > AGENT_CWD_MAX_LENGTH || /[\u0000-\u001f\u007f-\u009f\u2028\u2029\\]/.test(cwd)
     || cwd.split("/").some(part => part === "." || part === "..")) {
     throw new Error("Choose an absolute folder for the conversation.");

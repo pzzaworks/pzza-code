@@ -76,7 +76,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Devices"
-      }), " in the menu bar and press ", _jsx(_components.strong, {
+      }), " in the top bar and press ", _jsx(_components.strong, {
         children: "Ports"
       }), ". Forwarded ports appear under ", _jsx(_components.strong, {
         children: "Forwarded"

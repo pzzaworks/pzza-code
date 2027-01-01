@@ -4,7 +4,7 @@
  * or a file path in its output. The app finds both in plain terminal text
  * (src/terminal/links.ts) and registers them with xterm, which underlines
  * the one under the pointer in its own text colour; ⌘-click opens it
- * (Terminal.tsx, openTerminalLink and revealTerminalPath). The scenes show
+ * (Terminal.tsx, openTerminalLink and openPathLink). The scenes show
  * that hover on real Claude Code output.
  */
 import type { CaptureId } from "../../home/captures";
@@ -33,7 +33,7 @@ export function LinksShot() {
   return <HoverShot backdrop="agents" id="release" capture="release-86" text="http://localhost:3000" />;
 }
 
-/** The home path Claude Code prints under its banner: the session's folder. */
+/** A file with its line, as Claude Code names it in an answer. */
 export function PathsShot() {
-  return <HoverShot backdrop="devices" id="api" capture="api-86" text="~/fieldnotes/api" />;
+  return <HoverShot backdrop="devices" id="api" capture="api-86" text="src/routes/notes.ts:24" />;
 }

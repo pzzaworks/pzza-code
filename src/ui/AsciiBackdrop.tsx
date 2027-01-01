@@ -11,9 +11,11 @@ import "./AsciiBackdrop.css";
  * How the surface's ground lies over the field so the content on it reads:
  * `center` keeps the middle (where centred content sits) close to the ground
  * and lets the field show toward the edges; `bottom` darkens it toward the
- * foot, under a header's text; `dim` washes the whole field back evenly.
+ * foot, under a header's text; `dim` washes the whole field back evenly;
+ * `fade` and `even` lay no ground at all, so a see-through surface stays one:
+ * the field itself runs out toward its foot, or is the same quiet one all over.
  */
-export type AsciiScrim = "center" | "bottom" | "dim";
+export type AsciiScrim = "center" | "bottom" | "dim" | "fade" | "even";
 
 /**
  * The app's fields draw at 30 fps: a rate that divides the display's 60 or
@@ -29,6 +31,11 @@ export function AsciiBackdrop({ theme, seed, scrim, fps = BACKDROP_FPS }: { them
       <div className={`ascii-backdrop-scrim is-${scrim}`} />
     </div>
   );
+}
+
+/** The live field along the top of a page, running out into it behind what stands there. Its parent is the page's own ground. `quiet` is for a page that begins with words right away. */
+export function PageField({ theme, seed, quiet = false }: { theme: AsciiThemeName; seed: number; quiet?: boolean }) {
+  return <div className={`page-field ${quiet ? "is-quiet" : ""}`}><AsciiBackdrop theme={theme} seed={seed} scrim="fade" /></div>;
 }
 
 /** The whole opening, from the cover to the app, as on the website. */

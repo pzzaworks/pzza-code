@@ -11,7 +11,7 @@ function _createMdxContent(props) {
     children: [_jsx(TaskModesDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Every new task picks a mode. Open ", _jsx(_components.strong, {
         children: "Tasks"
-      }), " in the menu bar, choose ", _jsx(_components.strong, {
+      }), " in the top bar, choose ", _jsx(_components.strong, {
         children: "New task"
       }), ", and the switch under the prompt offers ", _jsx(_components.strong, {
         children: "One"
@@ -35,7 +35,7 @@ function _createMdxContent(props) {
         children: "Chain"
       }), " runs steps one after another in one worktree, on one branch. Start from a preset such as ", _jsx(_components.strong, {
         children: "Write, then review, then fix"
-      }), ", then add, remove or reorder steps and give each one a role (Write, Review, Fix, Plan, Build or Custom with your own instruction) and an agent. A step starts when the one before it goes quiet. If a step needs approval or fails, the chain pauses, and the task window lets you ", _jsx(_components.strong, {
+      }), ", then add, remove or reorder steps and give each one a role (Write, Review, Fix, Plan, Build or Custom with your own instruction) and an agent. A step starts when the one before it goes quiet. If a step needs approval or fails, the chain pauses, and the task's page lets you ", _jsx(_components.strong, {
         children: "Resume"
       }), ", ", _jsx(_components.strong, {
         children: "Skip step"
@@ -49,15 +49,13 @@ function _createMdxContent(props) {
         children: "Add an agent"
       }), " brings in another. Each agent row has its own mode, and an ", _jsx(_components.strong, {
         children: "Account"
-      }), " pill when that agent has a second account on the device, so the same agent can race itself on two accounts. You compare the attempts in the task window and land the one you like; turn on ", _jsx(_components.strong, {
+      }), " pill when that agent has a second account on the device, so the same agent can race itself on two accounts. You compare the attempts on the task's page and land the one you like; turn on ", _jsx(_components.strong, {
         children: "Discard the other attempts"
       }), " there to clean up the rest once you confirm what goes."]
     }), "\n", _jsxs(_components.p, {
-      children: ["The Tasks dropdown only shows a race in short: one line per attempt and ", _jsx(_components.strong, {
-        children: "Open details"
-      }), ". Comparing, landing and ", _jsx(_components.strong, {
+      children: ["A race shows its attempts side by side in Tasks. Comparing, landing and ", _jsx(_components.strong, {
         children: "Retry with another agent"
-      }), " all live in the task window. Retry reopens this form on the same prompt and repository, so you can add attempts from agents you have not tried yet."]
+      }), " all happen there. Retry reopens this form on the same prompt and repository, so you can add attempts from agents you have not tried yet."]
     })]
   });
 }

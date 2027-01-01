@@ -49,7 +49,7 @@ export const HELP_LABELS: Record<HelpTopic, string> = {
   start: "Overview",
   setup: "Setup & tour",
   permissions: "Permissions & tools",
-  topbar: "The menu bar",
+  topbar: "The top bar",
   "new-session": "New session",
   agents: "Agents & modes",
   palette: "Command palette",

@@ -56,7 +56,7 @@ function _createMdxContent(props) {
     }), "\n", _jsx(UsageDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Open ", _jsx(_components.strong, {
         children: "Agent usage"
-      }), " in the menu bar. Each account has its own card with its plan, its 5-hour and weekly limits, and when they reset."]
+      }), " in the top bar. Each account has its own card with its plan, its 5-hour and weekly limits, and when they reset."]
     }), "\n", _jsx(_components.h2, {
       id: "move-a-session-to-the-other-account",
       children: "Move a session to the other account"

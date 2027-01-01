@@ -64,6 +64,15 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                     "Decrease Terminal Font Size",
                     Some("CmdOrCtrl+Minus"),
                 ),
+                (
+                    "font-reset",
+                    "Reset Terminal Font Size",
+                    Some("CmdOrCtrl+0"),
+                ),
+                // Their shortcuts stay with the page, which also leaves
+                // theirs with them.
+                ("tasks", "Tasks…", None),
+                ("bots", "Bots…", None),
                 ("quick-chat", "Quick Chat…", None),
                 ("notifications", "Notifications…", None),
                 ("devices", "Devices…", None),
@@ -95,7 +104,8 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
         if title == "Help" {
             submenu.append(&PredefinedMenuItem::separator(app)?)?;
             // The same sections and topics as the in-app Help (HELP_SECTIONS in
-            // src/panels/HelpModal.tsx), so every topic is one click away.
+            // src/panels/helpTopics.ts), so every topic is one click away;
+            // server/test/native-help-menu.test.js compares the two.
             let groups: &[(&str, &[(&str, &str)])] = &[
                 (
                     "Getting started",
@@ -103,7 +113,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                         ("start", "Overview"),
                         ("setup", "Setup & tour"),
                         ("permissions", "Permissions & tools"),
-                        ("topbar", "The menu bar"),
+                        ("topbar", "The top bar"),
                         ("new-session", "New session"),
                         ("agents", "Agents & modes"),
                         ("palette", "Command palette"),
@@ -115,6 +125,10 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                     &[
                         ("run-multiple-claude-code-sessions", "Parallel sessions"),
                         ("claude-code-git-worktrees", "Git worktrees"),
+                        (
+                            "use-claude-code-and-codex-together",
+                            "Claude Code and Codex",
+                        ),
                         ("compare-claude-code-and-codex", "Claude Code vs Codex"),
                         (
                             "send-one-prompt-to-multiple-agents",
@@ -124,6 +138,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                         ("keep-claude-code-running", "Keep sessions running"),
                         ("claude-code-permission-prompts", "Permission prompts"),
                         ("track-claude-code-usage-limits", "Usage limits"),
+                        ("use-two-claude-code-accounts", "Two Claude accounts"),
                         (
                             "move-claude-code-session-to-another-machine",
                             "Move a session",
@@ -136,6 +151,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                     &[
                         ("tiles", "Sessions & tiles"),
                         ("controls", "Tile controls"),
+                        ("detach", "Detached windows"),
                         ("focus", "Focus & attention"),
                         ("layout", "Layout & grid"),
                         ("spacing", "Spacing"),
@@ -168,6 +184,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                         ("search", "Search terminals"),
                         ("prompts", "Saved prompts"),
                         ("code", "Code editor"),
+                        ("page", "Page beside the terminal"),
                     ],
                 ),
                 (
@@ -179,7 +196,9 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                         ("agent-tools", "Agent automation"),
                         ("notifications", "Notifications"),
                         ("usage", "Usage limits"),
+                        ("session-usage", "Session usage"),
                         ("multiaccount", "Multi-account"),
+                        ("handoff", "Session handoff"),
                     ],
                 ),
                 (

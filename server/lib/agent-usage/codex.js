@@ -9,21 +9,42 @@ import { addUsage, epochMs, isJsonl, localDay, noteContext, noteSession, parseJs
 const COUNTERS = ["input_tokens", "cached_input_tokens", "output_tokens"];
 const MAX_CODEX_DAYS = 31;
 
+// When a turn began: Codex names it with a UUIDv7, whose first 48 bits are the time.
+const turnTime = (id) => (/^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id) ? Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16) : null);
+
+// A session forked from another goes on with that one's totals, and its file
+// may begin with a copy of that one's records under new times. What the first
+// line says about it: when it was forked, and that only inherited records were
+// read so far. Null for a session of its own.
+function forkOf(meta) {
+  if (!meta || !(meta.forked_from_id || meta.history_base || meta.subagent_history_start_ordinal)) return null;
+  return { at: epochMs(meta.timestamp) ?? 0, inherited: true };
+}
+
 // Parse a Codex transcript. token_count events carry running totals, so the
-// last totals (`previous`) and the current `model` are the resume state.
+// last totals (`previous`), the current `model` and the `fork` it is (undefined
+// until the first line says) are the resume state.
 async function parse(file, start, days, state) {
   let model = state && typeof state.model === "string" ? state.model : null;
   let previous =
     state && Array.isArray(state.previous) && state.previous.length === COUNTERS.length
       ? state.previous.map(Number)
       : null;
+  let fork = state ? state.fork : undefined;
   const session = sessionState(state);
   const parsedBytes = await readLines(file, start, (line) => {
-    if (!line.includes('"turn_context"') && !line.includes('"token_count"')) return;
+    const first = fork === undefined && line.includes('"session_meta"');
+    if (!first && !line.includes('"turn_context"') && !line.includes('"token_count"')) return;
     const rec = parseJson(line);
     const payload = rec?.payload;
     if (!payload || typeof payload !== "object") return;
+    if (rec.type === "session_meta") {
+      if (first) fork = forkOf(payload);
+      return;
+    }
     if (rec.type === "turn_context") {
+      const began = fork?.inherited ? turnTime(payload.turn_id) : null;
+      if (fork?.inherited && (began === null || began >= fork.at)) fork = { ...fork, inherited: false };
       if (typeof payload.model === "string") model = payload.model;
       if (typeof payload.cwd === "string" && payload.cwd && !session.cwd) session.cwd = payload.cwd;
       return;
@@ -32,23 +53,26 @@ async function parse(file, start, days, state) {
     const total = (payload.info || {}).total_token_usage;
     if (!total || typeof total !== "object") return;
     const current = COUNTERS.map((n) => Number(total[n] || 0));
-    const delta =
-      previous === null || current.some((now, i) => now < previous[i])
+    const last = payload.info.last_token_usage;
+    // A fork that only refers to the other session's records starts from totals not seen here.
+    const unseen = fork && previous === null && last && typeof last === "object";
+    const delta = unseen ? COUNTERS.map((n) => Number(last[n] || 0))
+      : previous === null || current.some((now, i) => now < previous[i])
         ? current
         : current.map((now, i) => now - previous[i]);
     previous = current;
     // What the conversation fills of the window, as Codex itself reads it
     // (codex-rs protocol.rs: TokenUsage::tokens_in_context_window is the last
     // request's total_tokens, against info.model_context_window).
-    const last = payload.info.last_token_usage;
     if (last && typeof last === "object") noteContext(session, epochMs(rec.timestamp), Number(last.total_tokens), Number(payload.info.model_context_window));
+    if (fork?.inherited) return;
     const day = localDay(rec.timestamp);
     if (!model || !day || !delta.some((x) => x)) return;
     noteSession(session, epochMs(rec.timestamp), undefined, model);
     const cached = Math.min(delta[1], delta[0]);
     addUsage(days, day, model, [delta[0] - cached, delta[2], cached, 0, 0]);
   });
-  return { parsedBytes, state: { model, previous, session } };
+  return { parsedBytes, state: { model, previous, fork, session } };
 }
 
 function dayParts(ms) {
@@ -61,7 +85,10 @@ function dayParts(ms) {
 function dayFolders(dir, since, now) {
   const folders = [];
   const first = Math.max(since - 86400000, now - MAX_CODEX_DAYS * 86400000);
-  for (let at = now + 86400000; at >= first; at -= 86400000) folders.push(path.join(dir, "sessions", ...dayParts(at)));
+  // By calendar day, at noon: a day can have 23 or 25 hours.
+  const today = new Date(now);
+  const noon = (ahead) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + ahead, 12).getTime();
+  for (let ahead = 1; noon(ahead) >= first - 43200000; ahead--) folders.push(path.join(dir, "sessions", ...dayParts(noon(ahead))));
   return folders;
 }
 

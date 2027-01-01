@@ -50,7 +50,7 @@ export function DeviceLiveSettings() {
       <Row label="Live stats" hint="CPU, GPU, memory, disks and temperatures. Off stops every live feed.">
         <Toggle on={liveStats} label="Live stats" onToggle={() => update({ liveStats: !liveStats })} />
       </Row>
-      <Row label="Meters in the Devices menu" hint="Small meters on each device card in the top bar.">
+      <Row label="Meters in the Devices menu" hint="Small meters on each device card in that menu.">
         <Toggle on={liveStats && menuMeters} disabled={!liveStats} label="Meters in the Devices menu" onToggle={() => update({ menuMeters: !menuMeters })} />
       </Row>
       <Row label="Refresh every" hint="Slower is lighter on your devices.">

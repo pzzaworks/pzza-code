@@ -10,7 +10,7 @@ const result = await build({ entryPoints: ["src/terminal/fileDrop.ts"], bundle: 
     build.onLoad({ filter: /.*/, namespace: "test" }, () => ({ contents: "export const notify = () => {};", loader: "js" }));
   } }],
 });
-const { shellQuotePaths, validateDroppedFiles, externalDrop, installTerminalDrops, registerTerminalDropTarget } =
+const { pathAfter, shellQuotePaths, validateDroppedFiles, externalDrop, installTerminalDrops, registerTerminalDropTarget } =
   await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`);
 
 test("absolute dropped paths are literal shell arguments with no Enter or control characters", async () => {
@@ -42,8 +42,10 @@ test("root listeners block external navigation, route files by hit target and pr
   globalThis.window = events;
   globalThis.document = { elementsFromPoint: () => hits };
   const accepted = [];
-  const unregisterA = registerTerminalDropTarget(a, data => accepted.push(["a", data]));
-  const unregisterB = registerTerminalDropTarget(b, data => accepted.push(["b", data]));
+  const refused = [];
+  const target = name => ({ accept: data => accepted.push([name, data]), refuse: reason => refused.push([name, reason]) });
+  const unregisterA = registerTerminalDropTarget(a, target("a"));
+  const unregisterB = registerTerminalDropTarget(b, target("b"));
   const dispose = installTerminalDrops();
   const send = (types, items = [], eventType = "drop") => {
     const event = new Event(eventType, { cancelable: true });
@@ -70,6 +72,7 @@ test("root listeners block external navigation, route files by hit target and pr
     hits = [a];
     send(["Files"], [{ ...item, webkitGetAsEntry: () => ({ isDirectory: true }) }]);
     assert.equal(accepted.length, 1, "directories are never passed to terminal upload");
+    assert.deepEqual(refused, [["a", "Drop regular files only. Directories are not supported."]], "the terminal under the drop is told why");
     events.dispatchEvent(new Event("dragstart"));
     assert.equal(send(["text/plain"]).defaultPrevented, false, "internal editor text drags remain intact");
   } finally {
@@ -77,4 +80,9 @@ test("root listeners block external navigation, route files by hit target and pr
     globalThis.window = priorWindow;
     globalThis.document = priorDocument;
   }
+});
+
+test("a path keeps apart from the word before it, and joins what it belongs to", () => {
+  for (const before of ["t", "ü", "9", ".", ")"]) assert.equal(pathAfter(before, "'/a' "), " '/a' ");
+  for (const before of ["", " ", "=", "/", ":", "'", '"', ">"]) assert.equal(pathAfter(before, "'/a' "), "'/a' ");
 });

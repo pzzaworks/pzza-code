@@ -1,3 +1,4 @@
+import { webPage } from "./grid/pageAddress";
 import { sessionAgent, validAgentAccount, type SessionAgentChoice } from "../server/lib/session-agents.js";
 
 // A workspace snapshot records what is needed to recreate each of its
@@ -21,7 +22,7 @@ export interface SnapshotSession {
 }
 
 // The tile's inline editor, without sizes that depend on the window.
-export interface SnapshotCode { open: boolean; layout?: "full" | "side-by-side" | "stacked"; root?: string; path?: string }
+export interface SnapshotCode { open: boolean; layout?: "full" | "side-by-side" | "stacked"; root?: string; path?: string; page?: string }
 
 export interface WorkspaceSnapshot {
   id: string;
@@ -29,6 +30,7 @@ export interface WorkspaceSnapshot {
   name: string;
   createdAt: number;
   sessions: SnapshotSession[];
+  // 0 is automatic; absent in snapshots from before layouts were recorded.
   columns?: number;
   // Kept up to date automatically (one per workspace) rather than saved by hand.
   auto?: boolean;
@@ -98,6 +100,8 @@ function layoutOf(span: unknown, title: unknown, hidden: unknown, code: unknown)
         ...(typeof editor.layout === "string" && CODE_LAYOUTS.has(editor.layout) ? { layout: editor.layout as SnapshotCode["layout"] } : {}),
         ...(typeof editor.root === "string" && folder(editor.root) ? { root: editor.root } : {}),
         ...(typeof editor.path === "string" && TEXT(editor.path, 4096) ? { path: editor.path } : {}),
+        // The page shown in the editor's place; empty while it waits for one.
+        ...(editor.page === "" ? { page: "" } : webPage(editor.page) ? { page: webPage(editor.page) ?? "" } : {}),
       };
     }
   }
@@ -118,7 +122,7 @@ export function collectSnapshotSessions(input: {
   spans?: Record<string, { c: number; r: number } | undefined>;
   titles?: Record<string, string | undefined>;
   hidden?: readonly string[];
-  code?: Record<string, { open: boolean; layout?: SnapshotCode["layout"]; root?: string; path?: string } | undefined>;
+  code?: Record<string, { open: boolean; layout?: SnapshotCode["layout"]; root?: string; path?: string; page?: string } | undefined>;
 }): SnapshotSession[] {
   const seen = new Set<string>();
   const out: SnapshotSession[] = [];
@@ -215,21 +219,23 @@ export function parseSnapshots(raw: unknown): WorkspaceSnapshot[] {
         ...(validBranch(item.branch) ? { branch: item.branch } : {}),
       });
     }
-    const columns = typeof row.columns === "number" && Number.isInteger(row.columns) && row.columns >= 1 && row.columns <= 12 ? row.columns : undefined;
-    if (sessions.length) out.push({ id: row.id, workspaceId: row.workspaceId, name: row.name, createdAt: row.createdAt, sessions, ...(columns ? { columns } : {}), ...(row.auto === true ? { auto: true } : {}) });
+    const columns = typeof row.columns === "number" && Number.isInteger(row.columns) && row.columns >= 0 && row.columns <= 12 ? row.columns : undefined;
+    if (sessions.length) out.push({ id: row.id, workspaceId: row.workspaceId, name: row.name, createdAt: row.createdAt, sessions, ...(columns !== undefined ? { columns } : {}), ...(row.auto === true ? { auto: true } : {}) });
   }
   return capSnapshots(out);
 }
 
 // Split a snapshot into sessions to create and sessions already running: open
-// as a tile, or listed by their device (`listed`, as "host::session").
-export function snapshotLaunchPlan(snapshot: Pick<WorkspaceSnapshot, "sessions">, tiles: SnapshotTile[], listed: { has(key: string): boolean }): { launch: SnapshotSession[]; running: SnapshotSession[] } {
+// as a tile, or listed by their device (`listed`, as "host::session"). A tile
+// stays after its session ended, so the ones their device no longer has
+// (`ended`) are created too.
+export function snapshotLaunchPlan(snapshot: Pick<WorkspaceSnapshot, "sessions">, tiles: SnapshotTile[], listed: { has(key: string): boolean }, ended: { has(key: string): boolean }): { launch: SnapshotSession[]; running: SnapshotSession[] } {
   const open = new Set(tiles.map(tile => `${tile.host ?? ""}::${tile.session ?? tile.name}`));
   const launch: SnapshotSession[] = [];
   const running: SnapshotSession[] = [];
   for (const entry of snapshot.sessions) {
     const key = `${entry.host}::${entry.session}`;
-    if (open.has(key) || listed.has(key)) running.push(entry);
+    if ((open.has(key) && !ended.has(key)) || listed.has(key)) running.push(entry);
     else launch.push(entry);
   }
   return { launch, running };

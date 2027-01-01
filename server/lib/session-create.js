@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, shQuote, deviceEnv } from "./shell.js";
 import { tmuxArgs } from "./tmux-client.js";
 import { normalizeSessionName } from "./session-name.js";
@@ -87,10 +88,11 @@ json.dump({'ok': True}, sys.stdout)
 function startSessionAgent(host, name, command, tmuxOptions, run) {
   const target = `=${name}:`;
   const long = !fitsTypedLine(command);
-  const typed = long
-    ? ["/bin/sh", "-c", typedFileScript(host ? ["-u"] : tmuxOptions), "pzza-command", target]
-    : ["tmux", ...(host ? ["-u"] : tmuxOptions), "send-keys", "-t", target, "-l", command, ";", "send-keys", "-t", target, "Enter"];
-  const [file, args] = host ? ["ssh", [...SSH_OPTIONS, host, typed.map(shQuote).join(" ")]] : [typed[0], typed.slice(1)];
+  const options = host ? ["-u"] : tmuxOptions;
+  const typed = ["tmux", ...options, "send-keys", "-t", target, "-l", command, ";", "send-keys", "-t", target, "Enter"];
+  const [file, args] = host
+    ? ["ssh", [...SSH_OPTIONS, host, long ? remoteShell(typedFileScript(options), [target]) : remoteShell(`exec ${typed.map(shQuote).join(" ")}`)]]
+    : long ? ["/bin/sh", ["-c", typedFileScript(options), "pzza-command", target]] : [typed[0], typed.slice(1)];
   return new Promise(resolve => {
     const child = run(file, args, { timeout: 8000, maxBuffer: 16384, env: deviceEnv(host) }, error => resolve(!error));
     if (!long) return;
@@ -101,6 +103,14 @@ function startSessionAgent(host, name, command, tmuxOptions, run) {
 
 const SSH_OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--"];
 
+// Whether a session with this name runs on the device already, asked once a
+// session could not be created, to say so instead of a general reason.
+function sessionRuns(host, name, tmuxOptions, run) {
+  const command = ["tmux", ...tmuxOptions, "has-session", "-t", `=${name}`];
+  const [file, args] = host ? ["ssh", [...SSH_OPTIONS, host, remoteShell(`exec ${command.map(shQuote).join(" ")}`)]] : [command[0], command.slice(1)];
+  return new Promise(resolve => { run(file, args, { timeout: 5000, maxBuffer: 16384, env: deviceEnv(host) }, error => resolve(!error)); });
+}
+
 // Whether an agent's account folder is a signed-in account of the device's
 // user, checked before the session is created: an agent started with a missing
 // one would open a new, empty account. $1 is the folder; the last test is the
@@ -110,7 +120,7 @@ export const ACCOUNT_CHECK_SCRIPT = String.raw`[ -d "$1" ] && [ ! -L "$1" ] && [
 
 function checkAgentAccount(host, account, run) {
   const [file, args] = host
-    ? ["ssh", [...SSH_OPTIONS, host, ["sh", "-c", ACCOUNT_CHECK_SCRIPT, "pzza-account", account].map(shQuote).join(" ")]]
+    ? ["ssh", [...SSH_OPTIONS, host, remoteShell(ACCOUNT_CHECK_SCRIPT, [account])]]
     : ["/bin/sh", ["-c", ACCOUNT_CHECK_SCRIPT, "pzza-account", account]];
   return new Promise((resolve, reject) => {
     run(file, args, { timeout: 8000, maxBuffer: 16384, env: deviceEnv(host) }, error => {
@@ -144,6 +154,22 @@ fi
 printf '%s\n' "$dir"
 ` + MAIN_CONFIG_SH;
 
+// Takes back a worktree made for a session that was then not created: nothing
+// ever ran in it, and its branch has no commit of its own.
+const WORKTREE_UNDO_SCRIPT = String.raw`top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || exit 3
+git -C "$top" worktree remove --force "$2" >/dev/null 2>&1 || exit 5
+git -C "$top" branch -q -D "pzza/$3" >/dev/null 2>&1
+rmdir "$(dirname "$2")" 2>/dev/null
+exit 0`;
+
+function undoWorktree(host, cwd, dir, slug, run) {
+  const [file, args] = host
+    ? ["ssh", [...SSH_OPTIONS, host, remoteShell(WORKTREE_UNDO_SCRIPT, [cwd, dir, slug])]]
+    : ["/bin/sh", ["-c", WORKTREE_UNDO_SCRIPT, "pzza-worktree", cwd, dir, slug]];
+  // What could not be taken back stays; why the session failed is what counts.
+  return new Promise(resolve => { run(file, args, { timeout: 20000, maxBuffer: 16384, env: deviceEnv(host) }, () => resolve()); });
+}
+
 export function worktreeSlug(name) {
   return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "").replace(/^-+|-+$/g, "").slice(0, 60);
 }
@@ -151,7 +177,7 @@ export function worktreeSlug(name) {
 function createWorktree(host, cwd, slug, base, run) {
   const scriptArgs = [cwd, slug, ...(base ? [base] : [])];
   const [file, args] = host
-    ? ["ssh", [...SSH_OPTIONS, host, ["sh", "-c", WORKTREE_SCRIPT, "pzza-worktree", ...scriptArgs].map(shQuote).join(" ")]]
+    ? ["ssh", [...SSH_OPTIONS, host, remoteShell(WORKTREE_SCRIPT, scriptArgs)]]
     : ["/bin/sh", ["-c", WORKTREE_SCRIPT, "pzza-worktree", ...scriptArgs]];
   const failures = {
     3: ["The chosen folder is not inside a git repository.", 400],
@@ -185,7 +211,7 @@ async function prepareWorktree(host, dir, setup, run, approvals) {
   if (patterns.length) {
     const scriptArgs = [setup.main, dir, copy === null ? "ignored" : "untracked", ...patterns];
     const [file, args] = host
-      ? ["ssh", [...SSH_OPTIONS, host, ["sh", "-c", COPY_SETUP_SCRIPT, "pzza-worktree-setup", ...scriptArgs].map(shQuote).join(" ")]]
+      ? ["ssh", [...SSH_OPTIONS, host, remoteShell(COPY_SETUP_SCRIPT, scriptArgs)]]
       : ["/bin/sh", ["-c", COPY_SETUP_SCRIPT, "pzza-worktree-setup", ...scriptArgs]];
     copied = await new Promise(resolve => {
       run(file, args, { timeout: WORKTREE_SETUP_LIMITS.copyMs, maxBuffer: WORKTREE_SETUP_LIMITS.buffer, env: deviceEnv(host) }, (failure, output) => {
@@ -242,7 +268,7 @@ export async function createDeviceSession(body, run = execFile, approvals = {}, 
   // Approved setup commands run first, in the terminal, and the agent after them.
   const startCommand = setup?.run.length ? setupCommandLine(setup.run, agentCommand) : agentCommand ?? setupCommand;
   const tmuxOptions = host ? [] : tmuxArgs([]);
-  const args = host ? [...SSH_OPTIONS, host, `python3 -c ${shQuote(SESSION_CREATE_TARGET)}`] : ["-c", SESSION_CREATE_TARGET];
+  const args = host ? [...SSH_OPTIONS, host, remoteShell(`exec python3 -c ${shQuote(SESSION_CREATE_TARGET)}`)] : ["-c", SESSION_CREATE_TARGET];
   const created = worktree ? { ok: true, host, name, cwd, ...(setup ? { setup } : {}) } : { ok: true, host, name };
   return new Promise((resolve, reject) => {
     const child = run(host ? "ssh" : "python3", args, { timeout: 14000, maxBuffer: 16384, env: deviceEnv(host) }, (error, output) => {
@@ -250,7 +276,16 @@ export async function createDeviceSession(body, run = execFile, approvals = {}, 
       let result;
       try { result = JSON.parse(output); } catch { return reject(Object.assign(new Error("Invalid session creation response."), { status: 502 })); }
       if (!result || typeof result !== "object" || Array.isArray(result)) return reject(Object.assign(new Error("Invalid session creation response."), { status: 502 }));
-      if (result.ok !== true) return reject(Object.assign(new Error(result.status === 400 ? result.error : "Could not create the session on this device. Check the terminal service and choose an unused name."), { status: result.status === 400 ? 400 : 503 }));
+      if (result.ok !== true) {
+        return void (async () => {
+          const taken = result.status !== 400 && !replace && await sessionRuns(host, name, tmuxOptions, run);
+          const failure = result.status === 400 ? Object.assign(new Error(result.error), { status: 400 })
+            : taken ? Object.assign(new Error(`A session named ${name} already runs on this device. Choose another name.`), { status: 409 })
+            : Object.assign(new Error("Could not create the session on this device. Check its terminal service."), { status: 503 });
+          if (worktree) await undoWorktree(host, body.cwd, worktree.dir, slug, run);
+          reject(failure);
+        })();
+      }
       if (!startCommand) return resolve(created);
       // The session already exists, so a failed launch is reported, not thrown.
       void startSessionAgent(host, name, startCommand, tmuxOptions, run).then(started => resolve({

@@ -18,6 +18,14 @@ const HOUSEKEEPING = /^(Compacted\b|Conversation compacted\b|※ recap\b)/i;
 // It asks how the session goes under a finished turn, marked like a message: what it said stands above.
 const SURVEY = /^⏺\s+How is \w+ doing this session\?/i;
 const isMessage = (line) => MESSAGE.test(line) && !TOOL_CALL.test(line) && !SURVEY.test(line);
+/** A marked line that says in words what a tool does: its result hangs right under it. */
+function hasResult(text, at) {
+  let next = at + 1;
+  while (next < text.length && text[next].trim() && !text[next].trimStart().startsWith("⎿") && !MESSAGE.test(text[next])) next++;
+  return !!text[next]?.trimStart().startsWith("⎿");
+}
+const isSaid = (line, at, text) => isMessage(line) && !hasResult(text, at);
+const isCall = (line, at, text) => TOOL_CALL.test(line) || (isMessage(line) && hasResult(text, at));
 
 function clean(line) {
   return line.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").replace(/\s+$/, "");
@@ -56,7 +64,7 @@ function lastMessage(lines, agent, deepest) {
   // Claude Code: the last "⏺" message that is not a tool call, with the
   // lines that continue it (indented, not a tool result).
   for (let at = text.length - 1; at >= 0; at--) {
-    if (!isMessage(text[at])) continue;
+    if (!isSaid(text[at], at, text)) continue;
     const parts = [text[at].match(MESSAGE)[1]];
     for (let next = at + 1; next < text.length; next++) {
       const line = text[next];
@@ -121,7 +129,7 @@ function saidSince(lines, sent) {
 }
 
 /** The line the last marked message starts at, or -1. */
-export const lastMessageStart = (lines) => lines.findLastIndex(isMessage);
+export const lastMessageStart = (lines) => lines.findLastIndex(isSaid);
 
 /**
  * The last thing the agent said, shortened to one line, or null when there
@@ -159,6 +167,34 @@ export function agentReply(lines, agent, sent = "") {
     before = line;
   }
   return blocks.map(block => ({ ...block, text: block.text.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\s+$/g, "") })).filter(block => block.text);
+}
+
+// The user's own message in Claude Code's pane, and a tool call with what it is given.
+const ASKED = /^[❯>]\s+\S/;
+const CALL = /^⏺\s+([\w.-]+)\((.*?)\)?$/;
+const CALL_WORDS = { Bash: "Running", Read: "Reading", Write: "Writing", Edit: "Editing", MultiEdit: "Editing", Update: "Editing", NotebookEdit: "Editing", Grep: "Searching", Glob: "Searching", Search: "Searching", WebSearch: "Searching the web for", WebFetch: "Reading", Fetch: "Reading", Task: "Handing on", Agent: "Handing on" };
+
+/** The step a marked line stands for, in words: "Running npm test". */
+function stepWords(line, max) {
+  const call = line.match(CALL);
+  if (!call) return shorten(line.replace(MARK, ""), max);
+  const given = call[2].replace(/^\w+:\s*/, "").replace(/^"(.*)"$/, "$1").replace(/^(["'])/, "");
+  return shorten(CALL_WORDS[call[1]] ? `${CALL_WORDS[call[1]]} ${given}` : `Using ${call[1].replace(/^mcp__/, "").replace(/[_-]+/g, " ")}`, max);
+}
+
+/**
+ * How far a turn has come while its agent still works on it: what it has said
+ * since `sent`, and the step it has been on since then, or null.
+ */
+export function turnSoFar(lines, agent, sent, max = 120) {
+  const text = aboveInput(lines);
+  const from = Math.max(afterMessage(text, sent), agent === "claude" ? text.findLastIndex(line => ASKED.test(line)) + 1 : 0);
+  const since = text.slice(from);
+  const step = agent === "claude" ? since.findLastIndex(isCall) : since.findLastIndex(line => STEP.test(line));
+  return {
+    reply: since.some(line => line.trim()) ? agentReply(lines.slice(from), agent) : [],
+    step: step > since.findLastIndex(isSaid) || (step >= 0 && agent !== "claude") ? stepWords(since[step].trim(), max) : null,
+  };
 }
 
 // Markdown inside a line, as a terminal would show it.

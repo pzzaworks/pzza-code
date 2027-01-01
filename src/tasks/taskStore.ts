@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { draftText, keepDraftText } from "../state/draftText";
+import type { MergeConflict } from "../worktreeLand";
 import { sessionAgent, validAgentAccount, validSessionPrompt, type SessionAgentDefinition, type SessionAgentId } from "../../server/lib/session-agents.js";
 
 // Tasks: one prompt handed to one or more agents (best of N), each candidate
@@ -131,6 +133,13 @@ const time = (value: unknown): value is number => typeof value === "number" && N
 const absolute = (value: unknown): value is string => text(value) && value.startsWith("/");
 const optional = <T,>(value: unknown, check: (item: unknown) => item is T): T | undefined => (check(value) ? value : undefined);
 
+const MAX_REASON = 600;
+/** Why something failed, in a form a task keeps across a restart: plain text (no colour codes) of a bounded length. */
+export function failureReason(error: unknown, fallback: string): string {
+  const reason = error instanceof Error ? error.message : fallback;
+  return reason.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, MAX_REASON);
+}
+
 function readStats(value: unknown): CandidateStatsSummary | undefined {
   if (!isRecord(value)) return undefined;
   const { files, added, removed, commits, dirty, head, at } = value;
@@ -147,7 +156,7 @@ function readCheck(value: unknown): CandidateCheck | undefined {
     status, commands: value.commands as string[], at: value.at,
     durationMs: optional(value.durationMs, time), code: typeof value.code === "number" ? value.code : null,
     output: optional(value.output, (item): item is string => text(item, 16384)),
-    error: value.status === "running" ? "The app restarted while the check ran." : optional(value.error, (item): item is string => text(item, 600)),
+    error: value.status === "running" ? "The app restarted while the check ran." : optional(value.error, (item): item is string => text(item, MAX_REASON)),
     state: optional(value.state, (item): item is string => text(item, 200)),
   };
 }
@@ -171,7 +180,7 @@ function readCandidate(value: unknown): TaskCandidate | null {
   const outcome = value.outcome === "merged" || value.outcome === "pr" || value.outcome === "discarded" ? value.outcome : undefined;
   return {
     id: value.id, agent: { id: agent.id, mode, ...taskAccount(agent, rawAgent) }, launch,
-    error: value.launch === "starting" ? "The app closed while this attempt was starting." : optional(value.error, (item): item is string => text(item, 600)),
+    error: value.launch === "starting" ? "The app closed while this attempt was starting." : optional(value.error, (item): item is string => text(item, MAX_REASON)),
     cleanupPending: value.launch === "starting" || (launch === "failed" && value.cleanupPending === true) ? true : undefined,
     session: value.session, tileId: value.tileId, worktree: value.worktree as string, branch: value.branch, promptDelivery: delivery,
     startedAt: value.startedAt, lastActiveAt: optional(value.lastActiveAt, time), outcome, outcomeAt: optional(value.outcomeAt, time),
@@ -199,7 +208,7 @@ function readStep(value: unknown): ChainStep | null {
     ...(typeof custom === "string" ? { custom } : {}),
     session: optional(value.session, (item): item is string => text(item, 128)), tileId: optional(value.tileId, (item): item is string => text(item, 300)),
     startedAt: optional(value.startedAt, time), endedAt: optional(value.endedAt, time), sawWork: value.sawWork === true ? true : undefined,
-    note: optional(value.note, (item): item is string => text(item, 600)),
+    note: optional(value.note, (item): item is string => text(item, MAX_REASON)),
     instruction: optional(value.instruction, (item): item is string => typeof item === "string" && item.length <= 4096),
   };
 }
@@ -281,6 +290,11 @@ interface TaskState {
   addCandidate(taskId: string, candidate: TaskCandidate): void;
   updateCandidate(taskId: string, candidateId: string, change: Partial<Omit<TaskCandidate, "id">>): void;
   removeTask(id: string): void;
+  /**
+   * Tasks follow a session of theirs that got another name on `host`; `moved` has its tiles' new ids by
+   * the old ones. `agent` when it was handed over: what goes on with the work from here.
+   */
+  renameSession(host: string, oldName: string, newName: string, moved: Readonly<Record<string, string>>, agent?: TaskAgent): void;
 }
 
 export const useTasks = create<TaskState>((set, get) => {
@@ -312,6 +326,17 @@ export const useTasks = create<TaskState>((set, get) => {
       if (changed) commit(tasks);
     },
     removeTask: (id) => commit(get().tasks.filter((task) => task.id !== id)),
+    renameSession: (host, oldName, newName, moved, agent) => {
+      const follow = <T extends { session?: string; tileId?: string; agent: TaskAgent }>(item: T): T => (item.session === oldName
+        ? { ...item, session: newName, ...(agent ? { agent } : {}), ...(item.tileId === undefined ? {} : { tileId: moved[item.tileId] ?? item.tileId }) } : item);
+      const uses = ({ candidates, chain }: Task) => [...candidates, ...(chain?.steps ?? []), ...(chain?.handoff ? [chain.handoff] : [])].some((item) => item.session === oldName);
+      if (!get().tasks.some((task) => task.host === host && uses(task))) return;
+      commit(get().tasks.map((task) => (task.host !== host || !uses(task) ? task : {
+        ...task,
+        candidates: task.candidates.map(follow),
+        ...(task.chain ? { chain: { ...task.chain, steps: task.chain.steps.map(follow), ...(task.chain.handoff?.session === oldName ? { handoff: { ...task.chain.handoff, session: newName } } : {}) } } : {}),
+      })));
+    },
   };
 });
 
@@ -332,7 +357,7 @@ export type TaskView =
   | { kind: "new"; retryOf?: { taskId: string } }
   | ({ kind: "task" } & TaskDetails);
 export interface TaskDetails { taskId: string; candidateId?: string; step?: number }
-export interface BoardNotice { text: string; failed: boolean; url?: string }
+export interface BoardNotice { text: string; failed: boolean; url?: string; conflict?: MergeConflict }
 interface TasksUiState {
   open: boolean;
   /** Bumped every time the window opens, so attempts refresh their Git data. */
@@ -357,13 +382,13 @@ export const useTasksUi = create<TasksUiState>((set, get) => ({
   open: false,
   opened: 0,
   view: { kind: "list" },
-  draft: "",
+  draft: draftText("task") ?? "",
   notice: null,
   openDetails: (details) => get().show({ kind: "task", ...details }),
   show: (view) => set((state) => ({ open: true, opened: state.open ? state.opened : state.opened + 1, ...(view ? { view, notice: null } : {}) })),
   close: () => set({ open: false, notice: null }),
   toggle: () => (get().open ? get().close() : get().show()),
   go: (view) => set({ view, notice: null }),
-  setDraft: (draft) => set({ draft }),
+  setDraft: (draft) => { keepDraftText("task", draft); set({ draft }); },
   say: (notice) => set({ notice }),
 }));

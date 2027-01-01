@@ -11,7 +11,7 @@ function _createMdxContent(props) {
   if (!LayoutDemo) _missingMdxReference("LayoutDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(LayoutDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Each workspace has its own grid. Click the active workspace tab and set ", _jsx(_components.strong, {
+      children: ["Each workspace has its own grid. Right-click the workspace and set ", _jsx(_components.strong, {
         children: "Layout"
       }), ": ", _jsx(_components.strong, {
         children: "Auto"
@@ -25,7 +25,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["To move a tile, drag its header. A copy follows the pointer, the grid shows where the tile will land, and ", _jsx(Kbd, {
         children: "Esc"
-      }), " cancels. Drop it on a workspace tab to move it there once you confirm, or past the window's edge to open the session in a ", _jsx(_components.a, {
+      }), " cancels. Drop it on a workspace's tab to move it there once you confirm, or past the window's edge to open the session in a ", _jsx(_components.a, {
         href: "/docs/detach",
         children: "window of its own"
       }), "."]

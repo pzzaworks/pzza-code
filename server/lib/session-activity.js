@@ -280,7 +280,7 @@ export async function readClaudeSessionFile(fs, path, directory, pid) {
 // `ps lstart` of each pid in the C locale and UTC (the form Claude Code
 // records), for platforms whose process snapshot carries no start time.
 export async function processStartTimes(execute, pids) {
-  const uniquePids = [...new Set(pids)].filter((pid) => Number.isInteger(pid) && pid > 0).slice(0, 64);
+  const uniquePids = [...new Set(pids)].filter((pid) => Number.isInteger(pid) && pid > 0).slice(0, 1024);
   if (!uniquePids.length) return new Map();
   const output = await execute("ps", ["-o", "pid=,lstart=", "-p", uniquePids.join(",")], { ...globalThis.process.env, LC_ALL: "C", TZ: "UTC" });
   return new Map(output.split("\n").flatMap((line) => {
@@ -357,6 +357,8 @@ export function detectSessionActivity(panes, processes, found) {
       session: pane.session,
       window: pane.window,
       active: pane.active,
+      // Whether its program takes several pasted lines as one message.
+      ...(typeof pane.paste === "boolean" ? { paste: pane.paste } : {}),
       // Input reaches only the active pane; a split window shows other panes too.
       // A remote row brings its own count (paneCount); null means unknown.
       ...(pane.paneCount === null ? {} : { panes: pane.paneCount ?? panes.filter((other) => other.session === pane.session && other.window === pane.window).length }),
@@ -485,9 +487,20 @@ function applyProcessSelectors(process, selectors) {
 }
 
 // Returns null when the selector read itself failed, so a caller never caches
-// a missing result as if the process had no selectors.
-async function macProcessSelectors(execute, pids) {
-  const uniquePids = [...new Set(pids)].filter((pid) => Number.isInteger(pid) && pid > 0).slice(0, 64);
+// a missing result as if the process had no selectors. Every process is read,
+// some at a time: the tool servers each agent runs count too, so a few agents
+// are more processes than one read takes.
+export async function macProcessSelectors(execute, pids) {
+  const uniquePids = [...new Set(pids)].filter((pid) => Number.isInteger(pid) && pid > 0);
+  if (uniquePids.length > 64) {
+    const all = new Map();
+    for (let index = 0; index < uniquePids.length; index += 64) {
+      const part = await macProcessSelectors(execute, uniquePids.slice(index, index + 64));
+      if (!part) return null;
+      for (const [pid, selectors] of part) all.set(pid, selectors);
+    }
+    return all;
+  }
   if (!uniquePids.length) return new Map();
   const output = await execute("python3", ["-c", MAC_PROCESS_SELECTORS_SCRIPT, uniquePids.join(",")]);
   try {
@@ -570,13 +583,15 @@ export async function probeSessionSnapshot(tmuxOptions, cache, scope) {
   const execute = (command, args, environment) => new Promise((resolve) => {
     execFile(command, args, { timeout: 3_000, maxBuffer: 4 * 1024 * 1024, ...(environment ? { env: environment } : {}) }, (error, stdout) => resolve(error ? "" : stdout || ""));
   });
-  const format = "#{session_name}\t#{window_index}\t#{window_active}\t#{pane_active}\t#{pane_pid}\t#{pane_tty}\t#{pane_current_command}\t#{session_created}\t#{pane_current_path}";
+  const format = "#{session_name}\t#{window_index}\t#{window_active}\t#{pane_active}\t#{pane_pid}\t#{pane_tty}\t#{pane_current_command}\t#{session_created}\t#{bracket_paste_flag}\t#{pane_current_path}";
   // A client without a UTF-8 locale (typical for a non-interactive SSH
   // command) prints every tab and non-ASCII byte as `_`; -u keeps both.
   const paneText = await execute("tmux", ["-u", ...tmuxOptions, "list-panes", "-a", "-F", format]);
   const listed = paneText.split("\n").filter(Boolean).map((line) => {
-    const [session, window, active, paneActive, pid, tty, command, created, ...cwd] = line.split("\t");
-    return { session, window: Number(window), active: active === "1", paneActive: paneActive === "1", pid: Number(pid), tty, command, created: Number(created), cwd: cwd.join("\t") };
+    const [session, window, active, paneActive, pid, tty, command, created, paste, ...cwd] = line.split("\t");
+    return { session, window: Number(window), active: active === "1", paneActive: paneActive === "1", pid: Number(pid), tty, command, created: Number(created), cwd: cwd.join("\t"),
+      // An older tmux does not know the flag and leaves it empty.
+      ...(paste === "1" || paste === "0" ? { paste: paste === "1" } : {}) };
   }).filter((pane) => pane.session && Number.isInteger(pane.window) && pane.pid > 0);
   // A scoped read detects the agent of every pane in scope, so each one is
   // examined as a window's active pane is.

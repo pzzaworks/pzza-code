@@ -25,6 +25,7 @@ export function validateTerminalPaste(text: string, bracketedPaste: boolean, sin
   if (typeof text !== "string" || new TextEncoder().encode(text).byteLength > TERMINAL_TEXT_MAX_BYTES || /[\x00-\x08\x0b-\x1f\x7f]/.test(text)) throw new Error("Terminal text must be at most 64 KiB without control characters.");
   if (/[\n\t]/.test(text) && (singleLine || !bracketedPaste)) throw new Error(singleLine ? "Literal input must be a single line without tabs. Submit Enter separately." : "Multiline or tabbed paste requires bracketed paste mode. Insert one line and submit separately.");
 }
+const READ_MAX_CHARS = 4 * 1024 * 1024;
 const KEYS: Record<string, string> = { escape: "\x1b", tab: "\t", backspace: "\x7f", delete: "\x1b[3~", up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D", home: "\x1b[H", end: "\x1b[F", page_up: "\x1b[5~", page_down: "\x1b[6~", interrupt: "\x03", eof: "\x04", suspend: "\x1a", redraw: "\x0c" };
 export function createTerminalAppController(adapter: TerminalControlAdapter) {
   const connected = () => { if (!adapter.state().connected) throw new Error("The terminal is disconnected or still opening. Wait for its connection before sending input."); };
@@ -35,13 +36,16 @@ export function createTerminalAppController(adapter: TerminalControlAdapter) {
         case "terminal_get_state": return adapter.state();
         case "terminal_read_output": {
           const source = await adapter.lines();
-          const raw = source.join("\n");
-          if (raw.length > 4 * 1024 * 1024) throw new Error("Terminal buffer exceeds the safe read limit. Clear old scrollback before reading.");
-          const safe = redactTerminalOutput(raw);
+          // Secrets can span lines, so all of it is redacted before a page is
+          // cut out: of a very large history, the newest part.
+          let oldest = source.length;
+          for (let size = 0; oldest > 0 && (size += source[oldest - 1].length + 1) <= READ_MAX_CHARS;) oldest--;
+          const safe = redactTerminalOutput(source.slice(oldest).join("\n"));
           const lines = (args.lines as number | undefined) ?? 100;
-          const start = (args.startLine as number | undefined) ?? Math.max(0, source.length - lines);
-          if (start > source.length) throw new Error("Requested line is outside the terminal buffer.");
-          const page = safe.text.split("\n").slice(start, start + lines).join("\n");
+          const wanted = (args.startLine as number | undefined) ?? Math.max(0, source.length - lines);
+          if (wanted > source.length) throw new Error("Requested line is outside the terminal buffer.");
+          const start = Math.max(wanted, oldest);
+          const page = safe.text.split("\n").slice(start - oldest, start - oldest + lines).join("\n");
           const limit = (args.maxChars as number | undefined) ?? 65536;
           return { text: page.slice(0, limit), startLine: start, nextLine: Math.min(source.length, start + lines), totalLines: source.length, truncated: page.length > limit, redacted: safe.redacted };
         }

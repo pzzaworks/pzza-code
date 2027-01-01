@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  LOGS_SCRIPT,
   cleanLogLines, containerState, createDeviceDocker, dockerAvailability, dockerFailure, parseDockerOverview, parseDockerSize, parseLines, validContainerId,
 } from "../lib/device-docker.js";
 import { DeviceHubError } from "../lib/device-remote.js";
@@ -168,6 +169,13 @@ test("the real overview, action and log scripts work against a docker CLI", { sk
   assert.ok((await calls()).includes(`logs --tail 50 --timestamps ${RUNNING}`));
   await assert.rejects(docker.logs("", "e".repeat(12), 50), { status: 409 });
 });
+
+test("a broken character in a log does not hide the lines after it", { skip: os.platform() === "win32" }, () => new Promise((resolve, reject) => {
+  const stub = "docker() { case $1 in logs) printf 'one\\nbad \\377 x\\nthree\\n' ;; esac; }\n";
+  execFile("/bin/sh", ["-c", stub + LOGS_SCRIPT, "sh", "50", RUNNING], { env: { PATH: process.env.PATH, LC_ALL: "en_US.UTF-8" }, encoding: "utf8" }, (error, stdout) => {
+    try { assert.equal(error, null); assert.deepEqual(stdout.trim().split("\n").map((line) => line.replace("\ufffd", "?")), ["one", "bad ? x", "three"]); resolve(); } catch (failure) { reject(failure); }
+  });
+}));
 
 test("without a docker binary the overview says missing", { skip: os.platform() === "win32" }, async () => {
   const shell = (_host, script, args, options) => new Promise((resolve) => {

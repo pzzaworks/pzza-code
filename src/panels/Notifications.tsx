@@ -36,7 +36,7 @@ export function LatestNotifications({ viewAll, close }: { viewAll(): void; close
   const shown = [...waiting, ...items.filter(item => !waiting.includes(item))].slice(0, Math.max(5, waiting.length));
   return <div className="menu-body latest-notifications"><div className="notification-actions menu-head"><span className="menu-head-title">Notifications</span>
     {waiting.length ? <span className="perm-waiting-count" role="status"><ShieldQuestion size={12} aria-hidden="true" />{waiting.length} waiting for you</span> : null}
-    <button className="btn btn-sm" onClick={() => useNotifications.getState().read()}>Mark all read</button></div>
+    <button className="btn btn-sm" disabled={!items.some(item => !item.read)} onClick={() => useNotifications.getState().read()}>Mark all read</button></div>
     <Rows items={shown} openDetails={viewAll} onOpened={close} /><button className="btn" onClick={viewAll}>View all notifications</button></div>;
 }
 // Compact count for badges: exact up to nine, then "9+" so the chip keeps its width.

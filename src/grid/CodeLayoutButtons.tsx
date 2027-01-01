@@ -13,6 +13,9 @@ export function CodeLayoutButtons({ tileId }: { tileId: string }) {
   const layout = useStore((s) => s.tileCode[tileId]?.layout ?? "side-by-side");
   const setLayout = useStore((s) => s.setTileCodeLayout);
   const toggleTileCode = useStore((s) => s.toggleTileCode);
+  const closeTilePage = useStore((s) => s.closeTilePage);
+  // The same place shows a served page instead (see TilePage).
+  const page = useStore((s) => s.tileCode[tileId]?.page !== undefined);
   const lastSplit = useRef<SplitLayout>(layout === "stacked" ? "stacked" : "side-by-side");
   useEffect(() => { if (layout !== "full") lastSplit.current = layout; }, [layout]);
   const split = layout === "full" ? lastSplit.current : layout;
@@ -23,7 +26,7 @@ export function CodeLayoutButtons({ tileId }: { tileId: string }) {
   const flipLabel = full
     ? `Split ${split === "stacked" ? "stacked" : "side by side"}`
     : split === "stacked" ? "Stacked: switch to side by side" : "Side by side: switch to stacked";
-  const fullLabel = full ? "Exit full editor" : "Full editor";
+  const fullLabel = page ? (full ? "Show the terminal" : "Full page") : full ? "Exit full editor" : "Full editor";
   return <>
     <button
       type="button"
@@ -49,10 +52,10 @@ export function CodeLayoutButtons({ tileId }: { tileId: string }) {
     <button
       type="button"
       className="tile-btn"
-      title="Close editor"
-      aria-label="Close editor"
+      title={page ? "Close page" : "Close editor"}
+      aria-label={page ? "Close page" : "Close editor"}
       onMouseDown={(event) => event.stopPropagation()}
-      onClick={() => { void confirmEditorDiscard([tileId]).then((confirmed) => { if (confirmed) toggleTileCode(tileId); }); }}
+      onClick={() => { if (page) { closeTilePage(tileId); return; } void confirmEditorDiscard([tileId]).then((confirmed) => { if (confirmed) toggleTileCode(tileId); }); }}
     >
       <X size={13} />
     </button>

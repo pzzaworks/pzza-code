@@ -25,14 +25,28 @@ export function registerContextMenu(element: Element, actions: () => ContextActi
   return () => { providers.delete(element); };
 }
 
+/**
+ * Whether what was copied is text that came with a picture of itself, as
+ * spreadsheets and documents do. A copied picture has no words in its HTML,
+ * and a copied picture file has only its name as text.
+ */
+export function copiedAsText(plain: string, html: string): boolean {
+  if (!plain.trim() || !html) return false;
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  for (const hidden of body.querySelectorAll("style, script")) hidden.remove();
+  return !!body.textContent?.trim();
+}
+
 export async function readClipboardData(): Promise<DataTransfer> {
   const data = new DataTransfer();
   if (navigator.clipboard?.read) {
     const items = await navigator.clipboard.read();
     for (const item of items) {
       const image = item.types.find((type) => type.startsWith("image/"));
-      if (image) data.items.add(new File([await item.getType(image)], "clipboard-image", { type: image }));
-      else if (item.types.includes("text/plain")) data.setData("text/plain", await (await item.getType("text/plain")).text());
+      const read = async (type: string) => (item.types.includes(type) ? (await item.getType(type)).text() : "");
+      const plain = await read("text/plain");
+      if (image && !copiedAsText(plain, await read("text/html"))) data.items.add(new File([await item.getType(image)], "clipboard-image", { type: image }));
+      else if (plain) data.setData("text/plain", plain);
     }
   } else if (navigator.clipboard?.readText) data.setData("text/plain", await navigator.clipboard.readText());
   else throw new Error("Clipboard access is unavailable. Use the keyboard paste shortcut.");

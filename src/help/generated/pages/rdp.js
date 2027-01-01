@@ -17,7 +17,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["After that it is one click: open ", _jsx(_components.strong, {
         children: "Devices"
-      }), " in the menu bar and press ", _jsx(_components.strong, {
+      }), " in the top bar and press ", _jsx(_components.strong, {
         children: "Desktop"
       }), ", or press ", _jsx(_components.strong, {
         children: "Open desktop"

@@ -22,6 +22,15 @@ export function dayAndTime(at: number, now: number, zone?: string): string {
   return `${name} ${time}`;
 }
 
+/** When it was, as short as it can be said: "14:02", "yesterday", "Friday", "12 Mar". */
+export function shortWhen(at: number, now: number): string {
+  const name = dayAndTime(at, now).replace(/ [\d:]+$/, "");
+  const days = (now - at) / DAY_MS;
+  return name === "today" || days < 0 ? clock(at) : days < 6 && name !== "yesterday" ? DAY_NAMES[new Date(at).getDay()] : name;
+}
+
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** Whose clock a time is on, " New York time"; nothing when it is this machine's. */
 const zoneWords = (zone?: string) => (!zone || zone === LOCAL_ZONE ? "" : zone === "UTC" ? " UTC" : ` ${cityOf(zone)} time`);
 

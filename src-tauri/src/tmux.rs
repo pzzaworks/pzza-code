@@ -35,7 +35,7 @@ fn tmux_capture(host: &Option<String>, remote: &str) -> std::io::Result<std::pro
         Some(h) => Command::new("ssh")
             .args(sshmux::control_args())
             .arg(h)
-            .arg(remote)
+            .arg(sshmux::remote_shell(remote))
             .env_remove("PZZA_TMUX_SOCKET")
             .output(),
         None => {
@@ -77,22 +77,17 @@ pub async fn tmux_list_sessions(host: Option<String>) -> Result<Vec<TmuxSession>
 }
 
 fn list_sessions_blocking(host: Option<String>) -> Result<Vec<TmuxSession>, String> {
-    let remote = format!("tmux list-sessions -F '{SESSION_FORMAT}'");
+    let remote = format!("tmux -u list-sessions -F '{SESSION_FORMAT}'");
     let output = tmux_capture(&host, &remote).map_err(|e| e.to_string())?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("no server running") || stderr.contains("no current session") {
+        if nothing_running(output.status.code(), &stderr) {
             return Ok(Vec::new());
         }
-        // An empty stdout with a nonzero exit and no known message is treated as
-        // "nothing running" rather than a hard failure, so the grid stays usable.
-        if output.stdout.is_empty() {
-            return Ok(Vec::new());
-        }
-        return Err(stderr.trim().to_string());
+        let reason = stderr.trim();
+        return Err(if reason.is_empty() { "Could not list the sessions".into() } else { reason.into() });
     }
-
     let text = String::from_utf8_lossy(&output.stdout);
     let mut sessions = Vec::new();
     for line in text.lines() {
@@ -119,6 +114,17 @@ fn list_sessions_blocking(host: Option<String>) -> Result<Vec<TmuxSession>, Stri
     Ok(sessions)
 }
 
+// Whether a failed listing means there is no session: no server runs, or the device has no tmux.
+// Any other failure (an unreachable device, a refused socket) says nothing about the sessions, so
+// it must not read as "none": the lists would empty and a restart could look harmless.
+fn nothing_running(code: Option<i32>, stderr: &str) -> bool {
+    const COMMAND_NOT_FOUND: i32 = 127;
+    code == Some(COMMAND_NOT_FOUND)
+        || stderr.contains("no server running")
+        || stderr.contains("no sessions")
+        || (stderr.contains("error connecting") && stderr.contains("No such file"))
+}
+
 // An absolute folder from tmux, or None for an empty/odd value.
 fn parse_path(value: String) -> Option<String> {
     let trimmed = value.trim_end_matches(['\r', '\n']);
@@ -128,7 +134,7 @@ fn parse_path(value: String) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_path;
+    use super::{nothing_running, parse_path};
 
     // Only inspects the command; it never runs against the app's server.
     #[cfg(target_os = "macos")]
@@ -139,6 +145,16 @@ mod tests {
         let list = args.iter().position(|arg| arg == "list-sessions").unwrap();
         assert!(args[..list].iter().any(|arg| arg == "-u"), "{args:?}");
         assert_eq!(args[list + 1..], ["-F".to_string(), super::SESSION_FORMAT.to_string()]);
+    }
+
+    #[test]
+    fn only_an_absent_server_counts_as_no_sessions() {
+        assert!(nothing_running(Some(1), "no server running on /tmp/tmux-501/default"));
+        assert!(nothing_running(Some(1), "error connecting to /tmp/tmux-501/default (No such file or directory)"));
+        assert!(nothing_running(Some(127), "sh: tmux: not found"));
+        assert!(!nothing_running(Some(255), "ssh: connect to host box port 22: Operation timed out"));
+        assert!(!nothing_running(Some(1), "error connecting to /tmp/tmux-501/default (Permission denied)"));
+        assert!(!nothing_running(None, ""));
     }
 
     #[test]

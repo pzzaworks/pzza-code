@@ -3,6 +3,7 @@ import { CircleStop, Cpu, Eye, EyeOff, ExternalLink, Globe, LoaderCircle, Search
 import { TerminalIcon } from "../icons/TerminalIcon";
 import { AsyncButton } from "../ui/AsyncButton";
 import { useDelayedLoading } from "../ui/useDelayedLoading";
+import { chooseWithArrows } from "../ui/menuKeyboard";
 import { useScrollEdges } from "../ui/useScrollEdges";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { useStore } from "../state/store";
@@ -90,7 +91,6 @@ export function PortsMenu({ active = true, onLoadingChange, onOpenSettings, head
   // ports here. A local server (this Mac) has nothing to tunnel.
   const serverHost = server && server.id !== THIS_MAC.id ? deviceHost(server) : null;
   const clientIsLocal = clientId === THIS_MAC.id;
-  const routeLabel = `${server?.name ?? "Source device"} → ${devices.find(device => device.id === clientId)?.name ?? "Receiver"}`;
   const [selectedView, setView] = useState<PortView>("forwarded");
   // Forwarding needs an enabled remote source; without one only local ports remain.
   const canForward = hasRemoteDevice(devices);
@@ -101,18 +101,18 @@ export function PortsMenu({ active = true, onLoadingChange, onOpenSettings, head
   return (
     <div className="menu-body">
       {heading ? <div className="menu-head-title">Port manager</div> : null}
-      {canForward ? <div className="ports-tabs" role="tablist" aria-label="Port views">
-        <div className="usage-seg" role="group">
-          <button type="button" role="tab" aria-selected={view === "forwarded"} className={view === "forwarded" ? "on" : ""} onClick={() => setView("forwarded")}>Forwarded</button>
-          <button type="button" role="tab" aria-selected={view === "local"} className={view === "local" ? "on" : ""} onClick={() => setView("local")}>This device</button>
+      {canForward ? <div className="ports-tabs">
+        <div className="usage-seg" role="tablist" aria-label="Port views" onKeyDown={chooseWithArrows}>
+          <button type="button" role="tab" aria-selected={view === "forwarded"} tabIndex={view === "forwarded" ? 0 : -1} className={view === "forwarded" ? "on" : ""} onClick={() => setView("forwarded")}>Forwarded</button>
+          <button type="button" role="tab" aria-selected={view === "local"} tabIndex={view === "local" ? 0 : -1} className={view === "local" ? "on" : ""} onClick={() => setView("local")}>This device</button>
         </div>
       </div> : null}
       {view === "forwarded" ? <>
         <section className="ports-menu-services" aria-label="Forwarded services">
         {HAS_TAURI ? (
-          <TauriPorts pollingActive={active} serverHost={serverHost} hostName={server?.name ?? "Source device"} clientIsLocal={clientIsLocal} onLoadingChange={onLoadingChange} route={routeLabel} refreshToken={refreshToken} onChanged={refresh} />
+          <TauriPorts pollingActive={active} serverHost={serverHost} hostName={server?.name ?? "Source device"} clientIsLocal={clientIsLocal} onLoadingChange={onLoadingChange} refreshToken={refreshToken} onChanged={refresh} />
         ) : (
-          <ServerPorts pollingActive={active} onLoadingChange={onLoadingChange} route={routeLabel} refreshToken={refreshToken} onChanged={refresh} />
+          <ServerPorts pollingActive={active} onLoadingChange={onLoadingChange} hostName={server?.name ?? "the source device"} refreshToken={refreshToken} onChanged={refresh} />
         )}
         </section>
       </> : (
@@ -128,12 +128,14 @@ export function PortsMenu({ active = true, onLoadingChange, onOpenSettings, head
   );
 }
 
-function usePortDetails(host?: string, enabled = true, revision = 0) {
+export function usePortDetails(host?: string, enabled = true, revision = 0) {
   const [details, setDetails] = useState<PortDetails[]>([]);
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(enabled);
+  // Another device's list; a new read of the same one keeps the rows it replaces.
+  useEffect(() => { setDetails([]); setUnavailable(false); }, [host]);
   useEffect(() => {
-    setDetails([]); setUnavailable(false); setLoading(enabled);
+    setLoading(enabled);
     if (!enabled) return;
     const controller = new AbortController();
     let cancelTimer: (() => void) | undefined;
@@ -301,7 +303,8 @@ export function groupPorts(entries: ReadonlyArray<PortDetails>): PortGroup[] {
 
 // One port in at most two short lines: the port, what it is, and how it runs.
 // The session is the group's header, so a row names only another one.
-function PortRow({ entry, session, actions }: { entry: PortDetails; session: string | null; actions: ReactNode }) {
+// `onPick`: a click anywhere on the row does what its first button does.
+export function PortRow({ entry, session, actions, onPick }: { entry: PortDetails; session: string | null; actions: ReactNode; onPick?: () => void }) {
   const summary = describePort(entry);
   const { kinds, sessions, uptime, info } = summary;
   // Under a session header, a title that only repeats the session's name
@@ -311,7 +314,7 @@ function PortRow({ entry, session, actions }: { entry: PortDetails; session: str
   const runs = repeats ? summary.runs.slice(1) : summary.runs;
   const elsewhere = sessions.filter(name => !session || !sameText(name, session));
   const network = entry.scope === "network";
-  return <div className="port-row" title={info}>
+  return <div className={`port-row${onPick ? " is-pickable" : ""}`} title={info} onClick={onPick ? (event) => { if (event.target instanceof Element && !event.target.closest(".port-actions")) onPick(); } : undefined}>
     <span className="port-num">{entry.port}</span>
     <div className="port-main">
       <div className="port-line">
@@ -362,7 +365,7 @@ function PortList({ entries, renderActions, onlySystemText }: {
   // A lone group of other services needs no header.
   const headed = groups.length > 1 || groups.some(group => group.session);
   return <>
-    {pool.length > FILTER_FROM ? <label className="ports-filter">
+    {pool.length > FILTER_FROM || query ? <label className="ports-filter">
       <Search size={13} aria-hidden="true" />
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Filter by name, port or session" aria-label="Filter ports" spellCheck={false} />
     </label> : null}
@@ -392,6 +395,14 @@ function PortList({ entries, renderActions, onlySystemText }: {
   </>;
 }
 
+const TURN_ON = "Turn it on from the device's page in Settings.";
+const NO_PORTS_YET = "A server started there opens here on its own.";
+
+/** The status line over the forwarded ports. */
+function forwardingLabel(count: number, device: string): string {
+  return count ? `${count} ${count === 1 ? "port" : "ports"} from ${device} on localhost` : `Nothing is listening on ${device}`;
+}
+
 function OpenLink({ port }: { port: number }) {
   return (
     <a className="tile-btn" href={`http://localhost:${port}`} target="_blank" rel="noreferrer" title={`Open localhost:${port}`} aria-label={`Open localhost:${port}`}>
@@ -400,12 +411,36 @@ function OpenLink({ port }: { port: number }) {
   );
 }
 
+const EXIT_CHECKS = 5;
+const EXIT_CHECK_MS = 400;
+
+// Asks each process to exit and waits until the port is free. Stopping a
+// server takes its workers with it, so a process that could not be asked is a
+// failure only while it still holds the port.
+export async function stopPortProcesses(port: number, pids: readonly number[], host: string | undefined): Promise<void> {
+  const failures = new Map<number, unknown>();
+  for (const pid of pids) await killPortProcess(pid, host).catch((error: unknown) => { failures.set(pid, error); });
+  let left: number[] = [];
+  // Nothing was asked to exit when every one failed: one look is enough.
+  for (let check = failures.size === pids.length ? EXIT_CHECKS - 1 : 0; check < EXIT_CHECKS; check++) {
+    await new Promise(resolve => setTimeout(resolve, EXIT_CHECK_MS));
+    const listening = await fetchPortDetails(host ?? "").catch(() => null);
+    // Unreadable now: only a refused request is known to have failed.
+    if (!listening) { left = [...failures.keys()]; break; }
+    left = listening.find(entry => entry.port === port)?.processes.map(item => item.pid).filter(pid => pids.includes(pid)) ?? [];
+    if (!left.length) return;
+  }
+  const refused = left.find(pid => failures.has(pid));
+  if (refused !== undefined) throw failures.get(refused);
+  if (left.length) throw new Error(`Port ${port} is still in use. ${left.map(pid => `PID ${pid}`).join(", ")} was asked to exit but is still running.`);
+}
+
 // Stop the service behind one port row: published containers are stopped,
 // otherwise the owning processes are terminated. Containers take precedence
 // because a bare process kill would only take down the container's proxy.
 // host follows the ports API convention: undefined (or "") addresses the
 // agent's own machine, anything else goes over SSH to that device.
-function StopServiceButton({ port, host, hostName, containers, processes, onStopped, onError }: {
+export function StopServiceButton({ port, host, hostName, containers, processes, onStopped, onError }: {
   port: number;
   host: string | undefined;
   hostName: string;
@@ -436,9 +471,10 @@ function StopServiceButton({ port, host, hostName, containers, processes, onStop
           danger: true,
         })) return;
         setStopping(true);
+        onError("");
         try {
           for (const container of containers) await stopPortContainer(container.id, container.runtime, host);
-          if (!containers.length) for (const item of processes) await killPortProcess(item.pid, host);
+          if (!containers.length) await stopPortProcesses(port, processes.map(item => item.pid), host);
           onStopped();
         } catch (error) {
           onError(error instanceof Error ? error.message : "Could not stop the service.");
@@ -452,8 +488,8 @@ function StopServiceButton({ port, host, hostName, containers, processes, onStop
   );
 }
 
-function ServerPorts({ pollingActive, onLoadingChange, route, refreshToken, onChanged }: {
-  pollingActive: boolean; onLoadingChange?: (loading: boolean) => void; route?: string;
+function ServerPorts({ pollingActive, onLoadingChange, hostName, refreshToken, onChanged }: {
+  pollingActive: boolean; onLoadingChange?: (loading: boolean) => void; hostName: string;
   refreshToken: number; onChanged: () => void;
 }) {
   const { details, unavailable, loading: detailsLoading } = usePortDetails(undefined, pollingActive, refreshToken);
@@ -513,14 +549,13 @@ function ServerPorts({ pollingActive, onLoadingChange, route, refreshToken, onCh
   return (
     <>
       <div className="settings-row ports-status">
-        {route ? <span className="ports-route-inline">{route}</span> : null}
-        <span className={`dot ${enabled ? "dot-up" : "dot-down"}`} />
+        {isClient ? <span className={`dot ${enabled ? "dot-up" : "dot-down"}`} /> : null}
         <span className="small muted ports-status-text">
           {isClient
             ? enabled
-              ? `forwarding ${active.length} port${active.length === 1 ? "" : "s"}`
-              : "forwarding off"
-            : `source · ${caps.host ?? "server"}`}
+              ? forwardingLabel(active.length, hostName)
+              : "Forwarding is off"
+            : `Listening on ${caps.host ?? "this server"}`}
         </span>
         <div className="ports-status-spacer" />
       </div>
@@ -529,7 +564,7 @@ function ServerPorts({ pollingActive, onLoadingChange, route, refreshToken, onCh
       {unavailable ? <p className="small muted pad">Could not refresh service details. Showing last known names.</p> : null}
       {rows.length === 0 ? <div className="ports-box">
         <p className="settings-empty">
-          {loading ? (showLoading ? "Checking ports…" : "\u00a0") : isClient ? (enabled ? "No ports to forward." : "Forwarding is off.") : "No listening ports."}
+          {loading ? (showLoading ? "Checking ports…" : "\u00a0") : isClient ? (enabled ? NO_PORTS_YET : TURN_ON) : "No listening ports."}
         </p>
       </div> : <PortList
         entries={rows.map(port => rowDetail(port) ?? { port, processes: [] })}
@@ -562,8 +597,8 @@ function NativeOpenLink({ port, onError }: { port: number; onError: (message: st
   return <AsyncButton className="tile-btn" iconSize={13} loading={loading} icon={ExternalLink} title={`Open localhost:${port}`} aria-label={`Open localhost:${port}`} onClick={() => void open()} />;
 }
 
-function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoadingChange, route, refreshToken, onChanged }: {
-  serverHost: string | null; hostName: string; clientIsLocal: boolean; pollingActive: boolean; onLoadingChange?: (loading: boolean) => void; route?: string;
+function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoadingChange, refreshToken, onChanged }: {
+  serverHost: string | null; hostName: string; clientIsLocal: boolean; pollingActive: boolean; onLoadingChange?: (loading: boolean) => void;
   refreshToken: number; onChanged: () => void;
 }) {
   const host = serverHost;
@@ -580,10 +615,9 @@ function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoad
   const up = status?.masterUp;
   return <>
     <div className="settings-row ports-status">
-      {route ? <span className="ports-route-inline">{route}</span> : null}
       <span className={`dot ${up && enabled ? "dot-up" : "dot-down"}`} />
       <span className="small muted ports-status-text" role="status">
-        {!enabled ? "forwarding off" : !status || (loading && !up) ? (showLoading ? "Checking ports…" : "\u00a0") : !up ? "SSH connection unavailable" : `forwarding ${forwarded.length} ports`}
+        {!enabled ? "Forwarding is off" : !status || (loading && !up) ? (showLoading ? "Checking ports…" : "\u00a0") : !up ? `${hostName} cannot be reached over SSH` : forwardingLabel(forwarded.length, hostName)}
       </span>
       <div className="ports-status-spacer" />
     </div>
@@ -592,7 +626,7 @@ function TauriPorts({ serverHost, hostName, clientIsLocal, pollingActive, onLoad
     {unavailable ? <p className="small muted pad">Could not refresh service details. Showing last known names.</p> : null}
     {forwarded.length === 0 ? <div className="ports-box">
       <p className="settings-empty">
-        {!enabled ? "Forwarding is off." : loading && !up ? (showLoading ? "Checking ports…" : "\u00a0") : up ? "No ports to forward." : "Waiting for the source device."}
+        {!enabled ? TURN_ON : loading && !up ? "\u00a0" : up ? NO_PORTS_YET : "Its ports open here again once it answers."}
       </p>
     </div> : <PortList
       entries={forwarded.map(port => details.find(detail => detail.port === port) ?? { port, processes: [] })}
@@ -634,7 +668,7 @@ function LocalPorts({ pollingActive, onLoadingChange, refreshToken, onChanged, n
   return <>
     <div className="settings-row ports-status">
       <span className="small muted ports-status-text" role="status">
-        {loading ? (showLoading ? "Checking ports…" : "\u00a0")
+        {loading && !rows.length ? (showLoading ? "Checking ports…" : "\u00a0")
           : unavailable && rows.length === 0 ? "Port details unavailable"
           : rows.length === 0 ? "No listening ports."
           : services.length === 0 ? "Only system and agent services are listening."

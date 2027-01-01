@@ -28,17 +28,28 @@ export function discoverAccounts() {
   } catch {
     return accounts;
   }
+  entries = entries.filter((e) => /^\.(?:claude|codex)(?:-|$)/.test(e.name));
+  // A folder may be a link (into a dotfiles repository, say). One that leads to
+  // an account already found is that account under another name.
+  const found = new Set(entries.filter((e) => e.isDirectory()).map((e) => fs.realpathSync(path.join(home, e.name))));
   for (const e of entries) {
-    if (!e.isDirectory()) continue;
+    const linked = e.isSymbolicLink();
+    if (!e.isDirectory() && !linked) continue;
     const name = e.name;
     const dir = path.join(home, name);
+    if (linked) {
+      let real;
+      try { real = fs.realpathSync(dir); } catch { continue; }
+      if (found.has(real) || !fs.statSync(real).isDirectory()) continue;
+      found.add(real);
+    }
     if (name === ".claude" || name.startsWith(".claude-")) {
       if (fs.existsSync(path.join(dir, ".credentials.json")) || fs.existsSync(path.join(dir, "projects"))) {
-        accounts.push({ provider: "claude", dir, label: name === ".claude" ? "Claude" : name.slice(1) });
+        accounts.push({ provider: "claude", dir, label: name === ".claude" ? "Claude" : name.slice(1), linked });
       }
     } else if (name === ".codex" || name.startsWith(".codex-")) {
       if (fs.existsSync(path.join(dir, "auth.json"))) {
-        accounts.push({ provider: "codex", dir, label: name === ".codex" ? "Codex" : name.slice(1) });
+        accounts.push({ provider: "codex", dir, label: name === ".codex" ? "Codex" : name.slice(1), linked });
       }
     }
   }
@@ -201,9 +212,10 @@ export function readCodexCreds(dir) {
 
 // The Claude / Codex accounts (config dirs) on this device, with identity only.
 // OpenCode is usage-only (its sessions are not bindable), so it stays out of
-// this list even though discovery reports it.
+// this list even though discovery reports it. So does a linked folder: no
+// session starts with one (session-create.js), except as the default account.
 export function listAccounts() {
-  return discoverAccounts().filter((acc) => acc.provider === "claude" || acc.provider === "codex").map((acc) => {
+  return discoverAccounts().filter((acc) => (acc.provider === "claude" || acc.provider === "codex") && (!acc.linked || path.basename(acc.dir) === `.${acc.provider}`)).map((acc) => {
     let email;
     let plan;
     try {

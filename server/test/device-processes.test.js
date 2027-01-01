@@ -178,8 +178,8 @@ test("the agent validates signal requests and turns probe outcomes into HTTP err
 
 test("list limits are validated and probe output is sanitized", () => {
   assert.equal(parseLimit(null), 200);
-  assert.equal(parseLimit("500"), 500);
-  for (const value of ["0", "501", "-1", "1e2", "abc", "12.5"]) assert.throws(() => parseLimit(value), { status: 400 });
+  assert.equal(parseLimit("5000"), 5000);
+  for (const value of ["0", "5001", "-1", "1e2", "abc", "12.5"]) assert.throws(() => parseLimit(value), { status: 400 });
   const table = normalizeProcessTable({ at: 5, os: "macos", total: 1, clock: { uptime: -1 }, processes: [{ pid: 3, ppid: -1, user: "a\x1bb", name: "x\ny", cpu: NaN, threads: 2.5, ticks: 4 }, { pid: "4" }, null] });
   assert.deepEqual(table, { at: 5, linux: false, clock: null, total: 1, rows: [
     { pid: 3, ppid: 0, user: "ab", name: "xy", cpu: 0, memory: 0, rss: 0, elapsed: 0, threads: null, protected: false, ticks: null, start: null }] });

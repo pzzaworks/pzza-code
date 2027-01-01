@@ -1,7 +1,7 @@
 import { AsyncButton } from "../ui/AsyncButton";
-import { Bell, Bot, Brain, Clock, Command, Copy, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, UserRound, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Brain, Clock, Command, Copy, Globe, Download, EyeOff, FileCode, Folder, FolderGit2, FolderInput, Gauge, GitBranch, GitFork, HardDrive, History, ListTodo, Loader2, Maximize2, MessageSquare, MessagesSquare, Mic, PictureInPicture2, RefreshCw, RotateCw, UserRound, type LucideIcon } from "lucide-react";
 import { TerminalIcon } from "../icons/TerminalIcon";
-import { DEFAULT_TRANSPARENCY_OPTIONS, SPACING_RANGE, useStore } from "../state/store";
+import { DEFAULT_TRANSPARENCY_OPTIONS, FONT_SIZE, SPACING_RANGE, useStore } from "../state/store";
 import { useUpdates } from "../state/updates";
 import { showWhatsNew } from "../whatsNew/whatsNew";
 import { HAS_TAURI } from "../tauriEnv";
@@ -21,6 +21,7 @@ import { useEffect } from "react";
 import { confirmAction, type ConfirmationOptions } from "../ui/ConfirmDialog";
 import { SESSION_HEADER_ITEMS, STATUS_BAR_ID, STATUS_BAR_ITEMS, TOP_BAR_ITEMS, type BarItemId } from "../barItems";
 import { POWER_SUPPORTED, usePower, type PowerStatus } from "../state/power";
+import { IS_MAC } from "../shortcuts";
 
 export function SettingsMenu({ section }: { section: GeneralSection }) {
   return (
@@ -152,7 +153,7 @@ export function UpdatesSection() {
         <button className="btn btn-sm" onClick={showWhatsNew}>Show</button>
       </Row>
       {status.kind === "latest" ? <p className="set-note">You are on the latest version.</p> : null}
-      {status.kind === "error" ? <p className="set-note">{status.msg}</p> : null}
+      {status.kind === "error" ? <p className="set-note" role="alert">{status.msg}</p> : null}
       {status.kind === "ready" && status.error ? <p className="set-note" role="alert">{status.error}</p> : null}
     </Section>
   );
@@ -341,6 +342,8 @@ function TerminalSection() {
   const setCursorBlink = useStore((s) => s.setCursorBlink);
   const copyOnSelect = useStore((s) => s.copyOnSelect);
   const setCopyOnSelect = useStore((s) => s.setCopyOnSelect);
+  const optionAsMeta = useStore((s) => s.optionAsMeta);
+  const setOptionAsMeta = useStore((s) => s.setOptionAsMeta);
   const scrollbar = useStore((s) => s.terminalScrollbar);
   const setScrollbar = useStore((s) => s.setTerminalScrollbar);
   const idleShade = useStore((s) => s.idleShade);
@@ -355,11 +358,11 @@ function TerminalSection() {
         <span>Aa Bb Cc 0123456789</span><span className={`terminal-preview-cursor ${cursorBlink ? "blink" : ""}`} aria-hidden="true" />
         <small>Terminal text · {fontSize}px</small>
       </div>
-      <Row label="Font size" hint="Applies to every terminal.">
+      <Row label="Font size" hint={`Applies to every terminal. ${IS_MAC ? "⌘0" : "Ctrl 0"} goes back to ${FONT_SIZE.default}px.`}>
         <div className="stepper">
-          <button aria-label="Decrease terminal font size" onClick={() => setFontSize(fontSize - 1)}>−</button>
+          <button type="button" aria-label="Decrease terminal font size" disabled={fontSize <= FONT_SIZE.min} onClick={() => setFontSize(fontSize - 1)}>−</button>
           <span className="stepper-val">{fontSize}px</span>
-          <button aria-label="Increase terminal font size" onClick={() => setFontSize(fontSize + 1)}>+</button>
+          <button type="button" aria-label="Increase terminal font size" disabled={fontSize >= FONT_SIZE.max} onClick={() => setFontSize(fontSize + 1)}>+</button>
         </div>
       </Row>
       <Row label="Cursor blink" hint="Animate the active terminal cursor.">
@@ -384,6 +387,17 @@ function TerminalSection() {
           <span className="switch-knob" />
         </button>
       </Row>
+      {IS_MAC ? <Row label="Option as Meta" hint="Use Option for shortcuts inside the terminal, such as Option+P in Claude Code or Option+. in a shell. Off, Option types your keyboard's symbols.">
+        <button
+          className={`switch ${optionAsMeta ? "switch-on" : ""}`}
+          onClick={() => setOptionAsMeta(!optionAsMeta)}
+          role="switch"
+          aria-label="Option as Meta"
+          aria-checked={optionAsMeta}
+        >
+          <span className="switch-knob" />
+        </button>
+      </Row> : null}
       <Row label="Scrollbar" hint="Show a scrollbar on each session for its history. Drag it or click its track to scroll; back at the bottom, typing goes to the program again.">
         <button
           className={`switch ${scrollbar ? "switch-on" : ""}`}
@@ -395,7 +409,7 @@ function TerminalSection() {
           <span className="switch-knob" />
         </button>
       </Row>
-      <Row label="Dim idle sessions" hint="Darken a session whose agent or shell is idle, with its icon asleep on top. Point at it to see it clearly; the session you are in stays bright.">
+      <Row label="Dim idle sessions" hint="Darken a session whose agent or shell is idle, with its icon asleep in the corner. Point at it to see it clearly; the session you are in stays bright.">
         <button
           className={`switch ${idleShade ? "switch-on" : ""}`}
           onClick={() => setIdleShade(!idleShade)}
@@ -436,25 +450,25 @@ function TerminalSection() {
   );
 }
 
-// The icon each menu bar tool or session bar item shows (see barItems).
+// The icon each tool or session bar item shows (see barItems).
 const BAR_ITEM_ICONS: Record<Exclude<BarItemId, typeof STATUS_BAR_ID>, LucideIcon> = {
   "top:tasks": ListTodo, "top:bots": Bot, "top:quick-chat": MessageSquare, "top:agent-sessions": MessagesSquare, "top:devices": HardDrive,
   "top:usage": Gauge, "top:notifications": Bell,
-  "header:device": HardDrive, "header:shortcut": Command, "header:mic": Mic, "header:code": FileCode, "header:worktrees": FolderGit2, "header:checkpoints": History,
+  "header:device": HardDrive, "header:shortcut": Command, "header:mic": Mic, "header:code": FileCode, "header:page": Globe, "header:worktrees": FolderGit2, "header:checkpoints": History,
   "header:move": FolderInput, "header:duplicate": Copy, "header:detach": PictureInPicture2, "header:fullscreen": Maximize2, "header:hide": EyeOff,
-  "status:session": TerminalIcon, "status:git": GitBranch, "status:worktree": GitFork,
+  "status:session": TerminalIcon, "status:git": GitBranch, "status:worktree": GitFork, "status:ports": Globe,
   "status:usage": Brain, "status:account": UserRound, "status:path": Folder, "status:started": Clock,
 };
 
 // Settings > General > Menu buttons: one card per bar with a switch for each
-// item. New session and Settings always stay in the menu bar, a session's
+// item. New session and Settings always stay, as do a session's
 // title and Close in its top bar. The status bar card's own switch turns the
 // whole bar off; its item switches rest disabled meanwhile.
 function BarsSection() {
   const statusBar = useStore((state) => !state.hiddenBarItems.includes(STATUS_BAR_ID));
   const setShown = useStore((state) => state.setBarItemShown);
   return <Section title="Menu buttons">
-    <BarItemList title="Menu bar" place="menu bar" hint="New session and Settings always stay." items={TOP_BAR_ITEMS} />
+    <BarItemList title="Tools" place="tools" hint="In the top bar. Search, New session and Settings always stay." items={TOP_BAR_ITEMS} />
     <BarItemList title="Session top bar" place="session top bar" hint="The title and Close always stay." items={SESSION_HEADER_ITEMS} />
     <BarItemList title="Session status bar" place="status bar" hint="The line under each session." items={STATUS_BAR_ITEMS} disabled={!statusBar}
       control={<button className={`switch ${statusBar ? "switch-on" : ""}`} type="button" role="switch" aria-label="Session status bar" aria-checked={statusBar}

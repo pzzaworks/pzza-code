@@ -8,8 +8,9 @@ import { hasPendingPermission } from "../state/permissionPrompts";
 // (an agent's input box): a plain shell would run each line on its own.
 // With `submit: false` the writer only pastes, leaving Enter to the user.
 // `beforeSubmit` runs between the paste and Enter; when it throws, Enter is not
-// pressed.
-type Writer = (text: string, options?: { submit?: boolean; beforeSubmit?: () => Promise<void> }) => Promise<void>;
+// pressed. With `fold`, a terminal that takes no bracketed paste gets the
+// lines as one instead of refusing them.
+type Writer = (text: string, options?: { submit?: boolean; beforeSubmit?: () => Promise<void>; fold?: boolean }) => Promise<void>;
 const writers = new Map<string, Writer>();
 const focusers = new Map<string, () => void>();
 
@@ -48,7 +49,7 @@ export class PendingApprovalError extends Error {}
 // its Enter would answer the prompt instead of reaching the agent. Each
 // writer checks its screen again right before typing and before Enter, since
 // a prompt drawn a moment ago is not flagged yet.
-export async function broadcastLine(tileIds: readonly string[], text: string, { multiline = false } = {}): Promise<BroadcastResult[]> {
+export async function broadcastLine(tileIds: readonly string[], text: string, { multiline = false, fold = false } = {}): Promise<BroadcastResult[]> {
   if (!text.trim()) throw new Error("Type something to send.");
   validateTerminalPaste(text, multiline, !multiline);
   return Promise.all(tileIds.map(async (tileId) => {
@@ -56,7 +57,7 @@ export async function broadcastLine(tileIds: readonly string[], text: string, { 
     const writer = writers.get(tileId);
     if (!writer) return { tileId, error: "This terminal is not connected yet." };
     try {
-      await writer(text);
+      await writer(text, { fold });
       return { tileId, error: null };
     } catch (error) {
       if (error instanceof PendingApprovalError) return { tileId, error: error.message, skipped: true };
@@ -91,7 +92,7 @@ export async function sendReplyToTile(tileId: string, text: string, beforeSubmit
 
 // Sends one saved prompt to a single tile through the same guarded path as a
 // broadcast, and reports that tile's failure as an error.
-export async function sendPromptToTile(tileId: string, text: string): Promise<void> {
-  const [result] = await broadcastLine([tileId], text);
+export async function sendPromptToTile(tileId: string, text: string, { fold = false } = {}): Promise<void> {
+  const [result] = await broadcastLine([tileId], text, { multiline: /[\n\t]/.test(text), fold });
   if (result?.error) throw new Error(result.error);
 }

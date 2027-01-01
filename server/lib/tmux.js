@@ -2,7 +2,9 @@
 // named host, for the multi-device scan).
 import { execFile } from "node:child_process";
 import { DEVBOX, IS_CLIENT } from "./config.js";
-import { sh, shQuote, SSH_TOKEN, deviceEnv } from "./shell.js";
+import { SSH_MUX_OPTIONS } from "./device-remote.js";
+import { remoteShell } from "./remote-shell.js";
+import { sh, shQuote, SSH_TOKEN, deviceEnv, remoteNodeCommand } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 import { ACTIVITY_PROBE_SCRIPT, detectSessionActivity, normalizeEffectiveModel, probeSessionSnapshot } from "./session-activity.js";
 import { withLaunchers } from "./agent-launchers.js";
@@ -62,7 +64,7 @@ export function terminateSession(name, window, host, windowId) {
   const command = terminationCommand(name, window, targetHost, windowId);
   const executable = targetHost ? "ssh" : "sh";
   const args = targetHost
-    ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, command]
+    ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, remoteShell(command)]
     : ["-c", command];
   return new Promise((resolve, reject) => {
     execFile(executable, args, { timeout: 15_000, env: deviceEnv(targetHost) }, (error) => {
@@ -117,7 +119,7 @@ export function listPreviousNames(host) {
   const command = `${tmuxCommand(targetHost)} -u list-sessions -F '#{session_name}\t#{${PREVIOUS_NAMES_OPTION}}'`;
   return new Promise((resolve, reject) => {
     execFile(targetHost ? "ssh" : "sh", targetHost
-      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, command]
+      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", ...SSH_MUX_OPTIONS, targetHost, remoteShell(command)]
       : ["-c", command], { timeout: 15_000, maxBuffer: 1024 * 1024, env: deviceEnv(targetHost) }, (error, output, stderr) => {
       if (error && !/no server running|no sessions|error connecting.*No such file/.test(String(stderr || ""))) return reject(new Error("Could not list the sessions on this device"));
       resolve(error ? [] : parsePreviousNames(output));
@@ -131,7 +133,7 @@ export function renameSession(name, newName, window, host, windowId) {
   const command = renameCommand(name, newName, window, targetHost, windowId);
   return new Promise((resolve, reject) => {
     execFile(targetHost ? "ssh" : "sh", targetHost
-      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, command]
+      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, remoteShell(command)]
       : ["-c", command], { timeout: 15_000, env: deviceEnv(targetHost) }, (error) => {
       if (!error) return resolve();
       if (error.code === RENAME_TAKEN_EXIT) return reject(Object.assign(new Error(`A session named "${newName}" already exists on this device. Choose another name.`), { status: 409 }));
@@ -174,7 +176,7 @@ export function duplicateSession(name, window, host) {
   const command = duplicationCommand(name, window, copyBase, targetHost);
   return new Promise((resolve, reject) => {
     execFile(targetHost ? "ssh" : "sh", targetHost
-      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, command]
+      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, remoteShell(command)]
       : ["-c", command], { timeout: 15_000, maxBuffer: 64 * 1024, env: deviceEnv(targetHost) }, (error, output) => {
       const text = String(output ?? "");
       const split = text.indexOf("\n");
@@ -218,7 +220,7 @@ export function scanSessions(host) {
   const command = sessionsCommand(targetHost);
   return new Promise((resolve, reject) => {
     execFile(targetHost ? "ssh" : "sh", targetHost
-      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", targetHost, command]
+      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", ...SSH_MUX_OPTIONS, targetHost, remoteShell(command)]
       : ["-c", command], { timeout: 15000, env: deviceEnv(targetHost) }, (error, output, stderr) => {
       if (error && !/no server running|no sessions|error connecting.*No such file/.test(stderr || "")) return reject(new Error("Could not scan sessions on this device"));
       resolve(error ? [] : parseSessions(output));
@@ -260,7 +262,7 @@ export function listWindows(host) {
     };
     if (host === undefined) return sh(command(), done);
     execFile(host ? "ssh" : "sh", host
-      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", host, command(host)]
+      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", ...SSH_MUX_OPTIONS, host, remoteShell(command(host))]
       : ["-c", command("")], { timeout: 15_000, env: deviceEnv(host) }, done);
   });
 }
@@ -279,22 +281,24 @@ const AGENT_FALLBACK_CASES = SESSION_AGENTS.flatMap((agent) => {
 }).join(" ");
 const ACTIVITY_FALLBACK = `tmux -u list-panes -a -F '#{session_name}\t#{window_index}\t#{window_active}\t#{pane_active}\t#{pane_current_command}' | while IFS="$(printf '\\t')" read -r session window active pane_active command; do [ "$pane_active" = 1 ] || continue; case "$command" in ${AGENT_FALLBACK_CASES} bash|zsh|fish|sh|dash|node|nodejs|bun|deno|python|python3|git|vim|nvim|less|ssh|tmux|btop|htop|top|yazi|ranger|nnn|lf|docker|lazydocker) ;; *) command=;; esac; printf '%s\\t%s\\t%s\\t%s\\n' "$session" "$window" "$active" "$command"; done`;
 
+// A device that cannot be reached is an error: an empty list means that it has no sessions.
 export function sessionActivity(host) {
   if (host !== undefined && (typeof host !== "string" || (host && !SSH_TOKEN.test(host)))) return Promise.reject(new Error("invalid host"));
   const target = host === undefined ? (IS_CLIENT ? DEVBOX : "") : host;
   const cached = activityCache.get(target);
   if (cached && Date.now() - cached.at < ACTIVITY_FRESH_MS) return Promise.resolve(cached.rows);
   if (pendingActivity.has(target)) return pendingActivity.get(target);
-  const request = (target ? new Promise((resolve) => {
+  const request = (target ? new Promise((resolve, reject) => {
+    const failed = () => reject(new Error("Could not read session activity on this device"));
     const command = "ssh";
     const args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "StrictHostKeyChecking=yes",
         "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", target,
-        `if command -v node >/dev/null 2>&1; then node -e ${shQuote(ACTIVITY_PROBE_SCRIPT)}; else ${ACTIVITY_FALLBACK}; fi`];
+        remoteNodeCommand(ACTIVITY_PROBE_SCRIPT, ACTIVITY_FALLBACK)];
     execFile(command, args, { timeout: 9_000, maxBuffer: 1024 * 1024, env: deviceEnv(target) }, (error, stdout) => {
-      if (error) return resolve([]);
+      if (error) return failed();
       try {
         const rows = JSON.parse(stdout);
-        if (!Array.isArray(rows)) return resolve([]);
+        if (!Array.isArray(rows)) return failed();
         // Reclassify remote rows before returning them. The activity detector
         // validates and retains only normalized effective-model metadata.
         const panes = rows.filter((row) => row && typeof row === "object" && !Array.isArray(row))
@@ -367,7 +371,7 @@ export function paneOutputActivity(host) {
   // keeps open, so a poll does not pay a full SSH handshake each time.
   const run = (command, callback) => execFile(targetHost ? "ssh" : "sh", targetHost
     ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes",
-        "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", targetHost, command]
+        "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", targetHost, remoteShell(command)]
     : ["-c", command], { timeout: 15000, env: deviceEnv(targetHost) }, callback);
   const request = new Promise((resolve, reject) => {
     // The managed server here always runs, so one that does not answer is on its way

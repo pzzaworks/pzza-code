@@ -6,7 +6,7 @@ interface Props {
   values: readonly (number | null)[];
   /** Read by screen readers and shown nowhere else, e.g. "CPU, last 3 minutes". */
   label: string;
-  /** Slots on the x axis; the values fill it from the right, so a short history grows in from the edge. */
+  /** The most slots on the x axis. A short history takes fewer and draws closer as it grows, so the chart is full from its first seconds. */
   capacity?: number;
   /** Fixed domain (0..100 for percentages); without max the domain follows the data. */
   min?: number;
@@ -25,6 +25,8 @@ interface Props {
 const WIDTH = 300;
 const HEIGHT = 100;
 const TOP = 6;
+/** Slots a chart with a capacity starts with; the values fill them from the right. */
+const SLOTS_FROM = 8;
 
 /**
  * A small time-series chart: a smooth line with an optional soft area, gaps
@@ -33,7 +35,7 @@ const TOP = 6;
  */
 export const Sparkline = memo(function Sparkline({ values, label, capacity, min = 0, max, floor = 1, height = 40, tone = "accent", area = true, format, className = "" }: Props) {
   const gradient = useId();
-  const slots = Math.max(capacity ?? values.length, values.length, 2);
+  const slots = Math.max(capacity === undefined ? 2 : Math.min(capacity, SLOTS_FROM), values.length, 2);
   const offset = slots - values.length;
   const geometry = useMemo(() => {
     let top = max;

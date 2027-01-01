@@ -9,7 +9,7 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { SettingsWindow } from "./SettingsWindow";
-import { HELP_LABELS, HELP_ORDER, HelpNav, sectionOf, type HelpTopic } from "./HelpNav";
+import { HELP_LABELS, HELP_ORDER, HelpNav, type HelpTopic } from "./HelpNav";
 
 /* docsComponents' markup for the MDX the docs pages use. */
 const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kbd">{children}</kbd>;
@@ -27,16 +27,11 @@ interface HelpPageMeta {
  * every section. `children` is the page's MDX as Help renders it.
  */
 function HelpContent({ topic, page, children }: { topic: HelpTopic; page: HelpPageMeta; children: ReactNode }) {
-  const section = sectionOf(topic);
   const index = HELP_ORDER.indexOf(topic);
   const prev = HELP_ORDER[index - 1];
   const next = HELP_ORDER[index + 1];
-  const position = section.topics.findIndex((id) => id === topic);
   return (
     <article className="help-article" data-help-topic={topic}>
-      <span className="help-crumb">
-        {section.label} · {position + 1} of {section.topics.length}
-      </span>
       <div className="help-article-head" tabIndex={-1}>
         <div>
           <h3>{page.title}</h3>

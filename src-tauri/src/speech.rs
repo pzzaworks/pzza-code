@@ -1819,8 +1819,23 @@ mod native {
         new_samples >= rate / 8
     }
 
+    /// Runs `work`; a crash inside it becomes an error, so what follows still
+    /// releases the recording and the next one can start.
+    fn without_crashing<T>(what: &str, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+            .unwrap_or_else(|_| Err(format!("{what} stopped unexpectedly. Start it again.")))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_crash_in_dictation_is_reported_and_not_passed_on() {
+        assert_eq!(without_crashing("Dictation", || Ok(1)), Ok(1));
+        assert_eq!(without_crashing::<()>("Dictation", || Err("no microphone".into())), Err("no microphone".into()));
+        assert_eq!(without_crashing::<()>("Dictation", || panic!("expected by this test")), Err("Dictation stopped unexpectedly. Start it again.".into()));
+    }
+
     fn run(app: AppHandle, capture: Arc<Capture>, language: String, input_device_id: Option<String>) {
-        let result = (|| {
+        let result = without_crashing("Dictation", || {
             emit(&app, &capture, "loading", None, None, None);
             if capture.stop.load(Ordering::Acquire) {
                 return Ok(String::new());
@@ -1841,7 +1856,8 @@ mod native {
             let mut window = PhraseWindow::default();
             // Words shown as pending in the last preview, for the stop diagnostic.
             let mut pending_words = 0;
-            while !capture.closed.load(Ordering::Acquire) {
+            // A microphone thread that crashed never marks its recording closed.
+            while !capture.closed.load(Ordering::Acquire) && !microphone.is_finished() {
                 if capture.cancel.load(Ordering::Acquire) {
                     capture.stop.store(true, Ordering::Release);
                 }
@@ -1886,7 +1902,7 @@ mod native {
                 }
                 std::thread::sleep(DECODE_POLL);
             }
-            let _ = microphone.join();
+            microphone.join().map_err(|_| "The microphone stopped unexpectedly. Start dictation again.")?;
             if let Some(error) = capture
                 .error
                 .lock()
@@ -1921,7 +1937,10 @@ mod native {
                 capture.id, left as f64 / rate as f64, committed.split_whitespace().count().saturating_sub(typed_before), committed.split_whitespace().count(),
             ));
             Ok(committed)
-        })();
+        });
+        // However it ended: the microphone has its own thread, and nothing else
+        // can reach it once this recording is no longer the active one.
+        capture.stop.store(true, Ordering::Release);
         // Idleness counts from the end of the recording.
         app.state::<SpeechState>().touch();
         // Release the singleton before notifying the interface so a new recording can start immediately.

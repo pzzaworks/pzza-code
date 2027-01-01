@@ -15,6 +15,7 @@ import {
 import {
   approveSetup, normalizeWorktreeConfig, saveWorktreeSetup, serializeWorktreeConfig, setupApproved, worktreeSetup,
 } from "../lib/worktree-setup.js";
+import { remoteScript } from "./fixtures/remote-script.js";
 import { WORKTREE_SCRIPT, createDeviceSession } from "../lib/session-create.js";
 import { mergeWorktreeBranch, worktreeInfo } from "../lib/worktree-land.js";
 
@@ -144,6 +145,21 @@ test("branches lists local branches newest first with the default base", { timeo
   await assert.rejects(taskBranches({ host: "", path: root }), { status: 400, message: /not inside a Git repository/ });
 });
 
+test("the default branch stays in the list of a repository with more branches than it shows", { timeout: 30000 }, async (t) => {
+  const repo = path.join(await tempRoot(t), "repo");
+  await makeRepo(repo);
+  const old = "2020-01-01T00:00:00Z";
+  await exec("git", ["-C", repo, "commit", "-q", "--allow-empty", "-m", "first"], { env: { ...process.env, GIT_COMMITTER_DATE: old, GIT_AUTHOR_DATE: old } });
+  const newer = await git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "newer");
+  const refs = path.join(repo, ".git", "packed-refs");
+  await fs.writeFile(refs, Array.from({ length: 230 }, (_, index) => `${newer} refs/heads/topic-${String(index).padStart(3, "0")}\n`).join(""));
+  await git(repo, "checkout", "-q", "topic-000");
+  const { base, branches } = await taskBranches({ host: "", path: repo });
+  assert.equal(base, "main");
+  assert.equal(branches.length, 201);
+  assert.equal(branches.at(-1), "main");
+});
+
 test("stats sums committed, uncommitted and untracked changes against the merge-base without touching the index", { timeout: 30000 }, async (t) => {
   const { main, worktree, init } = await taskRepo(t);
   const gitDir = await git(worktree, "rev-parse", "--absolute-git-dir");
@@ -219,7 +235,7 @@ test("diff shows the merge-base version against the working tree, never outside 
   const remote = await taskDiff({ host: "devbox", path: worktree, base: "main", file: "a.txt" }, { execImpl: device.execImpl });
   assert.deepEqual(remote, { before: "one\ntwo\nthree\n", after: "one\nTWO\nthree\nfour\n", binary: false, truncated: false });
   assert.equal(device.calls[0].cmd, "ssh");
-  assert.ok(device.calls[0].args.at(-1).endsWith(`'${worktree}' 'main' 'a.txt' 'a.txt' 'after'`));
+  assert.ok(remoteScript(device.calls[0].args.at(-1)).startsWith(`set -- '${worktree}' 'main' 'a.txt' 'a.txt' 'after'\n`));
   await assert.rejects(taskDiff({ host: "devbox", path: worktree, base: "main", file: "out/secret.txt" }, { execImpl: device.execImpl }), { status: 400, message: /outside/ });
   assert.equal((await taskDiff({ host: "devbox", path: worktree, base: "main", file: "link.txt" }, { execImpl: device.execImpl })).after,
     path.join(root, "outside", "secret.txt"));

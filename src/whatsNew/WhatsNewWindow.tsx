@@ -65,9 +65,10 @@ export function WhatsNewWindow({ releases, browse }: { releases: readonly Releas
         <nav aria-label="Versions">
           {found.map(({ release, index }) => {
             const active = release.version === page.version;
-            return <button key={release.version} type="button" ref={active ? current : undefined} aria-current={active ? "true" : undefined} onClick={() => setAt(index)}>
+            const line = wanted && pages[index] ? lineFor(pages[index], wanted) : headlineOf(release);
+            return <button key={release.version} type="button" title={line} ref={active ? current : undefined} aria-current={active ? "true" : undefined} onClick={() => setAt(index)}>
               <strong>{release.version}</strong>{release.date ? <time dateTime={release.date}>{dateOf(release.date)}</time> : null}
-              <span>{wanted && pages[index] ? lineFor(pages[index], wanted) : headlineOf(release)}</span>
+              <span>{line}</span>
             </button>;
           })}
           {found.length ? null : <p>No version mentions “{query.trim()}”.</p>}
@@ -77,11 +78,11 @@ export function WhatsNewWindow({ releases, browse }: { releases: readonly Releas
         <div className="wn-page" key={at} aria-live="polite">
           {page.kind === "story" ? <>
             {/* A scene has its theme's own colors, so it lies on the stage and not in it. */}
-            {page.story.picture.kind === "scene" ? <div className="wn-frame" aria-hidden="true"><SplitStage seed={17 + at * 12} className="wn-picture"><span /></SplitStage><PictureView picture={page.story.picture} /></div>
-              : <SplitStage seed={17 + at * 12} className="wn-picture"><div className="wn-scene" aria-hidden="true"><PictureView picture={page.story.picture} /></div></SplitStage>}
+            {page.story.picture.kind === "scene" ? <div className="wn-frame" aria-hidden="true"><SplitStage seed={17 + at * 12} scrim="bottom" className="wn-picture"><span /></SplitStage><PictureView picture={page.story.picture} /></div>
+              : <SplitStage seed={17 + at * 12} scrim="bottom" className="wn-picture"><div className="wn-scene" aria-hidden="true"><PictureView picture={page.story.picture} /></div></SplitStage>}
             <div className="wn-words"><h2>{page.title}</h2><p>{page.story.text}</p></div>
           </> : <>
-            <SplitStage seed={17 + at * 12} className="wn-picture is-low"><div className="wn-scene wn-version" aria-hidden="true"><img src="/pzzacode.svg" alt="" />{page.version}</div></SplitStage>
+            <SplitStage seed={17 + at * 12} scrim="bottom" className="wn-picture is-low"><div className="wn-scene wn-version" aria-hidden="true"><img src="/pzzacode.svg" alt="" />{page.version}</div></SplitStage>
             <div className="wn-words wn-changes">
               <h2>{page.title}</h2>
               <ul>{page.changes.map(({ icon, text }) => <li key={text}><ChangeIcon name={icon} size={15} />{text}</li>)}</ul>

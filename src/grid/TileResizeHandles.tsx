@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { ResizeAxis } from "./autoLayout";
 
@@ -52,6 +52,11 @@ export function TileResizeHandles({ span, columns, resizer, onCommit, onReset }:
   const drag = useRef<Drag | null>(null);
   const lastClick = useRef<{ time: number; x: number; y: number } | null>(null);
   const [ghost, setGhost] = useState<(ResizeTarget & { axis: Axis }) | null>(null);
+  // Gone mid-drag (another workspace, a closed or maximized tile): no release
+  // reaches the grip any more, so the resize cursor is taken off here.
+  useEffect(() => () => {
+    if (drag.current) document.documentElement.classList.remove(CURSOR[drag.current.axis]);
+  }, []);
   // Work in whole tracks, report in units.
   const clampSpan = (cTracks: number, rTracks: number): Span => ({
     c: Math.max(1, Math.min(columns * 2, Math.round(cTracks))) / 2,

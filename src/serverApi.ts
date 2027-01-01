@@ -7,9 +7,11 @@ import type { DeviceOs } from "./devices";
 import type { DeviceProcessList, DeviceStats, DockerContainerAction, DockerOverview, ProcessSignal } from "./deviceHubTypes";
 import { HAS_TAURI } from "./tauriEnv";
 import { createAgentConnection } from "./agentConnection";
+import { agentFailure, readableAnswer } from "./agentAnswer";
 import { validSessionCreatedAt, validWindowId, type LocatedWindow } from "./windowIdentity";
 import { sessionAgent, type SessionAgentChoice, type SessionAgentId } from "../server/lib/session-agents.js";
 import type { AgentSessionRow, AgentSessionsQuery, AgentSessionsResponse } from "../server/lib/agent-sessions.js";
+import { copyDeadline } from "../server/lib/copy-deadline.js";
 import type { SessionPreviousNames } from "../server/lib/session-follow.js";
 
 function serverPort(): number {
@@ -62,14 +64,14 @@ async function agentFetch(input: string, init?: RequestInit): Promise<Response> 
   try {
     const response = await globalThis.fetch(input, { ...init, headers });
     if (HAS_TAURI && response.status === 401) connection.invalidate();
-    return response;
+    return readableAnswer(response, init?.signal);
   } catch (error) {
     if (HAS_TAURI && !init?.signal?.aborted) connection.invalidate();
-    throw error;
+    throw agentFailure(error, init?.signal);
   }
 }
 
-export interface AppControlCommand { id: string; action: string; args: Record<string, unknown>; expiresAt: number }
+export interface AppControlCommand { id: string; action: string; args: Record<string, unknown>; /** On this computer's clock. */ expiresAt: number }
 export interface AppControlOutcome { result?: unknown; error?: string }
 
 // host "" is this device's agent. Another device's agent is reached through
@@ -106,8 +108,14 @@ export async function pollAppControl(host: string, clientId: string, signal: Abo
   if (!command || typeof command !== "object" || !("id" in command) || typeof command.id !== "string" ||
     !("action" in command) || typeof command.action !== "string" || !("args" in command) ||
     !command.args || typeof command.args !== "object" || Array.isArray(command.args) ||
-    !("expiresAt" in command) || typeof command.expiresAt !== "number" || !Number.isFinite(command.expiresAt)) throw new Error("Invalid app control command.");
-  return { id: command.id, action: command.action, args: command.args as Record<string, unknown>, expiresAt: command.expiresAt };
+    !("expiresIn" in command) || typeof command.expiresIn !== "number" || !Number.isFinite(command.expiresIn)) throw new Error("Invalid app control command.");
+  return { id: command.id, action: command.action, args: command.args as Record<string, unknown>, expiresAt: Date.now() + command.expiresIn };
+}
+/** Gives a command the user's time to answer a question about it; returns its new end on this computer's clock. */
+export async function askingAppControl(host: string, clientId: string, id: string, signal: AbortSignal): Promise<number> {
+  const value = await appControlRequest(host, "asking", {}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, id }) }, signal);
+  if (!value || typeof value !== "object" || !("expiresIn" in value) || typeof value.expiresIn !== "number") throw new Error("Invalid app control response.");
+  return Date.now() + value.expiresIn;
 }
 export const reportAppControl = (host: string, clientId: string, id: string, outcome: AppControlOutcome, signal: AbortSignal) =>
   appControlRequest(host, "result", {}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, id, ...outcome }) }, signal);
@@ -136,6 +144,8 @@ export interface SessionActivity {
   active: boolean;
   /** Panes in the window; absent when the device could not say. */
   panes?: number;
+  /** Whether the program in its active pane takes several pasted lines as one message; absent when its terminal server cannot say. */
+  paste?: boolean;
   command: string;
   effectiveModel: string | null;
   effectiveProvider: EffectiveModelProvider | null;
@@ -209,6 +219,20 @@ export async function fetchPaneLines(session: string, window: number | undefined
   return text;
 }
 
+// A tile's whole history as its device prints it (see paneHistoryCommand).
+export async function fetchPaneHistory(session: string, window: number | undefined, host: string | undefined, signal?: AbortSignal): Promise<string> {
+  const response = await agentFetch(`${SERVER_HTTP}/session/pane-history`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: session, window, host }),
+    signal,
+  });
+  if (!response.ok) throw new Error("The terminal history is unavailable.");
+  const data: unknown = await response.json();
+  if (!data || typeof data !== "object" || !("text" in data) || typeof data.text !== "string") throw new Error("Invalid terminal history response.");
+  return data.text;
+}
+
 // A tile's tmux pane scroll: its history and visible rows, and how many rows
 // copy-mode is scrolled up from the bottom (0 when it is not in copy-mode).
 export interface PaneScroll {
@@ -239,13 +263,23 @@ export async function fetchPaneScroll(session: string, window: number | undefine
   return { history: scrollCount(data.history), height: scrollCount(data.height), position: scrollCount(data.position), alternate: data.alternate };
 }
 
-// Branch and dirty state for up to 64 folders on one device (null: not a repo).
+/** What is not committed in a folder: tracked files that changed, new files (a new folder counts once), and the lines of the tracked ones, null when they were not read. */
+export interface GitEdits {
+  changed: number;
+  fresh: number;
+  /** The count stopped at its limit. */
+  more: boolean;
+  added: number | null;
+  removed: number | null;
+}
+// Branch and uncommitted changes of up to 64 folders on one device (null: not a repo).
 export interface GitFolderStatus {
   branch: string;
   detached: boolean;
   dirty: boolean;
   ahead: number | null;
   behind: number | null;
+  edits: GitEdits | null;
 }
 export async function fetchGitStatus(host: string, paths: string[], signal?: AbortSignal): Promise<Record<string, GitFolderStatus | null>> {
   const response = await agentFetch(`${SERVER_HTTP}/git/status`, {
@@ -305,6 +339,13 @@ export interface PortDetails {
   internal?: boolean;
   containers?: Array<{ name: string; runtime: "docker" | "podman"; project?: string; service?: string; container: string; id: string }>;
   processes: PortProcess[];
+}
+/** Whether a page on this device answers, and when it is about to be shown (`load`), whether it lets itself be framed. */
+export async function fetchPageCheck(page: string, load: boolean, signal?: AbortSignal): Promise<{ up: boolean; framable: boolean }> {
+  const response = await agentFetch(`${SERVER_HTTP}/ports/page?url=${encodeURIComponent(page)}${load ? "&load=1" : ""}`, { signal });
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok || !isGitRecord(value) || typeof value.up !== "boolean") throw new Error("The page could not be looked at.");
+  return { up: value.up, framable: value.framable !== false };
 }
 export async function fetchPortDetails(host?: string, signal?: AbortSignal): Promise<PortDetails[]> {
   const response = await agentFetch(`${SERVER_HTTP}/ports/details${host !== undefined ? `?host=${encodeURIComponent(host)}` : ""}`, { signal });
@@ -476,7 +517,7 @@ export async function uploadTerminalDrop(files: File[], host: string | undefined
   }
   const query = new URLSearchParams({ files: JSON.stringify(files.map(file => ({ name: file.name, size: file.size }))) });
   if (host !== undefined) query.set("host", host);
-  return withRequestDeadline(35000, signal, async boundedSignal => {
+  return withRequestDeadline(copyDeadline(files.reduce((total, file) => total + file.size, 0)) + 10_000, signal, async boundedSignal => {
     const response = await agentFetch(`${SERVER_HTTP}/terminal-drop?${query}`, {
       method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: new Blob(files), signal: boundedSignal,
     });
@@ -575,7 +616,8 @@ export async function fetchPreviousNames(host: string): Promise<SessionPreviousN
   if (!Array.isArray(value)) throw new Error("The device returned an invalid session list.");
   return value.filter((item: unknown): item is SessionPreviousNames =>
     !!item && typeof item === "object" && "name" in item && typeof item.name === "string" &&
-    "previous" in item && Array.isArray(item.previous) && item.previous.every((name: unknown) => typeof name === "string"));
+    "previous" in item && Array.isArray(item.previous) && item.previous.every((name: unknown) => typeof name === "string") &&
+    (!("taken" in item) || (Array.isArray(item.taken) && item.taken.every((name: unknown) => typeof name === "string"))));
 }
 
 /** The device refused a rename before changing anything. */
@@ -639,7 +681,7 @@ export interface RestoreSessionInput {
   name: string;
   windows: { index: number; path: string; agent?: { id: string; mode: string | null; account: string | null; conversation?: string } }[];
 }
-export interface RestoreSessionsResult { restored: string[]; resumed: string[]; failed: { session: string; error: string }[] }
+export interface RestoreSessionsResult { restored: string[]; resumed: string[]; failed: { session: string; error: string; unreachable?: boolean }[] }
 
 export async function restoreDeviceSessions(host: string, sessions: RestoreSessionInput[]): Promise<RestoreSessionsResult> {
   const response = await agentFetch(`${SERVER_HTTP}/sessions/restore`, {
@@ -655,7 +697,7 @@ export async function restoreDeviceSessions(host: string, sessions: RestoreSessi
   const failed = Array.isArray(v.failed) ? v.failed.flatMap((item: unknown) => {
     if (!item || typeof item !== "object") return [];
     const f = item as Record<string, unknown>;
-    return typeof f.session === "string" ? [{ session: f.session, error: typeof f.error === "string" ? f.error : "" }] : [];
+    return typeof f.session === "string" ? [{ session: f.session, error: typeof f.error === "string" ? f.error : "", ...(f.unreachable === true ? { unreachable: true } : {}) }] : [];
   }) : [];
   return { restored: names(v.restored), resumed: names(v.resumed), failed };
 }
@@ -951,6 +993,8 @@ export interface AccountUsage {
     // Prepaid balances (credits or dollars left), shown as amounts, not bars.
     balances?: UsageBalance[];
   } | null;
+  // Its sign-in ran out here; running the agent once renews it.
+  lapsed?: boolean;
   error: string | null;
 }
 // Agent account usage on the connected device: 5h and weekly windows, named limits and balances.
@@ -961,11 +1005,11 @@ export async function fetchUsage(fresh = false, host = ""): Promise<AccountUsage
   if (!res.ok) throw new Error(`usage ${res.status}`);
   return res.json();
 }
-export async function fixUsage(provider: string): Promise<void> {
+export async function fixUsage(provider: string, label: string): Promise<void> {
   const res = await agentFetch(`${SERVER_HTTP}/usage/fix`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider }),
+    body: JSON.stringify({ provider, label }),
     signal: AbortSignal.timeout(120000),
   });
   if (!res.ok) {
@@ -977,6 +1021,8 @@ export async function fixUsage(provider: string): Promise<void> {
 export interface DirEntry {
   name: string;
   dir: boolean;
+  /** A link that leads to a folder; deleting it leaves that folder alone. */
+  link?: boolean;
 }
 // File access runs on the connected device by default; pass `host` (an added
 // device's ssh target) to read/write that device's files over ssh instead.
@@ -1140,6 +1186,8 @@ export interface CodeSearchQuery {
   query: string;
   caseSensitive: boolean;
   regex: boolean;
+  /** Which files to cover, like "src, *.ts, !*.test.ts"; all of them when left out. */
+  files?: string;
 }
 
 const isCodeRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1551,6 +1599,11 @@ type ProjectScanEvent =
   | { type: "result"; result: ProjectScan }
   | { type: "error"; error: string };
 
+function scanEvent(line: string): ProjectScanEvent {
+  try { return JSON.parse(line) as ProjectScanEvent; }
+  catch (error) { throw agentFailure(error); }
+}
+
 export async function scanProjects(
   root: string,
   devices: ProjectDeviceRef[],
@@ -1569,14 +1622,14 @@ export async function scanProjects(
   let buffer = "";
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch((error: unknown) => { throw agentFailure(error, signal); });
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       if (done && buffer.trim()) lines.push(buffer);
       for (const line of lines) {
         if (!line.trim()) continue;
-        const event = JSON.parse(line) as ProjectScanEvent;
+        const event = scanEvent(line);
         if (event.type === "error") throw new Error(event.error);
         if (event.type === "result") return event.result;
         if (event.type === "progress") onProgress(event.progress);
@@ -1691,12 +1744,15 @@ export interface GitFileDiff {
 }
 export type GitPullRequestState = "OPEN" | "MERGED" | "CLOSED";
 export type GitChecksState = "passing" | "failing" | "pending" | "none";
+/** "ready": nothing holds the merge back; null while that is unknown or something else does. */
+export type GitMergeVerdict = "ready" | "conflicts" | null;
 export interface GitPullRequest {
   number: number;
   url: string;
   state: GitPullRequestState;
   draft: boolean;
   checks: GitChecksState;
+  merge: GitMergeVerdict;
 }
 export interface GitRemoteInfo {
   web: string | null;
@@ -1779,7 +1835,7 @@ export async function fetchGitDiff(host: string, path: string, file: string, fro
 function parseGitPullRequest(value: unknown): GitPullRequest | null {
   if (!isGitRecord(value) || typeof value.number !== "number" || typeof value.url !== "string" || typeof value.draft !== "boolean"
     || typeof value.state !== "string" || !GIT_PR_STATES.includes(value.state) || typeof value.checks !== "string" || !GIT_CHECK_STATES.includes(value.checks)) return null;
-  return { number: value.number, url: value.url, state: value.state as GitPullRequestState, draft: value.draft, checks: value.checks as GitChecksState };
+  return { number: value.number, url: value.url, state: value.state as GitPullRequestState, draft: value.draft, checks: value.checks as GitChecksState, merge: value.merge === "ready" || value.merge === "conflicts" ? value.merge : null };
 }
 
 export async function fetchGitRemote(host: string, path: string, signal?: AbortSignal): Promise<GitRemoteInfo> {
@@ -2116,6 +2172,16 @@ export async function fetchSessionAgentsCost(session: string, window: number | u
   const res = await agentFetch(`${SERVER_HTTP}/session/agents/cost?${params}`, { signal });
   if (!res.ok) throw await sessionAgentsError(res, `session agents ${res.status}`);
   return res.json();
+}
+
+/** What the agents of some sessions did since each one's `after`; null for one without a readable record. */
+export async function fetchSessionSteps(host: string, of: readonly { session: string; window?: number; after?: string }[]): Promise<({ cursor: string; steps: string[] } | null)[]> {
+  const res = await agentFetch(`${SERVER_HTTP}/session/steps`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(host ? { host } : {}), of }), signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`session steps ${res.status}`);
+  const { steps } = await res.json() as { steps: ({ cursor: string; steps: string[] } | null)[] };
+  return steps;
 }
 
 // Types an agent's own compact command into its pane; the device refuses

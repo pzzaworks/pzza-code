@@ -18,10 +18,8 @@ import { WIN_SIZE } from "../../home/Scenes";
 import { SETTINGS_FRAME } from "./SettingsWindow";
 import { SetupHealth, SetupRequirements } from "./SetupParts";
 
-/* Welcome, then the steps the macOS app runs: what PzzaCode runs on, the
-   privacy permissions and the optional default editor. */
-const PAGES = ["welcome", "requirements", "permissions", "default-editor"];
-const INDEX = 1;
+/* What PzzaCode runs on, the privacy permissions and the optional default editor. */
+const STEP_COUNT = 3;
 
 /* The step is centred in the window below the 42px drag strip; the frame is
    centred on it. */
@@ -41,41 +39,31 @@ export function SetupShot() {
         <div className="setup-screen pzza-portal" role="dialog" aria-modal="true" aria-label="Set up PzzaCode">
           <div className="setup-drag" />
           <main className="setup-main">
-            <div className="setup-page">
-              <div className="setup-stage">
-                <div>
-                  <div className="setup-count" role="group" aria-label={`Step ${INDEX + 1} of ${PAGES.length}`}>
-                    <span className="setup-dots" aria-hidden="true">
-                      {PAGES.map((id, position) => (
-                        <span key={id} className={position === INDEX ? "on" : position < INDEX ? "done" : ""} />
-                      ))}
-                    </span>
-                    Step {INDEX + 1} of {PAGES.length}
-                  </div>
-                  <header className="setup-page-head">
-                    <div className="setup-head-copy">
-                      {/* An h2 where the app has an h1: on a docs page the page title is the only h1. */}
-                      <h2 className="setup-step-title">What PzzaCode runs on</h2>
-                      <p className="setup-step-body">Node.js runs the agent and tmux keeps terminals alive. Missing ones install themselves with Homebrew.</p>
-                    </div>
-                  </header>
-                  <div className="setup-step-content">
-                    <SetupHealth />
-                    <SetupRequirements />
-                  </div>
+            <section className="setup-window">
+              <header className="setup-window-head">
+                <img src="/pzzacode.svg" alt="" className="setup-logo" />
+                <span>Set up PzzaCode</span>
+                <span className="setup-count">Step 1 of {STEP_COUNT}</span>
+              </header>
+              <div className="setup-window-body">
+                {/* An h2 where the app has an h1: on a docs page the page title is the only h1. */}
+                <h2 className="setup-step-title">Welcome to PzzaCode</h2>
+                <p className="setup-step-body">
+                  Every terminal and coding agent on one grid. It runs on Node.js and tmux, which keeps your terminals alive; what is missing installs itself with Homebrew.
+                </p>
+                <div className="setup-step-content">
+                  <SetupHealth />
+                  <SetupRequirements />
                 </div>
               </div>
-              <div className="setup-actions">
+              <footer className="setup-actions">
                 <span className="setup-spacer" />
-                <button type="button" className="btn">
-                  Back
-                </button>
                 <button type="button" className="btn btn-accent">
                   Continue
                   <ArrowRight size={14} aria-hidden="true" />
                 </button>
-              </div>
-            </div>
+              </footer>
+            </section>
           </main>
         </div>
       </Window>

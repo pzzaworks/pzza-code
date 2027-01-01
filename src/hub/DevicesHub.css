@@ -3,18 +3,7 @@
    reserved status tones, always next to a text label. Panels fade (opacity
    only, see .menu in global.css); nothing here moves on its own. */
 
-/* ---------- Dialog frame ---------- */
-.modal.dh-modal {
-  width: min(1160px, calc(100vw - 32px));
-  height: min(88vh, 840px);
-  max-height: calc(100vh - 32px);
-}
-.dh-modal > .modal-body {
-  flex: 1;
-  display: flex;
-  padding: 0;
-  overflow: hidden;
-}
+
 .dh {
   flex: 1;
   min-width: 0;
@@ -54,7 +43,6 @@
 }
 .dh-rail-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .dh-rail-item.is-selected {
-  border-color: var(--hairline);
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .dh-rail-icon {
@@ -63,8 +51,6 @@
   justify-content: center;
   width: 26px;
   height: 26px;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text);
 }
 .dh-rail-body { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
@@ -109,31 +95,30 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  container: dh-main / inline-size;
+  --dh-side: 20px;
 }
 .dh-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 18px 10px;
+  gap: 16px;
+  padding: 24px var(--dh-side) 16px;
 }
 .dh-head-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
   flex: 0 0 auto;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
   color: var(--text);
 }
 .dh-head-copy { min-width: 0; flex: 1; }
 .dh-head-copy h2 {
   margin: 0;
   overflow: hidden;
-  font-size: var(--fs-xl);
+  font-size: var(--fs-display);
   font-weight: 650;
-  line-height: 1.3;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -154,11 +139,20 @@
 .dh-tabs {
   display: flex;
   gap: 2px;
-  padding: 0 14px;
+  padding: 0 calc(var(--dh-side) - 12px);
   border-bottom: 1px solid var(--divider);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+/* A narrow window scrolls the tabs; the side with more of them fades out. */
+.dh-tabs::-webkit-scrollbar { display: none; }
+.dh-tabs[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
+.dh-tabs[data-more-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.dh-tabs[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .dh-tab {
   position: relative;
+  flex: none;
   height: 34px;
   padding: 0 12px;
   border: 0;
@@ -175,7 +169,7 @@
   content: "";
   position: absolute;
   right: 10px;
-  bottom: -1px;
+  bottom: 0;
   left: 10px;
   height: 2px;
   border-radius: 2px 2px 0 0;
@@ -195,7 +189,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 18px 20px;
+  padding: 18px var(--dh-side) 24px;
 }
 
 /* ---------- States ---------- */
@@ -250,14 +244,14 @@
   gap: 12px;
 }
 /* A card that fits beside the ones before a wide card goes there. */
-.dh-cards { grid-auto-flow: dense; }
+.dh-cards, .dh-monitor { grid-auto-flow: dense; }
+.dh-monitor { align-items: start; }
 .dh-card {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px 14px 14px;
-  border: 1px solid var(--divider);
+  padding: 14px 16px 16px;
   border-radius: var(--r-lg);
   background: var(--glass-well, var(--surface-alt));
 }
@@ -349,7 +343,7 @@
   padding: 0 10px;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-md);
-  background: var(--input, var(--bg));
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--muted);
   transition: border-color 0.12s;
 }
@@ -372,9 +366,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--divider);
-  border-radius: var(--r-lg);
-  background: var(--glass-well, var(--surface-alt));
+  border-radius: var(--r-md);
 }
 .dh-table {
   width: 100%;
@@ -510,19 +502,23 @@
   font-size: var(--fs-sm);
 }
 .dh-ctr:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
-@container dh-panel (max-width: 640px) {
-  .dh-ctr { grid-template-columns: 74px minmax(0, 1fr) auto; }
-  .dh-ctr-meta { display: none; }
-}
 .dh-ctr-main,
 .dh-ctr-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .dh-ctr-main > *,
 .dh-ctr-meta > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dh-ctr-main > strong { font-weight: 600; }
 .dh-ports { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-xs); }
-.dh-ctr-usage { display: flex; gap: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dh-ctr-usage { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dh-ctr-actions { display: flex; align-items: center; gap: 4px; }
 .dh-ctr-actions .btn { gap: 5px; height: 24px; padding: 0 9px; font-size: var(--fs-sm); }
+/* Without room for everything, names come first: of processes and of containers. */
+@container dh-panel (max-width: 640px) {
+  .dh-ctr { grid-template-columns: 74px minmax(0, 1fr) auto; }
+  .dh-ctr-meta { display: none; }
+  .dh-table .dh-col-user { display: none; }
+  /* The name needs the room more than the PID, RSS and elapsed time do. */
+  .dh-proc .dh-table :is(th, td):is(:nth-child(2), :nth-child(6), :nth-child(7)) { display: none; }
+}
 .dh-pill {
   justify-self: start;
   display: inline-flex;
@@ -585,6 +581,24 @@
 }
 .dh-drawer > .dh-warnbar { margin: 8px 12px 12px; }
 
+/* A narrow window keeps its width for the device's view: the devices move above
+   it, side by side, and a single one needs no list at all. */
+@media (max-width: 860px) {
+  .dh { flex-direction: column; }
+  .dh-rail {
+    flex: none;
+    flex-direction: row;
+    gap: 6px;
+    padding: 8px 14px;
+    overflow: auto hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--divider);
+  }
+  .dh-rail:not(:has(> :nth-child(2))) { display: none; }
+  .dh-rail-item { flex: 0 0 190px; }
+  .dh-main { flex: 1; min-height: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dh-panel,
   .dh-rowmenu,
@@ -595,3 +609,28 @@
 
 /* An inline error under a state's actions takes its own centered line. */
 .dh-message-actions > .dh-inline-error { flex-basis: 100%; text-align: center; }
+
+/* ---------- Overview ---------- */
+.dh-overview { gap: 24px; }
+/* What you came for is a button, the ways elsewhere are words. */
+.dh-overview .dh-actions > .btn:not(:first-child) { border-color: transparent; background: transparent; }
+.dh-overview .dh-actions > .btn:not(:first-child):hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+:root[data-transparency="on"] .dh-table th { background: var(--glass-bg-strong); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+:root[data-transparency="on"] :is(.dh-drawer, .dh-rowmenu) { background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+/* The live values: one band, a line between them. */
+/* One long trace per value, over each other on the same time: a spike in one is seen against the others. */
+.dh-vital { display: grid; grid-template: "name graph value" auto "detail graph value" auto / 168px minmax(0, 1fr) 84px; align-content: center; gap: 1px 20px; min-width: 0; padding: 9px 0; }
+.dh-vital + .dh-vital { border-top: 1px solid var(--divider); }
+.dh-vital-name { grid-area: name; align-self: end; font-size: var(--fs-lg); font-weight: 600; }
+.dh-vital > strong { grid-area: value; align-self: center; font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; line-height: 1.2; text-align: right; }
+.dh-vital.is-warn > strong { color: var(--warning); }
+.dh-vital.is-danger > strong { color: var(--danger); }
+.dh-vital-detail { grid-area: detail; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.dh-vital > :last-child { grid-area: graph; align-self: center; min-width: 0; }
+@container dh-panel (max-width: 560px) { .dh-vital { grid-template: "name value" auto "detail value" auto "graph graph" auto / minmax(0, 1fr) auto; } }
+.dh-overview .dv-card-tools { margin-bottom: 8px; }
+.dh-overview :is(.dv-card-tools, .dh-detail) > h3 { margin: 0; color: var(--text); font-size: var(--fs-md); font-weight: 600; }
+.dh-overview .dv-card-tools > .dv-muted { margin-right: auto; }
+.dh-overview .dv-list-all { margin-top: 8px; }
+.dh-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px 32px; padding-top: 18px; border-top: 1px solid var(--divider); }
+.dh-detail { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

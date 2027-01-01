@@ -5,8 +5,10 @@ export const AUTO_COLUMNS = 0;
 // Narrowest an automatically sized tile gets while it shares its row; below
 // that the tiles take more rows instead. One tile per row is always allowed.
 export const MIN_TILE_WIDTH = 360;
-// Two 150px row tracks (global.css grid-auto-rows) make one row unit.
-const MIN_ROW_HEIGHT = 300;
+// Floor of a row track, the same in global.css (grid-auto-rows): in a short
+// window the rows stop shrinking here and the canvas scrolls. Two tracks and
+// the gap between them make one row unit.
+export const MIN_ROW_TRACK = 130;
 const MAX_AUTO_COLUMNS = 5;
 // Every track adds a gap, so even splits never multiply the track count past this.
 const MAX_TRACKS = 24;
@@ -65,7 +67,7 @@ export function autoRows(count: number, size: CanvasSize | null): number[] {
     if (Math.ceil(count / rows) !== perRow) continue;
     const width = (size.width - (perRow - 1) * size.gap) / perRow;
     if (perRow > 1 && width < MIN_TILE_WIDTH) continue;
-    const height = Math.max(MIN_ROW_HEIGHT, (size.height - (rows - 1) * size.gap) / rows);
+    const height = Math.max(2 * MIN_ROW_TRACK + size.gap, (size.height - (rows - 1) * size.gap) / rows);
     const score = Math.abs(Math.log(width / height));
     if (score < bestScore - 1e-6) {
       best = balancedRows(count, rows);
@@ -126,16 +128,11 @@ export function arrangeTiles({ ids, saved, setting, size, maxRows }: {
 // scrolls, instead of every tile shrinking to keep them on screen.
 export const screenRowTracks = (arrangement: Arrangement): number => arrangement.rows * 2;
 
-// Floor of a sized grid's row track, the same as the automatic grid's
-// (global.css keeps both): in a short window the rows stop shrinking here and
-// the canvas scrolls.
-export const MIN_SIZED_ROW_TRACK = 150;
-
 // Height of one row track of a sized grid: `count` tracks and their gaps fill
 // `height` (the canvas content height), down to the floor.
 export function sizedRowTrack(height: number, gap: number, count: number): number {
   const tracks = Math.max(1, count);
-  return Math.max(MIN_SIZED_ROW_TRACK, (height - gap * (tracks - 1)) / tracks);
+  return Math.max(MIN_ROW_TRACK, (height - gap * (tracks - 1)) / tracks);
 }
 
 // The grid as the browser lays it out: content width, the canvas content

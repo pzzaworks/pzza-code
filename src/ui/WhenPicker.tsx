@@ -15,7 +15,7 @@ const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
 
 /** A field that opens a panel under it, or above it when there is more room there. */
-function PanelField({ icon, text, label, panelLabel, children }: { icon: ReactNode; text: string; label: string; panelLabel: string; children: ReactNode }) {
+export function PanelField({ icon, text, label, panelLabel, className = "when-field", panelClassName = "when-panel", children }: { icon: ReactNode; text: string; label: string; panelLabel: string; className?: string; panelClassName?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const field = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -48,14 +48,14 @@ function PanelField({ icon, text, label, panelLabel, children }: { icon: ReactNo
   }, [open]);
   return (
     <>
-      <button ref={field} type="button" className={`when-field ${open ? "is-open" : ""}`} aria-label={`${label}: ${text}`} aria-haspopup="dialog" aria-expanded={open}
+      <button ref={field} type="button" className={`${className} ${open ? "is-open" : ""}`} aria-label={`${label}: ${text}`} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => setOpen(!open)} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
         {icon}{text}
       </button>
       {open ? createPortal(
         // The class of the select lists: dialogs know it as theirs and leave the focus in it.
         <div className="cselect-backdrop pzza-portal" onMouseDown={close}>
-          <div ref={panel} className="cselect-menu when-panel" role="dialog" aria-label={panelLabel} onMouseDown={(event) => event.stopPropagation()}
+          <div ref={panel} className={`cselect-menu ${panelClassName}`} role="dialog" aria-label={panelLabel} onMouseDown={(event) => event.stopPropagation()}
             onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } else if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.defaultPrevented) { event.preventDefault(); close(); } }}>
             {children}
           </div>

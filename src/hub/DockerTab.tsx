@@ -25,13 +25,13 @@ const LOG_LINES = 400;
 
 type Section = "containers" | "images" | "volumes" | "networks";
 
-const ACTIONS: Record<DockerContainerAction, { label: string; icon: RowMenuItem["icon"]; danger?: boolean }> = {
-  start: { label: "Start", icon: Play },
-  stop: { label: "Stop", icon: Square },
-  restart: { label: "Restart", icon: RotateCcw },
-  pause: { label: "Pause", icon: Pause },
-  unpause: { label: "Unpause", icon: Play },
-  remove: { label: "Remove", icon: Trash2, danger: true },
+const ACTIONS: Record<DockerContainerAction, { label: string; done: string; icon: RowMenuItem["icon"]; danger?: boolean }> = {
+  start: { label: "Start", done: "Started", icon: Play },
+  stop: { label: "Stop", done: "Stopped", icon: Square },
+  restart: { label: "Restart", done: "Restarted", icon: RotateCcw },
+  pause: { label: "Pause", done: "Paused", icon: Pause },
+  unpause: { label: "Unpause", done: "Unpaused", icon: Play },
+  remove: { label: "Remove", done: "Removed", icon: Trash2, danger: true },
 };
 
 function actionsFor(state: DockerContainer["state"]): DockerContainerAction[] {
@@ -180,7 +180,7 @@ function ContainerRow({ container, pending, menuOpen, onMenu, onLogs }: {
 }
 
 function Containers({ containers, pending, menuKey, onMenu, onLogs }: {
-  containers: readonly DockerContainer[]; pending: string | null; menuKey: string | null;
+  containers: readonly DockerContainer[]; pending: ReadonlySet<string>; menuKey: string | null;
   onMenu: (container: DockerContainer, trigger: HTMLButtonElement) => void; onLogs: (container: DockerContainer, trigger: HTMLButtonElement) => void;
 }) {
   const groups = useMemo(() => {
@@ -203,7 +203,7 @@ function Containers({ containers, pending, menuKey, onMenu, onLogs }: {
         <span className="dh-dim">{group.list.filter(item => item.state === "running").length} of {group.list.length} running</span>
       </h4>
       <ul className="dh-ctr-list">
-        {group.list.map(container => <ContainerRow key={container.id} container={container} pending={pending === container.id} menuOpen={menuKey === container.id}
+        {group.list.map(container => <ContainerRow key={container.id} container={container} pending={pending.has(container.id)} menuOpen={menuKey === container.id}
           onMenu={trigger => onMenu(container, trigger)} onLogs={trigger => onLogs(container, trigger)} />)}
       </ul>
     </section>)}
@@ -251,7 +251,8 @@ export function DockerTab({ device }: { device: Device }) {
   const [section, setSection] = useState<Section>("containers");
   const [menu, setMenu] = useState<(RowMenuAnchor & { container: DockerContainer }) | null>(null);
   const [logs, setLogs] = useState<{ container: DockerContainer; trigger: HTMLElement } | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
+  // Actions on several containers can run side by side.
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const load = useCallback((signal: AbortSignal) => fetchDockerOverview(host, signal), [host]);
@@ -273,16 +274,16 @@ export function DockerTab({ device }: { device: Device }) {
       });
       if (!accepted) return;
     }
-    setPending(container.id);
+    setPending(current => new Set(current).add(container.id));
     setNotice(null);
     try {
       await dockerContainerAction(host, container.id, action);
-      setNotice({ text: `${ACTIONS[action].label} sent to ${container.name}.`, error: false });
+      setNotice({ text: `${ACTIONS[action].done} ${container.name}.`, error: false });
       poll.refresh();
     } catch (error) {
       setNotice({ text: error instanceof Error ? error.message : String(error), error: true });
     } finally {
-      setPending(null);
+      setPending(current => new Set([...current].filter(id => id !== container.id)));
     }
   };
 

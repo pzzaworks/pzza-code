@@ -110,8 +110,8 @@ const GIT_TILES: FooterTile[] = [
   // Two commits to push, one to pull, and no pull request yet.
   { title: "api", capture: "api-86", footer: { session: "api", git: { branch: "main", ahead: 2, behind: 1 }, web: true, agent: true, path: "~/fieldnotes/api", started: "00:58" } },
   EXPORT,
-  // Uncommitted changes (the amber branch icon), a commit to push and an open PR with passing checks.
-  { title: "docs", capture: "docs-86", footer: { session: "docs", git: { branch: "docs/search-guide", dirty: true, ahead: 1, behind: 0 }, pr: { number: 44, state: "OPEN", checks: "passing" }, web: true, agent: true, path: "~/fieldnotes/docs", started: "01:09" } },
+  // Uncommitted changes (their lines beside the branch), a commit to push and an open PR with passing checks.
+  { title: "docs", capture: "docs-86", footer: { session: "docs", git: { branch: "docs/search-guide", edits: { added: 31, removed: 4, fresh: 1 }, ahead: 0, behind: 0 }, pr: { number: 44, state: "OPEN", checks: "passing", merge: "ready" }, web: true, agent: true, path: "~/fieldnotes/docs", started: "01:09" } },
   GUIDE,
 ];
 

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { HAS_TAURI } from "./tauriEnv";
 import { sessionAgent, type SessionAgentId } from "../server/lib/session-agents.js";
 import { followRenamedScript } from "../server/lib/session-follow.js";
+import { remoteShell } from "../server/lib/remote-shell.js";
 
 // How the app reaches the devbox. host === null means "run tmux locally" (used
 // when the app itself runs on the devbox for testing); a host string means hop
@@ -132,7 +133,7 @@ export function attachCommand(
   }
   if (conn.host) {
     const verificationOptions = managedChat ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no"] : [];
-    return { cmd: "ssh", args: ["-tt", ...SSH_MUX, ...verificationOptions, conn.host, `sh -lc ${shQuote(remote)}`] };
+    return { cmd: "ssh", args: ["-tt", ...SSH_MUX, ...verificationOptions, conn.host, remoteShell(remote, [], { login: true })] };
   }
   const local = 'set -- tmux; if [ "${PZZA_TMUX_SOCKET+x}" = x ]; then ' +
     'case "$PZZA_TMUX_SOCKET" in /*) ;; *) exit 1 ;; esac; ' +

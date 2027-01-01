@@ -44,6 +44,33 @@ test("timeout removes queued commands without replay or late acknowledgement", a
   assert.throws(() => broker.result("one", command.id, {}), /expired/);
 });
 
+test("a question to the user gets their time to answer, and the window stays known meanwhile", async () => {
+  const broker = createAppControl({ commandMs: 40, staleMs: 40, confirmMs: 2000 });
+  broker.register("one", "Window");
+  const result = broker.command("one", "terminate_tile", { tileId: "tile-1" });
+  const { command } = await broker.poll("one");
+  assert.ok(command.expiresIn > 0 && command.expiresIn <= 40);
+  assert.equal("expiresAt" in command, false, "the clocks of two devices may differ");
+  assert.deepEqual(broker.asking("one", command.id), { expiresIn: 2000 });
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.equal(broker.list().length, 1);
+  assert.throws(() => broker.command("one", "get_state"), /asking the user/);
+  assert.throws(() => broker.asking("one", command.id), /unowned/, "once per command");
+  broker.result("one", command.id, { terminated: true });
+  assert.deepEqual(await result, { terminated: true });
+});
+
+test("a question nobody answers ends with nothing done", async () => {
+  const broker = createAppControl({ confirmMs: 10 });
+  broker.register("one", "Window");
+  const unanswered = assert.rejects(broker.command("one", "terminate_tile", { tileId: "tile-1" }), /did not answer.*Nothing was done/);
+  const { command } = await broker.poll("one");
+  assert.throws(() => broker.asking("one", "unknown"), /unowned/);
+  broker.asking("one", command.id);
+  await unanswered;
+  assert.throws(() => broker.result("one", command.id, {}), /unowned/);
+});
+
 test("disconnect rejects pending calls and releases long polls", async () => {
   const broker = createAppControl();
   broker.register("one", "Window");
@@ -147,8 +174,8 @@ test("workflow and appearance commands validate their arguments", () => {
   assert.deepEqual(validateCommand("search_terminals", { query: "error", regex: false }), { query: "error", regex: false });
   assert.deepEqual(validateCommand("configure_appearance", { spacing: 0 }), { spacing: 0 });
   assert.deepEqual(validateCommand("rename_workspace_snapshot", { snapshotId: "s1", name: "Evening" }), { snapshotId: "s1", name: "Evening" });
-  assert.deepEqual(validateCommand("add_saved_prompt", { name: "Lint", text: "Run the linter and fix what it reports." }).name, "Lint");
-  for (const [action, args] of [["delete_workspace_snapshot", {}], ["add_saved_prompt", { name: "x".repeat(61), text: "t" }], ["add_saved_prompt", { name: "n", text: "line\nbreak" }], ["delete_saved_prompt", {}]]) assert.throws(() => validateCommand(action, args), undefined, action);
+  assert.deepEqual(validateCommand("add_saved_prompt", { name: "Lint", text: "Run the linter.\nFix what it reports." }).name, "Lint");
+  for (const [action, args] of [["delete_workspace_snapshot", {}], ["add_saved_prompt", { name: "x".repeat(61), text: "t" }], ["add_saved_prompt", { name: "n\nn", text: "t" }], ["add_saved_prompt", { name: "n", text: "a\x1b[201~b" }], ["delete_saved_prompt", {}]]) assert.throws(() => validateCommand(action, args), undefined, action);
   for (const action of ["send_review_comments", "open_worktree_pr", "merge_worktree"]) assert.deepEqual(validateCommand(action, { tileId: "api" }), { tileId: "api" });
   for (const target of ["tour", "requirements"]) assert.equal(validateCommand("navigate", { target }).target, target);
   for (const action of ["get_usage", "get_saved_prompts"]) assert.deepEqual(validateCommand(action, {}), {});

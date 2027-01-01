@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { followSteps } from "../sound/agentSteps";
+import { workSound, type WorkState } from "../sound/soundRules";
+import { playSound, soundOn, useSounds } from "../sound/sounds";
 import { trackWork } from "../state/lastWorked";
+import { useNotifications } from "../state/notifications";
 import type { SessionActivity } from "../serverApi";
 import { readSessionActivity } from "../terminal/sessionActivityCache";
 import { HAS_TAURI } from "../tauriEnv";
@@ -17,6 +21,8 @@ import { sessionAgent, type SessionAgentId } from "../../server/lib/session-agen
 // autosave still read these rows) and refreshes as soon as it is shown again.
 const POLL_MS = 3000;
 const HIDDEN_POLL_MS = 30000;
+// Unless an agent works there: behind another window is where its sound is for.
+const HIDDEN_WORK_POLL_MS = 6000;
 // A reading this young, taken for another caller, serves a poll as well.
 const SHARE_MS = 1000;
 
@@ -73,7 +79,7 @@ function subscribe(host: string | undefined, listener: () => void): () => void {
       }
       if (device.controller.signal.aborted) return;
       if (device.rows !== previous) for (const notify of device.listeners) notify();
-      device.timer = setTimeout(() => { device.timer = undefined; void refresh(); }, document.visibilityState === "hidden" ? HIDDEN_POLL_MS : POLL_MS);
+      device.timer = setTimeout(() => { device.timer = undefined; void refresh(); }, document.visibilityState !== "hidden" ? POLL_MS : soundOn(useSounds.getState(), "done") && device.rows?.some((row) => rowAgent(row) && row.launch?.status !== "idle") ? HIDDEN_WORK_POLL_MS : HIDDEN_POLL_MS);
     };
     device.refresh = refresh;
     void refresh();
@@ -183,6 +189,12 @@ function useSessionWorking(row: SessionActivity | undefined, session: string, wi
   return status ? status === "busy" : runs && (live ?? polled);
 }
 
+/** Whether what runs in a tile's session is working; undefined until known, and for a tile without one. */
+export function useTileWorking(session: string, windowIndex: number | undefined, host: string | undefined, enabled = true): boolean | undefined {
+  const working = useSessionWorking(useSessionActivity(session, windowIndex, host), session, windowIndex, host);
+  return enabled ? working : undefined;
+}
+
 /**
  * The icon of what runs in a session, animated by its state: an agent's
  * character moves while it works and sleeps while idle, and a terminal types
@@ -205,13 +217,13 @@ export function LiveSessionIcon({ session, window: windowIndex, host, size = 14,
   return <span className={`live-icon${state}${agent ? ` ${agentMotion(agent)}` : ""}`} title={working === undefined ? tooltip : `${working ? "Working" : "Idle"}. ${tooltip}`} style={{ color }}>{agent ? <AgentCharacter id={agent} size={size} /> : Icon === TerminalIcon ? <LiveTerminalIcon size={size} /> : <Icon size={size} />}</span>;
 }
 
-// The icon on an idle tile's shade, as wide for a shell as for an agent.
-const VEIL_ICON_SIZE = 40;
+// The icon in an idle tile's corner, as wide for a shell as for an agent.
+const VEIL_ICON_SIZE = 30;
 
 /** A shell on an idle tile's shade: a quiet terminal window drawn for this size, its cursor breathing. */
 function SleepingTerminal() {
   const line = { viewBox: "0 0 40 30", fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round" } as const;
-  return <IconLayers className="idle-terminal" width={VEIL_ICON_SIZE} height={30}>
+  return <IconLayers className="idle-terminal" width={VEIL_ICON_SIZE} height={VEIL_ICON_SIZE * 0.75}>
     <svg {...line}>
       <rect className="idle-terminal-window" x="0.75" y="0.75" width="38.5" height="28.5" rx="8" strokeWidth="1.25" />
       <path d="M11.5 10.5l4.5 4.5-4.5 4.5" strokeWidth="1.75" />
@@ -220,16 +232,32 @@ function SleepingTerminal() {
   </IconLayers>;
 }
 
-/** Remembers when a tile's session works (see lastWorked); draws nothing. */
+/** Remembers when a tile's session works (see lastWorked) and lets its agent be heard; draws nothing. */
 export function WorkTracker({ tileId, session, window: windowIndex, host }: { tileId: string; session: string; window?: number; host?: string }) {
-  const working = useSessionWorking(useSessionActivity(session, windowIndex, host), session, windowIndex, host);
+  const row = useSessionActivity(session, windowIndex, host);
+  const working = useSessionWorking(row, session, windowIndex, host);
   useEffect(() => (working ? trackWork(tileId) : undefined), [tileId, working]);
+  const agent = row && rowAgent(row);
+  const device = useStore((state) => host ?? state.connection.host) ?? "";
+  const before = useRef<WorkState & { agent: string } | null>(null);
+  useEffect(() => {
+    // Another agent, or none: what the last one did says nothing about it.
+    if (!agent || working === undefined) { before.current = null; return; }
+    const last = before.current?.agent === agent ? before.current : null;
+    if (last?.working !== working) {
+      const now = Date.now();
+      const sound = workSound(last, working, now);
+      before.current = { agent, working, since: now };
+      if (sound && useNotifications.getState().preferences.mutedUntil <= now) playSound(sound, tileId, agent);
+    }
+    return working ? followSteps(device, { tileId, session, window: windowIndex, agent }) : undefined;
+  }, [tileId, agent, working, device, session, windowIndex]);
   return null;
 }
 
 /**
- * The shade over an idle tile: its terminal darkens under a sleeping icon and
- * "idle". Only for an agent or a shell at its prompt, since a quiet dev server
+ * The shade over an idle tile: its terminal steps back a little, still easy to
+ * read, and what ran in it sleeps in the corner. Only for an agent or a shell at its prompt, since a quiet dev server
  * or an open editor is still in use. The pointer lifts it (.idle-veil in
  * global.css); the caller turns it off on the tile being used.
  *
@@ -255,7 +283,6 @@ export function IdleVeil({ session, window: windowIndex, host, onScreen, off }: 
     <div className="idle-veil-card">
       {rowAgent(row) ? <LiveSessionIcon session={session} window={windowIndex} host={host} size={VEIL_ICON_SIZE} onShade /> : <SleepingTerminal />}
       <span className="idle-veil-z"><i>z</i><i>z</i><i>z</i></span>
-      <span className="idle-veil-label">idle</span>
     </div>
   </div>;
 }

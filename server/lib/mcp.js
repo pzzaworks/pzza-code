@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { sessionAgent } from "./session-agents.js";
+import { listAccounts } from "./accounts.js";
 
 // Per-framework config snippets for adding the pzzacode-mcp MCP server. The
 // server always talks to the agent of the device it runs on; an app window on
@@ -49,7 +50,7 @@ export function mcpConfigs(mcpPath) {
         label: "Zed",
         cli: false,
         config: JSON.stringify(
-          { context_servers: { "pzzacode-mcp": { command: { path: "node", args: [mcpPath] } } } },
+          { context_servers: { "pzzacode-mcp": jsonEntry } },
           null,
           2,
         ),
@@ -115,14 +116,40 @@ function cliResult(framework, via, result) {
   return { framework, ok: false, output: result.output, error: result.output || result.error || `${via} failed`, via };
 }
 
-export async function mcpInstall(framework, mcpPath, { exec = run, home = os.homedir(), env = process.env, systemDirs } = {}) {
+// Each account of these two keeps its own server list, in the folder this variable names.
+const ACCOUNT_VARIABLE = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" };
+
+// The environments to add the server in: this process's own, then one for every other account on the device.
+function accountEnvironments(framework, { home, env, accounts }) {
+  const variable = ACCOUNT_VARIABLE[framework];
+  if (!variable) return [{ env }];
+  const standard = path.join(home, `.${framework}`);
+  const own = path.resolve(env[variable] || standard);
+  return [{ env }, ...accounts().filter(({ provider, dir }) => provider === framework && path.resolve(dir) !== own).map(({ dir, label }) => {
+    const other = { ...env, [variable]: dir };
+    if (path.resolve(dir) === standard) delete other[variable];
+    return { env: other, label };
+  })];
+}
+
+export async function mcpInstall(framework, mcpPath, { exec = run, home = os.homedir(), env = process.env, systemDirs, accounts = listAccounts } = {}) {
+  const results = [];
+  for (const account of accountEnvironments(framework, { home, env, accounts })) {
+    const result = await installFor(framework, mcpPath, { exec, home, env: account.env, systemDirs });
+    if (result.missing) return result;
+    results.push(result.ok || !account.label ? result : { ...result, error: `${account.label}: ${result.error}` });
+  }
+  return results.find((result) => !result.ok) ?? results.find((result) => !result.unchanged) ?? results[0];
+}
+
+async function installFor(framework, mcpPath, { exec, home, env, systemDirs }) {
   if (Object.hasOwn(CLI_LABELS, framework)) {
     const via = `${framework} mcp add`;
     const cli = resolveCli(framework, { home, env, systemDirs });
     if (!cli) return { framework, ok: false, missing: true, via, error: `${CLI_LABELS[framework]} is not installed on this device (\`${framework}\` was not found).` };
     const add = () => exec(cli, framework === "claude"
       ? ["mcp", "add", "-s", "user", "pzzacode-mcp", "--", "node", mcpPath]
-      : ["mcp", "add", "pzzacode-mcp", "--", "node", mcpPath]);
+      : ["mcp", "add", "pzzacode-mcp", "--", "node", mcpPath], { env });
     if (framework !== "claude") {
       // `codex mcp add` and `opencode mcp add` overwrite an existing entry of
       // the same name, so a repeat or moved-app install is already idempotent.
@@ -135,7 +162,7 @@ export async function mcpInstall(framework, mcpPath, { exec = run, home = os.hom
     if (sameStdioEntry(claudeUserEntry(home, env), mcpPath)) return { framework, ok: true, via, unchanged: true };
     let result = await add();
     if (!result.ok && /already exists/i.test(result.output)) {
-      const removed = await exec(cli, ["mcp", "remove", "-s", "user", "pzzacode-mcp"]);
+      const removed = await exec(cli, ["mcp", "remove", "-s", "user", "pzzacode-mcp"], { env });
       if (!removed.ok) return cliResult(framework, via, removed);
       result = await add();
     }
@@ -161,7 +188,7 @@ const FILE_FRAMEWORKS = {
   auggie: { rel: path.join(".augment", "settings.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
   cursor: { rel: path.join(".cursor", "mcp.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
   windsurf: { rel: path.join(".codeium", "windsurf", "mcp_config.json"), keys: ["mcpServers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
-  zed: { rel: path.join(".config", "zed", "settings.json"), keys: ["context_servers"], entry: (mcpPath) => ({ command: { path: "node", args: [mcpPath] } }) },
+  zed: { rel: path.join(".config", "zed", "settings.json"), keys: ["context_servers"], entry: (mcpPath) => ({ command: "node", args: [mcpPath] }) },
 };
 
 export function installFileEntry(framework, mcpPath, home = os.homedir()) {
@@ -177,11 +204,17 @@ export function installFileEntry(framework, mcpPath, home = os.homedir()) {
     }
     let config = {};
     let original = null;
-    if (fs.existsSync(file)) {
-      original = fs.readFileSync(file, "utf8");
+    // The settings may be a link (into a dotfiles repository, say): the file it leads to is the one to change.
+    let target = file;
+    let mode = 0o600;
+    if (fs.lstatSync(file, { throwIfNoEntry: false })) {
+      if (!fs.existsSync(file)) return { framework, ok: false, manual: true, error: `${spec.rel} is a link to a missing file - copy the config manually` };
+      target = fs.realpathSync(file);
+      mode = fs.statSync(target).mode & 0o777;
+      original = fs.readFileSync(target, "utf8");
       let parsed;
       try {
-        parsed = JSON.parse(original);
+        parsed = original.trim() ? JSON.parse(original) : {};
       } catch {
         parsed = null;
       }
@@ -216,9 +249,9 @@ export function installFileEntry(framework, mcpPath, home = os.homedir()) {
         }
       }
     }
-    const temporary = `${file}.pzza-tmp-${process.pid}`;
-    fs.writeFileSync(temporary, content, { mode: 0o600 });
-    fs.renameSync(temporary, file);
+    const temporary = `${target}.pzza-tmp-${process.pid}`;
+    fs.writeFileSync(temporary, content, { mode });
+    fs.renameSync(temporary, target);
     return { framework, ok: true, via: spec.rel };
   } catch (error) {
     const message = error instanceof Error ? error.message : "could not write the client configuration";

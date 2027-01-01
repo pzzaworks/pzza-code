@@ -1,0 +1,4 @@
+.edits-count { display: inline-flex; align-items: baseline; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.edits-added { color: var(--success-foreground, var(--success)); }
+.edits-removed { color: var(--danger-foreground, var(--danger)); }
+.edits-count > :is(.edits-added, .edits-removed) + .edits-rest::before { content: "· "; color: var(--muted); }

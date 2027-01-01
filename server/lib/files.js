@@ -9,12 +9,14 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { DEVBOX, IS_CLIENT } from "./config.js";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, shOn, shQuote } from "./shell.js";
 import { cors, json, readBody } from "./http.js";
 import { denied, grantedPath, mimeType, realSafePath, refusalReason, remoteGuard, remotePath, safePath } from "./paths.js";
 
 import { FILE_MUTATION_SCRIPT } from "./file-mutations.js";
 import { terminalDropRouter } from "./terminal-drop.js";
+import { copyDeadline } from "./copy-deadline.js";
 
 const FS_ROUTES = new Set(["/fs/move", "/fs/delete", "/fs/create", "/fs/list", "/fs/stat", "/file/read", "/file/raw", "/file/write", "/paste-image"]);
 // The guarded mutation each POST route runs (see FILE_MUTATION_SCRIPT).
@@ -23,6 +25,13 @@ const MUTATION_ROUTES = new Set(["/fs/move", "/fs/delete", "/fs/create"]);
 // A device host as a request gives it: "" for this device, the ssh target for
 // another, or null when it is not one (never silently treated as this device).
 const requestHost = (value) => (value === undefined || value === "" ? "" : typeof value === "string" && SSH_TOKEN.test(value) ? value : null);
+
+// Why a folder could not be listed, in words; any other reason reads as EACCES.
+const FOLDER_ERRORS = {
+  ENOENT: "This folder does not exist.",
+  ENOTDIR: "This is a file, not a folder.",
+  EACCES: "This folder could not be read.",
+};
 
 // One item's metadata as /fs/stat answers it: type is file, dir, link (this
 // device only; another device reports what a link resolves to) or other.
@@ -114,7 +123,18 @@ function changedError(current) {
 // The 409 body the editor recognises as a changed file.
 const changedReply = (error) => ({ error: error.message, code: "changed", ...(error.sha256 ? { sha256: error.sha256 } : {}) });
 
+// Whether a link leads to a folder; a broken one leads nowhere.
+function linksToFolder(link) {
+  try { return fs.statSync(link).isDirectory(); } catch { return false; }
+}
+
+// What macOS and Linux say when a change would pass through a link, which the
+// guarded script never follows.
+const LINK_REFUSED = new Set(["Too many levels of symbolic links", "Not a directory"]);
+const THROUGH_LINK = "A folder in this path is a link or no longer a folder. Open the folder it leads to and make the change there.";
+
 const NOT_FILE = "not a file";
+const UNREACHABLE = "Could not reach the device";
 
 // Open an already resolved path only when it is a regular file. A FIFO,
 // socket or device is refused from lstat before any open, because opening a
@@ -378,7 +398,7 @@ export async function filesRouter(req, res, url) {
     const operation = url.pathname === "/fs/move" ? "move" : url.pathname === "/fs/delete" ? "delete" : body.kind === "folder" ? "mkdir" : "create";
     const command = host ? "ssh" : "python3";
     const args = host
-      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, `python3 -c ${shQuote(FILE_MUTATION_SCRIPT)}`]
+      ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, remoteShell(`exec python3 -c ${shQuote(FILE_MUTATION_SCRIPT)}`)]
       : ["-c", FILE_MUTATION_SCRIPT];
     const child = execFile(command, args, { timeout: 30_000, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
       if (error) {
@@ -390,7 +410,7 @@ export async function filesRouter(req, res, url) {
       try {
         const result = JSON.parse(stdout);
         if (!Number.isInteger(result.status) || result.status < 200 || result.status > 599) throw new Error("Invalid status");
-        return json(res, result.status, result.error ? { error: result.error } : result.result);
+        return json(res, result.status, result.error ? { error: LINK_REFUSED.has(result.error) ? THROUGH_LINK : result.error } : result.result);
       } catch {
         return json(res, 500, { error: "Invalid response from file operation" });
       }
@@ -440,15 +460,22 @@ export async function filesRouter(req, res, url) {
     const raw = url.searchParams.get("path") || "";
     const p = raw ? remotePath(raw) : null;
     if (raw && !p) return json(res, 400, { error: "invalid path" }), true;
-    const cmd = (p ? remoteGuard(p, { listOnly: true }) : `p=$(cd ~ && pwd -P); `) + `cd "$p" && pwd -P && ls -1Ap 2>/dev/null`;
+    // The second listing, after a "//" line, follows links: it tells which of
+    // them lead to a folder, but leaves broken ones out on a Mac.
+    const cmd = (p ? remoteGuard(p, { listOnly: true }) : `p=$(cd ~ && pwd -P); `) + `[ -e "$p" ] || exit 4; [ -d "$p" ] || exit 5; cd "$p" 2>/dev/null && pwd -P && ls -1Ap 2>/dev/null || exit 1; echo //; ls -1ALp 2>/dev/null; :`;
     shOn(fsHost, cmd, (err, out) => {
       if (denied(out)) return json(res, 403, { error: "outside home" });
-      if (err) return json(res, 404, { error: String(err.message || err) });
-      const [cwd, ...names] = String(out || "").split("\n");
+      if (err?.code === 255) return json(res, 502, { error: UNREACHABLE });
+      if (err?.code === 4) return json(res, 404, { error: FOLDER_ERRORS.ENOENT });
+      if (err?.code === 5) return json(res, 400, { error: FOLDER_ERRORS.ENOTDIR });
+      if (err) return json(res, 502, { error: FOLDER_ERRORS.EACCES });
+      const [listed, followed = ""] = String(out || "").split("\n//\n");
+      const [cwd, ...names] = listed.split("\n");
+      const folders = new Set(followed.split("\n").filter((n) => n.endsWith("/")));
       const entries = names
         .filter(Boolean)
         .filter((n) => n !== "./" && n !== "../")
-        .map((n) => (n.endsWith("/") ? { name: n.slice(0, -1), dir: true } : { name: n, dir: false }))
+        .map((n) => (n.endsWith("/") ? { name: n.slice(0, -1), dir: true } : folders.has(`${n}/`) ? { name: n, dir: true, link: true } : { name: n, dir: false }))
         .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
       return json(res, 200, { path: cwd, parent: path.posix.dirname(cwd), entries });
     });
@@ -458,21 +485,24 @@ export async function filesRouter(req, res, url) {
   if (url.pathname === "/file/read" && fsHost) {
     const p = remotePath(url.searchParams.get("path"));
     if (!p) return json(res, 400, { error: "invalid path" }), true;
-    // Exit 4: a FIFO, socket or device, refused before anything reads it.
+    // Exit 3: the guard refused the path. Exit 4: a FIFO, socket or device,
+    // refused before anything reads it. Exit 6: too large to open. The text of a
+    // file is never read as one of these answers.
     const cmd =
       remoteGuard(p) +
       `[ ! -e "$p" ] || [ -f "$p" ] || exit 4; ` +
-      `sz=$(wc -c < "$p" 2>/dev/null || echo 0); if [ "$sz" -gt 2097152 ]; then echo TOOLARGE; else cat "$p"; fi`;
+      `sz=$(wc -c < "$p" 2>/dev/null || echo 0); if [ "$sz" -gt 2097152 ]; then exit 6; else cat "$p"; fi`;
     execFile(
       "ssh",
-      ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", fsHost, cmd],
+      ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", fsHost, remoteShell(cmd)],
       { maxBuffer: 4 * 1024 * 1024, encoding: "buffer" },
-      (err, out) => {
-        if (denied(out)) return json(res, 403, { error: "outside home" });
+      (err, out, stderr) => {
+        if (err?.code === 3) return json(res, 403, { error: "outside home" });
         if (err?.code === 4) return json(res, 400, { error: NOT_FILE });
-        if (err) return json(res, 404, { error: String(err.message || err) });
+        if (err?.code === 6) return json(res, 200, { path: p, content: "", tooLarge: true });
+        if (err?.code === 255) return json(res, 502, { error: UNREACHABLE });
+        if (err) return json(res, 404, { error: String(stderr || "").trim() || "Not found" });
         const bytes = Buffer.isBuffer(out) ? out : Buffer.from(String(out || ""));
-        if (bytes.subarray(0, 8).toString("latin1") === "TOOLARGE") return json(res, 200, { path: p, content: "", tooLarge: true });
         const text = decodeText(bytes);
         if (text === null) return json(res, 200, { path: p, content: "", binary: true });
         return json(res, 200, { path: p, content: text, sha256: sha256Hex(bytes) });
@@ -490,16 +520,21 @@ export async function filesRouter(req, res, url) {
     const regular = `[ -f "$p" ] || exit 4; `;
     execFile(
       "ssh",
-      ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", fsHost, remoteGuard(p) + `[ ! -e "$p" ] || ${regular}printf OK`],
+      ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", fsHost, remoteShell(remoteGuard(p) + `[ ! -e "$p" ] || ${regular}printf OK`)],
       (err, out) => {
         if (denied(out)) return json(res, 403, { error: "outside home" });
         if (err?.code === 4) return json(res, 400, { error: NOT_FILE });
+        if (err?.code === 255) return json(res, 502, { error: UNREACHABLE });
         if (err || String(out || "") !== "OK") return json(res, 403, { error: "outside home" });
         cors(res);
         res.writeHead(200, { "Content-Type": mimeType(p), "Cache-Control": "no-store" });
-        const child = spawn("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", fsHost, `{ ${remoteGuard(p)}} >/dev/null; ${regular}exec cat -- "$p"`]);
-        child.stdout.pipe(res);
-        child.on("error", () => res.destroyed || res.end());
+        const child = spawn("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", fsHost, remoteShell(`{ ${remoteGuard(p)}} >/dev/null; ${regular}exec cat -- "$p"`)]);
+        // A preview that was closed ends its ssh; one that ssh could not finish is
+        // cut off instead of ending like a whole file.
+        res.on("close", () => child.kill());
+        child.stdout.pipe(res, { end: false });
+        child.on("error", () => res.destroy());
+        child.on("close", (code) => { if (code === 0) res.end(); else res.destroy(); });
       },
     );
     return true;
@@ -547,7 +582,7 @@ export async function filesRouter(req, res, url) {
         "-o",
         "ConnectTimeout=8",
         writeHost,
-        remoteGuard(rp) + remoteWriteScript(data.length, expected),
+        remoteShell(remoteGuard(rp) + remoteWriteScript(data.length, expected)),
       ]);
       // ssh that exits before reading (offline device, refused path) makes the
       // pending write fail with EPIPE; the exit code below reports it instead.
@@ -622,7 +657,8 @@ export async function filesRouter(req, res, url) {
       "Cache-Control": "no-store",
     });
     // Streams the descriptor that was checked, and closes it when done.
-    const stream = fs.createReadStream(null, { fd: descriptor, start: 0 });
+    // Never past the announced size: a file still being written may have grown.
+    const stream = fs.createReadStream(null, { fd: descriptor, start: 0, ...(st.size ? { end: st.size - 1 } : {}) });
     stream.on("error", () => res.destroyed || res.end()).pipe(res);
     res.on("close", () => stream.destroy());
     return true;
@@ -636,11 +672,11 @@ export async function filesRouter(req, res, url) {
     try {
       const entries = fs
         .readdirSync(p, { withFileTypes: true })
-        .map((e) => ({ name: e.name, dir: e.isDirectory() }))
+        .map((e) => (e.isSymbolicLink() && linksToFolder(path.join(p, e.name)) ? { name: e.name, dir: true, link: true } : { name: e.name, dir: e.isDirectory() }))
         .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1));
       return json(res, 200, { path: p, parent: path.dirname(p), entries }), true;
     } catch (e) {
-      return json(res, 404, { error: String(e.message || e) }), true;
+      return json(res, e.code === "ENOENT" ? 404 : e.code === "ENOTDIR" ? 400 : 502, { error: FOLDER_ERRORS[e.code] ?? FOLDER_ERRORS.EACCES }), true;
     }
   }
 
@@ -668,13 +704,17 @@ export async function filesRouter(req, res, url) {
         `cat >&3 && exec 3>&- && [ "$(wc -c < "$f" | tr -d ' ')" = ${buf.length} ] || exit 1; ` +
         `printf '%s' "$f"; trap - 0 HUP INT TERM`;
       const child = execFile("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes",
-        "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", host, remote],
-      { timeout: 30_000, maxBuffer: 16 * 1024 }, (error, stdout) => {
+        "-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/pzza-mux-%C", "-o", "ControlPersist=120", host, remoteShell(remote)],
+      { timeout: copyDeadline(buf.length), maxBuffer: 16 * 1024 }, (error, stdout) => {
+        if (res.destroyed) return;
+        if (error?.killed) return json(res, 504, { error: "The connection to the device is too slow for this image. Use a smaller one." });
         if (error) return json(res, 500, { error: "Could not save image on the selected device" });
         const savedPath = String(stdout || "");
         if (!savedPath.startsWith("/") || !savedPath.endsWith(`/${name}`)) return json(res, 500, { error: "Invalid image path from selected device" });
         return json(res, 200, { path: savedPath });
       });
+      // Stopped by the user: the device removes what it has of the image.
+      res.once("close", () => { if (!res.writableFinished) child.kill(); });
       child.stdin.on("error", () => {});
       child.stdin.end(buf);
       return true;

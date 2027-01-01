@@ -11,8 +11,23 @@ export function validateCommand(action, args) {
   catch (error) { throw fail(error.message); }
 }
 
-export function createAppControl({ pollMs = 15000, commandMs = 20000, staleMs = 45000 } = {}) {
+// How long a command waits while the app asks the user about it.
+export const CONFIRM_MS = 180_000;
+
+export function createAppControl({ pollMs = 15000, commandMs = 20000, staleMs = 45000, confirmMs = CONFIRM_MS } = {}) {
   const clients = new Map();
+  const asking = (client) => [...client.commands.values()].some((entry) => entry.asking);
+  // The window gets the time left rather than a clock time: the two devices'
+  // clocks may differ by more than a command lives.
+  const delivery = ({ command: { expiresAt, ...command } }) => ({ ...command, expiresIn: Math.max(0, expiresAt - Date.now()) });
+  function expire(client, entry, ms) {
+    clearTimeout(entry.timer);
+    entry.command.expiresAt = Date.now() + ms;
+    entry.timer = setTimeout(() => {
+      client.commands.delete(entry.command.id);
+      entry.reject(fail(entry.asking ? "The user did not answer the question in the app in time. Nothing was done" : "App did not acknowledge the command; it will not be replayed", 504));
+    }, ms);
+  }
   function remove(clientId, reason = "App client disconnected") {
     const client = clients.get(clientId);
     if (!client) return;
@@ -21,7 +36,8 @@ export function createAppControl({ pollMs = 15000, commandMs = 20000, staleMs = 
     clients.delete(clientId);
   }
   function cleanup() {
-    for (const [id, client] of clients) if (Date.now() - client.seen > staleMs) remove(id, "App client is offline");
+    // A window asking the user does not poll meanwhile, and is not gone.
+    for (const [id, client] of clients) if (Date.now() - client.seen > staleMs && !asking(client)) remove(id, "App client is offline");
   }
   function requireClient(clientId) {
     cleanup();
@@ -51,7 +67,7 @@ export function createAppControl({ pollMs = 15000, commandMs = 20000, staleMs = 
       client.seen = Date.now();
       if (client.poll) throw fail("A poll is already active for this client", 409);
       const next = [...client.commands.values()].find((entry) => !entry.delivered);
-      if (next) { next.delivered = true; return Promise.resolve({ command: next.command }); }
+      if (next) { next.delivered = true; return Promise.resolve({ command: delivery(next) }); }
       return new Promise((resolve) => {
         const finish = (command) => {
           clearTimeout(timer);
@@ -69,17 +85,27 @@ export function createAppControl({ pollMs = 15000, commandMs = 20000, staleMs = 
     command(clientId, action, args = {}) {
       const cleanArgs = validateCommand(action, args);
       const client = requireClient(clientId);
+      // Commands run one at a time, so this one would only wait and expire.
+      if (asking(client)) throw fail("The app is asking the user about another request. Try again once they have answered", 409);
       if (client.commands.size >= 32) throw fail("App command queue is full", 429);
-      const command = { id: randomUUID(), action, args: cleanArgs, expiresAt: Date.now() + commandMs };
+      const command = { id: randomUUID(), action, args: cleanArgs };
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          client.commands.delete(command.id);
-          reject(fail("App did not acknowledge the command; it will not be replayed", 504));
-        }, commandMs);
-        const entry = { command, resolve, reject, timer, delivered: Boolean(client.poll) };
+        const entry = { command, resolve, reject, timer: undefined, delivered: Boolean(client.poll), asking: false };
+        expire(client, entry, commandMs);
         client.commands.set(command.id, entry);
-        client.poll?.(command);
+        client.poll?.(delivery(entry));
       });
+    },
+    // The window is asking the user about a command: it then has their time to
+    // answer instead of its own few seconds. Once per command.
+    asking(clientId, id) {
+      const client = requireClient(clientId);
+      const entry = client.commands.get(id);
+      if (!entry?.delivered || entry.asking) throw fail("Unknown, expired or unowned command", 409);
+      client.seen = Date.now();
+      entry.asking = true;
+      expire(client, entry, confirmMs);
+      return { expiresIn: confirmMs };
     },
     result(clientId, id, result, error) {
       const client = requireClient(clientId);
@@ -135,6 +161,7 @@ return async function appControlRouter(req, res, url) {
       try { result = await broker.poll(url.searchParams.get("clientId"), controller.signal); }
       finally { res.off("close", abort); }
     } else if (route === "POST /app/control/command") { const data = await body(req); result = await broker.command(data.clientId, data.action, data.args); }
+    else if (route === "POST /app/control/asking") { const data = await body(req); result = broker.asking(data.clientId, data.id); }
     else if (route === "POST /app/control/result") { const data = await body(req); result = broker.result(data.clientId, data.id, data.result, data.error); }
     else if (route === "DELETE /app/control/client") { const id = url.searchParams.get("clientId"); if (!identifier(id)) throw fail("Invalid clientId"); broker.remove(id); result = { ok: true }; }
     else throw fail("Unknown app control route", 404);

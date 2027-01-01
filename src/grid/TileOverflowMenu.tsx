@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { createPortal } from "react-dom";
 import { Check, Ellipsis, type LucideIcon } from "lucide-react";
 import { useExclusiveMenu } from "../ui/menuBus";
+import { moveInMenu, useMenuFocus } from "../ui/menuKeyboard";
 
 /** A header button that can move into the tile's overflow menu when the header is too narrow for it. */
 export interface TileMenuEntry {
@@ -15,7 +16,7 @@ export interface TileMenuEntry {
 }
 
 const EDGE = 8;
-const WIDTH = 200;
+const WIDTH = 232;
 
 // The panel's position: under the button, right-aligned with it, kept inside the window.
 function panelStyle(anchor: DOMRect): CSSProperties {
@@ -34,6 +35,7 @@ export function TileOverflowMenu({ tileId, entries }: { tileId: string; entries:
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setAnchor(null), []);
   useExclusiveMenu(`tile-overflow:${tileId}`, anchor !== null, close);
+  useMenuFocus(anchor !== null, panel);
 
   useEffect(() => {
     if (!anchor) return;
@@ -63,7 +65,7 @@ export function TileOverflowMenu({ tileId, entries }: { tileId: string; entries:
       <Ellipsis size={14} />
     </button>
     {anchor ? createPortal(
-      <div ref={panel} className="menu tile-overflow-menu" role="menu" aria-label="More actions" style={panelStyle(anchor)} onMouseDown={(event) => event.stopPropagation()}>
+      <div ref={panel} className="menu tile-overflow-menu" role="menu" aria-label="More actions" tabIndex={-1} style={panelStyle(anchor)} onKeyDown={moveInMenu} onMouseDown={(event) => event.stopPropagation()}>
         {entries.map(({ label, icon: Icon, onSelect, disabled, on }) => (
           <button key={label} type="button" className="menu-item" role={on === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={on} disabled={disabled}
             onClick={(event) => {

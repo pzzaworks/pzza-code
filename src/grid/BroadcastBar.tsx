@@ -2,14 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Bot, Loader2, MessageSquareText, Radio, SendHorizontal, X } from "lucide-react";
 import { TerminalIcon } from "../icons/TerminalIcon";
 import { AgentIcon } from "../icons/AgentIcon";
-import { broadcastLine, type BroadcastResult } from "../terminal/broadcast";
-import { usePrompts } from "../state/prompts";
+import { BROADCAST_APPROVAL_APPEARED, broadcastLine, focusTileTerminal, type BroadcastResult } from "../terminal/broadcast";
+import { useStore } from "../state/store";
+import { PROMPT_TEXT_MAX, usePrompts } from "../state/prompts";
 import { registerDictationTarget, useDictation, type PreviewActivity } from "../state/dictation";
 import { DictationButton } from "../ui/Dictation";
 import { INDICATOR_DOTS } from "../terminal/dictationComposition";
 
-// Saved prompts beside the broadcast input. Picking one fills the input for
-// review; it is sent only by Enter or Send, like a typed line.
+// Saved prompts beside the broadcast input. Picking one adds it to the input
+// for review; it is sent only by Enter or Send, like a typed line.
 function PromptPicker({ onPick }: { onPick: (text: string) => void }) {
   const prompts = usePrompts((s) => s.prompts);
   const [open, setOpen] = useState(false);
@@ -48,7 +49,10 @@ function PromptPicker({ onPick }: { onPick: (text: string) => void }) {
 
 // The input grows with its text up to this many lines, then scrolls.
 const MAX_INPUT_LINES = 6;
-const MAX_INPUT_LENGTH = 4096;
+// Room for any saved prompt and what is typed around it.
+const MAX_INPUT_LENGTH = PROMPT_TEXT_MAX * 2;
+// A message left unsent when the bar closes is there again the next time.
+let unsent = "";
 // Whether dictated words need a space to stand apart from the text before
 // them: not at the start, after whitespace, or before punctuation.
 function needsSpace(before: string, words: string): boolean {
@@ -81,9 +85,12 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
   // Selection dropped below two: the dock slides away, then the parent unmounts it.
   leaving?: boolean;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(unsent);
+  useEffect(() => { unsent = text; }, [text]);
   const [sending, setSending] = useState(false);
-  const [outcome, setOutcome] = useState<{ sent: number; skipped: string[]; failed: (BroadcastResult & { name: string })[] } | null>(null);
+  const [outcome, setOutcome] = useState<{ sent: number; total: number; skipped: string[]; failed: (BroadcastResult & { name: string })[] } | null>(null);
+  // The sessions this exact message has reached: sending it again goes only to the rest.
+  const [reached, setReached] = useState<{ text: string; ids: ReadonlySet<string> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [covering, setCovering] = useState(false);
   // Words still being recognized and where they will land (the caret), shown in the field like a session shows them at its cursor.
@@ -167,6 +174,17 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
 
   const edit = (value: string) => { setText(value); setOutcome(null); setError(null); };
 
+  // The keyboard comes here with the bar: what is typed next is meant for all of
+  // them, not for the tile that had it. It goes back to that tile afterwards.
+  // Until the dock is measured it is hidden, and nothing hidden takes focus.
+  const measured = box !== null;
+  useEffect(() => {
+    if (!measured) return;
+    if (!leaving) { input.current?.focus({ preventScroll: true }); return; }
+    const { activeId } = useStore.getState();
+    if (activeId && document.activeElement === input.current) focusTileTerminal(activeId);
+  }, [leaving, measured]);
+
   // Dictation writes into the message at the caret, like typing; the words
   // still being recognized show at the caret, underlined, until they are final.
   useEffect(() => registerDictationTarget(DICTATION_TARGET, {
@@ -196,18 +214,29 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
     },
   }), []);
 
+  const got = reached?.text === text ? reached.ids : null;
+  const waiting = got ? tiles.filter((tile) => !got.has(tile.id)) : tiles;
+  const targets = waiting.length ? waiting : tiles;
   const send = async () => {
     if (sending) return;
     setError(null);
     setOutcome(null);
     setSending(true);
     try {
-      const results = await broadcastLine(tiles.map((tile) => tile.id), text, { multiline: true });
+      const results = await broadcastLine(targets.map((tile) => tile.id), text, { multiline: true });
       const named = (result: BroadcastResult) => ({ ...result, name: tiles.find((tile) => tile.id === result.tileId)?.name ?? result.tileId });
       const skipped = results.filter((result) => result.skipped).map((result) => named(result).name);
       const failed = results.filter((result) => result.error !== null && !result.skipped).map(named);
-      setOutcome({ sent: results.length - failed.length - skipped.length, skipped, failed });
-      if (!failed.length && !skipped.length) setText("");
+      setOutcome({ sent: results.length - failed.length - skipped.length, total: results.length, skipped, failed });
+      // A session whose approval prompt appeared midway has the text already, only not its Enter.
+      const landed = results.filter((result) => result.error === null || result.error === BROADCAST_APPROVAL_APPEARED);
+      if (landed.length < results.length) {
+        setReached({ text, ids: new Set([...(targets === tiles ? [] : got ?? []), ...landed.map((result) => result.tileId)]) });
+      } else {
+        setReached(null);
+        // What was typed meanwhile is the next message.
+        setText((current) => (current === text ? "" : current));
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Sending failed.");
     } finally {
@@ -218,9 +247,10 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
   const status = (): string => {
     if (error) return error;
     if (!outcome) return "";
-    const parts = [outcome.failed.length || outcome.skipped.length ? `Sent to ${outcome.sent} of ${tiles.length}.` : `Sent to ${outcome.sent} sessions.`];
+    const parts = [outcome.failed.length || outcome.skipped.length ? `Sent to ${outcome.sent} of ${outcome.total}.` : `Sent to ${outcome.sent} session${outcome.sent === 1 ? "" : "s"}.`];
     if (outcome.skipped.length) parts.push(`Skipped ${outcome.skipped.join(", ")}: waiting on an approval prompt.`);
     for (const item of outcome.failed) parts.push(`${item.name}: ${item.error}`);
+    if (targets !== tiles) parts.push(`Send again reaches only ${targets.length === 1 ? targets[0].name : `those ${targets.length}`}.`);
     return parts.join(" ");
   };
   const problem = Boolean(error || outcome?.failed.length || outcome?.skipped.length);
@@ -259,7 +289,7 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
         <button type="button" className="tile-btn broadcast-close" title="Clear selection (Esc)" aria-label="Clear selection" onClick={onClear}><X size={14} /></button>
       </div>
       <div className="broadcast-compose">
-        <PromptPicker onPick={(prompt) => { edit(prompt); input.current?.focus(); }} />
+        <PromptPicker onPick={(prompt) => { edit(text.trim() ? `${text.trimEnd()}\n${prompt}` : prompt); input.current?.focus(); }} />
         <div className="broadcast-field">
         {dictation ? (
           // The same text, invisible, so the live words sit exactly at the caret.
@@ -285,7 +315,7 @@ export function BroadcastBar({ tiles, agentTiles, onSelectAgents, onRemove, onCl
           onChange={(event) => edit(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
-            else if (event.key === "Escape") { event.preventDefault(); onClear(); }
+            else if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); onClear(); }
           }}
         />
         </div>

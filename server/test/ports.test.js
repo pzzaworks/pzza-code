@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { INTERNAL_SESSIONS, inspectPortProcesses, listPortDetails, parsePorts, portProbeRules, protectedListenerPort, stopPortContainer, terminateListener, terminateRemoteListener } from "../lib/ports.js";
+import { remoteShell } from "../lib/remote-shell.js";
+import { INTERNAL_SESSIONS, inspectPortProcesses, listPortDetails, listPorts, parsePorts, portProbeRules, protectedListenerPort, stopPortContainer, terminateListener, terminateRemoteListener } from "../lib/ports.js";
 
 test("port parser deduplicates IPv4 and IPv6 listeners", () => {
   assert.deepEqual(parsePorts("127.0.0.1:3000\n[::]:3000\n*:4100\n"), [3000, 4100]);
@@ -58,6 +60,13 @@ test("listener identity uses its actual project name, then working folder", { sk
 
 test("invalid SSH targets fail before process probing", async () => {
   await assert.rejects(listPortDetails("-oProxyCommand=bad"), /Invalid device host/);
+});
+
+test("the port list names a port that listens here, on Linux and on a Mac", { skip: !["linux", "darwin"].includes(os.platform()) }, async (t) => {
+  const server = http.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  assert.ok((await listPorts()).includes(server.address().port));
 });
 
 test("protected ports refuse termination while ordinary ports pass", () => {
@@ -125,6 +134,18 @@ test("serialized remote terminator stays self-contained and enforces the same co
   await waitForDeath(child);
 });
 
+test("a Mac process is stopped although lsof missed another one that just ended", { skip: os.platform() !== "darwin" }, async (t) => {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  t.after(() => child.kill("SIGKILL"));
+  const original = childProcess.execFileSync;
+  t.after(() => { childProcess.execFileSync = original; syncBuiltinESMExports(); });
+  childProcess.execFileSync = () => { throw Object.assign(new Error("lsof"), { status: 1, stdout: Buffer.from(`p${child.pid}\nn127.0.0.1:45871\n`) }); };
+  syncBuiltinESMExports();
+  const ended = once(child, "exit");
+  assert.deepEqual(await terminateRemoteListener(child.pid, []), { pid: child.pid, ports: [45871] });
+  assert.equal((await ended)[1], "SIGTERM");
+});
+
 test("container stop validates strictly and only ever runs stop", async () => {
   const calls = [];
   const runExec = async (command, args) => { calls.push([command, ...args]); return ""; };
@@ -137,7 +158,7 @@ test("container stop validates strictly and only ever runs stop", async () => {
     await stopPortContainer({ host: "devbox", id: "B".repeat(64), runtime: "podman" }, { runExec }),
     { id: "B".repeat(64), runtime: "podman" },
   );
-  assert.deepEqual(calls[1], ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "devbox", "podman", "stop", "B".repeat(64)]);
+  assert.deepEqual(calls[1], ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "devbox", remoteShell('exec "$1" stop "$2"', ["podman", "B".repeat(64)])]);
   for (const body of [
     { id: "short", runtime: "docker" },
     { id: "a".repeat(65), runtime: "docker" },
@@ -304,8 +325,9 @@ test("system services are told apart from developer services by owner, program a
           "p106", "cnode", "n127.0.0.1:5190",
           "p107", "cOrbStack Helper", "n127.0.0.1:6379", "n127.0.0.1:32222", "n*:4000",
           "p108", "cnode", "n*:4000",
+          "p109", "cnode", "n*:8000",
         ].join("\n");
-        if (command === "lsof" && args.includes("cwd")) return ["p100", "n/", "p101", "n/", "p102", "n/", "p103", "n/", "p104", `n${project}`, "p105", `n${project}`, "p106", "n/", "p107", `n${project}`, "p108", `n${project}`].join("\n");
+        if (command === "lsof" && args.includes("cwd")) return ["p100", "n/", "p101", "n/", "p102", "n/", "p103", "n/", "p104", `n${project}`, "p105", `n${project}`, "p106", "n/", "p107", `n${project}`, "p108", `n${project}`, "p109", "n/Volumes/Code/site"].join("\n");
         if (command === "lsof" && args.includes("txt")) return [
           "p100", "ftxt", "n/usr/libexec/rapportd", "ftxt", "n/usr/lib/dyld",
           "p101", "ftxt", "n/Users/dev/Library/Application Support/Setapp/Setapp.app/Contents/MacOS/SetappAgent",
@@ -315,8 +337,9 @@ test("system services are told apart from developer services by owner, program a
           "p106", "ftxt", "n/opt/homebrew/bin/node",
           "p107", "ftxt", "n/Applications/OrbStack.app/Contents/MacOS/OrbStack Helper",
           "p108", "ftxt", "n/opt/homebrew/bin/node",
+          "p109", "ftxt", "n/opt/homebrew/bin/node",
         ].join("\n");
-        if (command === "ps") return "  105    50 01:00 ttys001\n   50     1 02:00 ttys001\n";
+        if (command === "ps") return "  105    50 01:00 ttys001\n   50     1 02:00 ttys001\n  109    60 01:00 ttys009\n";
         if (command === "tmux") return "50\t/dev/ttys001\tShop\n";
         if (command === "docker") return containerRow("d".repeat(12), "shop-redis-1", "127.0.0.1:6379->6379/tcp", "shop", "redis");
         return "";
@@ -332,6 +355,8 @@ test("system services are told apart from developer services by owner, program a
     // Project servers, started in a session or not, stay visible.
     assert.equal(port(5173).system, false);
     assert.deepEqual({ system: port(3000).system, session: port(3000).processes[0].session }, { system: false, session: "Shop" });
+    // So does a server run in another terminal app, outside the home folder.
+    assert.equal(port(8000).system, false);
     // A protected port is a system one even when a project runs on it.
     assert.equal(port(5190).system, true);
     // A container runtime helper is a system process, but a port it publishes
@@ -360,10 +385,10 @@ test("each port is listed once with its addresses, sockets and processes merged"
     run: async (command) => command === "ss" ? [
       'LISTEN 0 511 127.0.0.1:5173 0.0.0.0:* users:(("node",pid=300,fd=20))',
       'LISTEN 0 511 [::1]:5173 [::]:* users:(("node",pid=300,fd=21),("node",pid=300,fd=22))',
+      'LISTEN 0 100 [::ffff:127.0.0.1]:8080 *:* users:(("java",pid=301,fd=9))',
     ].join("\n") : "",
   });
-  assert.equal(linux.length, 1);
-  assert.deepEqual([linux[0].port, linux[0].scope, linux[0].processes.length], [5173, "local", 1]);
+  assert.deepEqual(linux.map(({ port, scope, processes }) => [port, scope, processes.length]), [[5173, "local", 1], [8080, "local", 1]]);
 });
 
 test("the serialized probe carries the protected ports to the source device", async () => {

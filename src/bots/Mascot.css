@@ -2,12 +2,12 @@
    eyes read line after line and the whole shape goes about it in its own way.
    When it needs you it jumps and looks up; asleep it breathes, and nods off.
    Only the transforms of whole layers move, and distances are parts of the
-   48-unit sheet. The eyes are the color behind the shape; a stage is dark in
-   every theme. */
+   48-unit sheet. The eyes are the color behind the shape; a picture of a new
+   version is dark in every theme. */
 .mascot { color: var(--mascot-ground, var(--opaque-surface, var(--opaque-bg, var(--bg)))); }
-.sw-stage { --mascot-ground: #0b0d11; }
+.wn-picture { --mascot-ground: #0b0d11; }
 /* White where the ground is dark; on a light one it would not be there at all. */
-.mascot, :root[data-appearance="light"] .sw-stage .mascot { --mascot-plain: #fff; }
+.mascot, :root[data-appearance="light"] .wn-picture .mascot { --mascot-plain: #fff; }
 :root[data-appearance="light"] .mascot { --mascot-plain: #23262d; }
 .mascot svg { overflow: visible; }
 .live-icon.is-idle > .icon-layers.mascot { opacity: 1; }

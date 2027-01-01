@@ -1,5 +1,6 @@
 import { createElement, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { ErrorBoundary, SurfaceLoadError, type ErrorBoundaryVariant } from "./ui/ErrorBoundary";
+import { holdTyping } from "./ui/holdTyping";
 
 // A component whose code loads on first use, from its own chunk. preload()
 // starts that load early (on intent, at startup when the first window needs it,
@@ -58,10 +59,15 @@ export function lazySurface<P extends object>(load: () => Promise<ComponentType<
   });
 }
 
-/** Runs `show` now when every surface is loaded, otherwise as soon as they are, so what it opens never renders a fallback. */
-export function whenLoaded(surfaces: readonly LazySurface<never>[], show: () => void): void {
-  if (surfaces.every((surface) => surface.isLoaded())) show();
-  else void Promise.all(surfaces.map((surface) => surface.preload())).then(show);
+/**
+ * Runs `show` now when every surface is loaded, otherwise as soon as they are,
+ * so what it opens never renders a fallback. Keys typed meanwhile wait for it,
+ * except when nobody asked (`unasked`) and they are still meant for the terminal.
+ */
+export function whenLoaded(surfaces: readonly LazySurface<never>[], show: () => void, { unasked = false } = {}): void {
+  if (surfaces.every((surface) => surface.isLoaded())) { show(); return; }
+  const release = unasked ? undefined : holdTyping();
+  void Promise.all(surfaces.map((surface) => surface.preload())).then(show).finally(release);
 }
 
 /**

@@ -97,7 +97,9 @@ function CandidateWatch({ task, candidate }: { task: Task; candidate: TaskCandid
   const activity = useSessionActivity(candidate.session, undefined, host);
   const agentRunning = activity ? rowAgent(activity) !== undefined : undefined;
   const pending = usePermissionPrompts((state) => !!state.pending[candidate.tileId]);
-  const bellAt = useTaskLive((state) => state.bells[candidate.tileId]);
+  // A chain's steps share one tile: the bell that ended a step says nothing about the next one.
+  const stepStartedAt = task.chain?.steps.find((step) => step.status === "running")?.startedAt ?? 0;
+  const bellAt = useTaskLive((state) => { const at = state.bells[candidate.tileId]; return at !== undefined && at >= stepStartedAt ? at : undefined; });
   const refreshNonce = useTaskLive((state) => state.refresh[candidate.id] ?? 0);
   const output = useOutputActivity(host, candidate.session, undefined, tileOpen && !landed);
   // The first reading counts as movement for the idle clock (a tile that never moves reads idle IDLE_MS later).

@@ -15,9 +15,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { STATE_DIR } from "./config.js";
-import { deviceEnv, shQuote } from "./shell.js";
+import { remoteShell } from "./remote-shell.js";
+import { deviceEnv } from "./shell.js";
 
-export const FILES_LIMITS = { paths: 20, length: 1024 };
+export const FILES_LIMITS = { paths: 20, reads: 10, length: 1024 };
 const KEPT_DAYS = 7;
 const DAY_MS = 86400000;
 const LIST_BYTES = 16 * 1024 * 1024;
@@ -43,6 +44,18 @@ export function readBotFiles(value, home = os.homedir()) {
   });
   return [...new Set(paths)].filter(item => !paths.some(other => item.startsWith(`${other}/`)));
 }
+
+/** The files and folders that go with a bot's system prompt. */
+export function readBotReads(value, home = os.homedir()) {
+  if (Array.isArray(value) && value.length > FILES_LIMITS.reads) throw new BotFilesError(`A system prompt can have at most ${FILES_LIMITS.reads} files and folders.`);
+  return readBotFiles(value, home);
+}
+
+/** All that has to be on a bot's device: what it takes along and what its system prompt comes with. */
+export const carriedFiles = ({ files = [], reads = [] }) => {
+  const all = [...new Set([...files, ...reads])];
+  return all.filter(item => !all.some(other => item.startsWith(`${other}/`)));
+};
 
 /** A text with this device's home folder written as "~", so its paths hold on another device too. */
 export function portablePaths(text, home = os.homedir()) {
@@ -94,7 +107,7 @@ function run(command, args, { host, input, signal, start = spawn }) {
   });
 }
 
-const onDevice = (host, script, args, options) => run("ssh", [...SSH, "--", host, ["sh", "-c", script, "pzza-files", ...args].map(shQuote).join(" ")], { host, ...options });
+const onDevice = (host, script, args, options) => run("ssh", [...SSH, "--", host, remoteShell(script, args)], { host, ...options });
 
 async function rsync(args, files, options) {
   const { code, said } = await run("rsync", [...args, "--from0", "--files-from=-", "-e", `ssh ${SSH.join(" ")}`, ...options.ends], { ...options, input: files.map(file => `${file}\0`).join("") });
@@ -134,10 +147,14 @@ export async function takeAlong(host, id, files, options = {}) {
 }
 
 /** The size of each file or folder in KB, null for one that takes too long to add up or is gone. */
+function kindOf(file) {
+  const found = fs.statSync(file, { throwIfNoEntry: false });
+  return found ? (found.isDirectory() ? { folder: true } : {}) : { gone: true };
+}
 export function sizesOf(files, { home = os.homedir(), start = spawn, limitMs = 6000 } = {}) {
   return Promise.all(files.map(async file => {
     const { stdout } = await run("du", ["-sk", path.join(home, file.slice(2))], { host: "", start, signal: AbortSignal.timeout(limitMs) }).catch(() => ({ stdout: "" }));
     const kb = Number.parseInt(stdout.toString(), 10);
-    return { path: file, kb: Number.isFinite(kb) ? kb : null };
+    return { path: file, kb: Number.isFinite(kb) ? kb : null, ...kindOf(path.join(home, file.slice(2))) };
   }));
 }

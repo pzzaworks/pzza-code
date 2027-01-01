@@ -67,6 +67,15 @@ export function searchTerminalsShortcut(event: KeyboardEvent): boolean {
   return modifier && event.shiftKey && !event.altKey && event.code === "KeyF" && !event.isComposing;
 }
 
+export const TILE_PART_SHORTCUT = { label: IS_MAC ? "⌘E" : "Ctrl Shift E", keys: IS_MAC ? "Meta+E" : "Control+Shift+E" };
+
+// Cmd+E goes between a tile's terminal and the rest of the tile. Off macOS
+// Ctrl+E is the shell's end of line, so it takes Shift as well.
+export function tilePartShortcut(event: KeyboardEvent): boolean {
+  const held = IS_MAC ? event.metaKey && !event.ctrlKey && !event.shiftKey : event.ctrlKey && !event.metaKey && event.shiftKey;
+  return held && !event.altKey && event.code === "KeyE" && !event.isComposing;
+}
+
 export const TASKS_SHORTCUT = { label: IS_MAC ? "⇧⌘T" : "Ctrl Shift T", keys: IS_MAC ? "Meta+Shift+T" : "Control+Shift+T" };
 
 export const BOTS_SHORTCUT = { label: IS_MAC ? "⇧⌘B" : "Ctrl Shift B", keys: IS_MAC ? "Meta+Shift+B" : "Control+Shift+B" };

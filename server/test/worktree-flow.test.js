@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { remoteScript } from "./fixtures/remote-script.js";
 import { createDeviceSession } from "../lib/session-create.js";
 import {
   approveWorktreeSetup, normalizeWorktreeConfig, saveWorktreeSetup, setupCommandLine, validateSetupSaveRequest, worktreeSetup,
@@ -42,6 +43,8 @@ function sessionRunner() {
 
 test("setup config accepts repository globs and one-line commands only", () => {
   assert.deepEqual(normalizeWorktreeConfig({}), { copy: null, run: [] });
+  assert.deepEqual(normalizeWorktreeConfig({ copy: ["certs/", "./keys//"] }), { copy: ["certs", "keys"], run: [] });
+  assert.throws(() => normalizeWorktreeConfig({ copy: ["/"] }));
   assert.deepEqual(normalizeWorktreeConfig({ copy: ["./.env", ".env", "config/*.json", "**/.env.local"], run: [" npm install "] }),
     { copy: [".env", "config/*.json", "**/.env.local"], run: ["npm install"] });
   for (const value of [null, [], { extra: 1 }, { copy: "x" }, { copy: ["/etc/passwd"] }, { copy: ["../up"] }, { copy: ["a/../b"] }, { copy: [".git/config"] },
@@ -83,6 +86,32 @@ test("new worktrees copy ignored .env files by default, never through links, and
   assert.deepEqual(typed, ["claude --permission-mode manual"], "no setup commands: the agent alone, in its asking mode");
 });
 
+test("a session that could not be created leaves no worktree or branch behind", { timeout: 30000 }, async (t) => {
+  const root = await tempRoot(t);
+  const repo = path.join(root, "app");
+  await makeRepo(repo);
+  await fs.mkdir(path.join(repo, ".pzzacode"));
+  await fs.writeFile(path.join(repo, ".pzzacode", "worktree.json"), JSON.stringify({ copy: ["notes.txt"] }));
+  await git(repo, "add", ".pzzacode");
+  await git(repo, "commit", "-qm", "init");
+  // Copied, and not ignored: git calls a worktree with it changed.
+  await fs.writeFile(path.join(repo, "notes.txt"), "notes\n");
+  let taken = true;
+  // The name is taken in the terminal service, which only its answer tells.
+  const run = (command, args, options, callback) => (command === "/bin/sh" ? execFile(command, args, options, callback)
+    : args.includes("has-session") ? callback(taken ? null : new Error("no session"), "")
+    : { stdin: { on() {}, end() { callback(null, JSON.stringify(taken ? { ok: false, status: 503, error: "taken" } : { ok: true })); } } });
+  const create = (extra) => createDeviceSession({ name: "work", cwd: repo, worktree: true, ...extra }, run, { approvalsFile: path.join(root, "approvals.json") });
+  for (const extra of [{}, { base: "main" }]) {
+    await assert.rejects(create(extra), { status: 409, message: /already runs on this device/ });
+    assert.equal((await git(repo, "worktree", "list")).trim().split("\n").length, 1);
+    assert.equal(await git(repo, "branch", "--list", "pzza/*"), "");
+    await assert.rejects(fs.stat(path.join(root, "app.worktrees")), { code: "ENOENT" });
+  }
+  taken = false;
+  assert.equal((await create()).cwd, path.join(root, "app.worktrees", "work"), "the name works once it is free");
+});
+
 test("on another device the copy step is one ssh call with quoted positional arguments", async (t) => {
   const root = await tempRoot(t);
   const calls = [];
@@ -95,8 +124,7 @@ test("on another device the copy step is one ssh call with quoted positional arg
   const result = await createDeviceSession({ name: "api", host: "devbox", cwd: "/srv/app 'x'", worktree: true }, run, { approvalsFile: path.join(root, "approvals.json") });
   assert.deepEqual(result.setup, { copied: [".env"], skipped: [], run: [], unapproved: false, error: null });
   assert.equal(calls[1].command, "ssh");
-  assert.ok(calls[1].script.startsWith("'sh' '-c' '"));
-  assert.ok(calls[1].script.endsWith("'pzza-worktree-setup' '/srv/app '\\''x'\\''' '/srv/app.worktrees/api' 'ignored' '.env*'"));
+  assert.ok(remoteScript(calls[1].script).startsWith("set -- '/srv/app '\\''x'\\''' '/srv/app.worktrees/api' 'ignored' '.env*'\n"));
 });
 
 test("configured setup copies listed files and runs approved commands before the agent, stopping on failure", { timeout: 40000 }, async (t) => {
@@ -222,7 +250,7 @@ test("worktree info tells a linked worktree from the main checkout", { timeout: 
   assert.equal((await worktreeInfo({ host: "devbox", path: worktree }, { execImpl })).linked, true);
   assert.equal(calls[0].cmd, "ssh");
   assert.ok(calls[0].args.includes("devbox"));
-  assert.ok(calls[0].args.at(-1).endsWith(`'pzza-git' '${worktree}'`));
+  assert.ok(remoteScript(calls[0].args.at(-1)).startsWith(`set -- '${worktree}'\n`));
 });
 
 test("open PR pushes the branch and runs gh pr create --fill, falling back to the compare page", { timeout: 40000 }, async (t) => {
@@ -286,10 +314,30 @@ test("merge runs in the main checkout only when both are clean and it is on the 
   await fs.writeFile(path.join(main, "a.txt"), "one\ntwo from main\nthree\n");
   await git(main, "commit", "-qam", "Main edit");
   const head = await git(main, "rev-parse", "HEAD");
-  await assert.rejects(mergeWorktreeBranch({ host: "", path: other, branch: "pzza/clash", base: "main" }), { status: 409, message: /stopped on conflicts in a\.txt\. The merge was aborted/ });
+  await assert.rejects(mergeWorktreeBranch({ host: "", path: other, branch: "pzza/clash", base: "main" }), { status: 409, message: /stopped on conflicts in a\.txt\. The merge was aborted/, conflicts: ["a.txt"] });
   assert.equal(await git(main, "rev-parse", "HEAD"), head);
   assert.equal(await git(main, "status", "--porcelain"), "");
   await assert.rejects(git(main, "rev-parse", "-q", "--verify", "MERGE_HEAD"));
+});
+
+test("a merge a hook stops says so, and a tag with the branch's name does not get in the way", { timeout: 40000 }, async (t) => {
+  const { main, worktree } = await landingRepos(t);
+  const merge = () => mergeWorktreeBranch({ host: "", path: worktree, branch: "pzza/feature", base: "main" });
+  await git(main, "tag", "pzza/feature", "main");
+  const head = await git(main, "rev-parse", "HEAD");
+  const hooks = path.join(main, ".git", "hooks");
+  await fs.mkdir(hooks, { recursive: true });
+  await git(main, "config", "core.hooksPath", hooks);
+  await fs.writeFile(path.join(hooks, "pre-merge-commit"), "#!/bin/sh\necho 'lint failed in b.txt' >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(merge(), { status: 409, message: /^The merge commit was refused: lint failed in b\.txt\. The merge was aborted, so main is unchanged\.$/ });
+  assert.equal(await git(main, "rev-parse", "HEAD"), head);
+  assert.equal(await git(main, "status", "--porcelain"), "");
+  await fs.rm(path.join(hooks, "pre-merge-commit"));
+
+  assert.deepEqual(await worktreeInfo({ host: "", path: worktree }).then(({ branch, base }) => ({ branch, base })), { branch: "pzza/feature", base: "main" });
+  assert.equal((await merge()).merged, true);
+  assert.equal(await git(main, "log", "-1", "--format=%s"), "Merge branch 'pzza/feature'");
+  assert.equal(await fs.readFile(path.join(main, "b.txt"), "utf8"), "feature\n");
 });
 
 test("land requests validate branches, and helpers build compare pages and clean messages", () => {
@@ -303,4 +351,5 @@ test("land requests validate branches, and helpers build compare pages and clean
   assert.equal(compareWebUrl("/srv/git/app.git", "pzza/x", "main"), null);
   assert.equal(pullRequestUrl("Creating...\nhttps://github.com/a/b/pull/3\n"), "https://github.com/a/b/pull/3");
   assert.equal(gitMessage("fatal: unable to access 'https://user:tok3n@github.com/a/b/': denied\n"), "unable to access 'https://github.com/a/b/': denied");
+  assert.equal(gitMessage("\x1b[31m✖\x1b[39m lint failed\x1b(B\x1b[m\n"), "✖ lint failed");
 });

@@ -28,7 +28,7 @@ export function MascotPicker({ value, color, agent, onChange }: { value: BotMasc
         return (
           <button key={mascot} type="button" role="radio" aria-checked={mascot === value} aria-label={name} title={name} tabIndex={mascot === value ? 0 : -1}
             className={`mascot-pick ${mascot === value ? "on" : ""}`} onClick={() => onChange(mascot)} onPointerEnter={() => setNear(mascot)} onPointerLeave={() => setNear(null)}>
-            <BotFace agent={agent} mascot={mascot} color={color} mood={near === mascot ? "working" : "awake"} size={mascot === "agent" ? 34 : 44} />
+            <BotFace agent={agent} mascot={mascot} color={color} mood={near === mascot ? "working" : "awake"} size={mascot === "agent" ? 26 : 34} />
           </button>
         );
       })}

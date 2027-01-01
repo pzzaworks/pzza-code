@@ -1,9 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { useModalFocus } from "../ui/Modal";
-import { useDraggableDialog } from "../ui/useDraggableDialog";
+import { HubModal } from "../ui/HubModal";
 import { registerAppControlHandler, registerAppControlState } from "../appControlRuntime";
-import { createPortal } from "react-dom";
-import { Info, ChevronDown, Bell, Blocks, CircleQuestionMark, HardDrive, MessageSquare, Settings, ShieldCheck, X } from "lucide-react";
+import { Info, ChevronDown, Bell, Blocks, CircleQuestionMark, HardDrive, MessageSquare, Settings, ShieldCheck, Volume2 } from "lucide-react";
 import {
   devicePageId, devicePageSection, generalSections, isDeviceSection, securitySections, syncSections,
   type DeviceFocus, type DeviceLinkSection, type DevicePageSection, type GeneralSection, type SecuritySection, type SyncSection,
@@ -19,16 +17,20 @@ import { Segmented } from "../ui/Segmented";
 import { HELP_SECTIONS, isHelpTopic, type HelpTopic, type HelpRequest } from "./helpTopics";
 import { About, AllDevicesSettings, DeviceLiveSettings, DeviceSettingsPage, HelpContent, HelpNav, McpMenu, ProjectsMenu, SETTINGS_PAGES, SettingsMenu, SetupSettings } from "../lazySurfaces";
 import { useSurfacesLoaded } from "../lazySurface";
+import { SoundSettings } from "../sound/SoundSettings";
 import { NotificationsSettings } from "./Notifications";
 // Styles of the pages that load later (see lazySurfaces), kept in the main
 // stylesheet in their original cascade order.
 import "../ui/Slider.css";
 import "../ui/Segmented.css";
+import { revealSetting, SettingsSearch } from "./SettingsSearch";
+import type { SettingsEntry } from "./settingsIndex";
 import "./SettingsHub.css";
 
 const sections = [
   { id: "general", label: "General", icon: Settings },
   { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "sounds", label: "Sounds", icon: Volume2 },
   { id: "quick-chat", label: "Quick Chat", icon: MessageSquare },
   { id: "devices", label: "Devices", icon: HardDrive },
   { id: "mcp", label: "Connections", icon: Blocks },
@@ -166,26 +168,46 @@ export function SettingsHub({ open, section, onSectionChange, onOpen, onClose, s
   // preloadWhenIdle), so it never opens on an empty page.
   const pagesReady = useSurfacesLoaded(SETTINGS_PAGES, open);
   const shown = open && pagesReady;
-  useModalFocus(shown, dialog, onClose);
-  useDraggableDialog(shown, dialog);
   useEffect(() => {
     // Device pages show their part of the last scan, so the one Project sync instance starts with them.
     if ((open && (view?.page === "sync" || view?.page === "device")) || syncRequest > 0) setSyncVisited(true);
     if (open && section === "mcp") setMcpVisited(true);
   }, [open, section, view?.page, syncRequest]);
 
+  const [query, setQuery] = useState("");
+  useEffect(() => { if (!open) setQuery(""); }, [open]);
+  /** The row to show once its page is drawn: a page's rows can come a moment after it opens. */
+  const [wanted, setWanted] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let tries = 0;
+    let frame = 0;
+    const look = () => { if ((dialog.current && revealSetting(dialog.current, wanted)) || ++tries > 60) setWanted(null); else frame = requestAnimationFrame(look); };
+    frame = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(frame);
+  }, [wanted]);
+  const openFound = (entry: SettingsEntry) => {
+    if (entry.section === "general") setGeneralSection(entry.page);
+    if (entry.section === "security") setSecuritySection(entry.page);
+    if (entry.section === "notifications") setNotificationPage(entry.page);
+    setFolded(false);
+    onSectionChange(entry.section);
+    setWanted(entry.row ? entry.label : null);
+  };
+  // Pages that bring no heading of their own get one here.
+  const pageTitle = section === "general" ? generalSections.find((item) => item.id === generalSection)?.label
+    : section === "security" ? securityPages.find((item) => item.id === securityPage)?.label
+      : section === "notifications" ? (notificationPage === "activity" ? "Activity" : "Notification preferences")
+        : section === "sounds" ? "Sounds" : section === "quick-chat" ? "Quick Chat" : section === "mcp" ? "Connections" : undefined;
+
   if (!shown && !syncVisited && !mcpVisited && syncRequest === 0) return null;
   const syncShown = shown && view?.page === "sync";
-  return createPortal(
-    <div className="modal-backdrop pzza-portal settings-hub-backdrop" hidden={!shown} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="modal settings-hub" role="dialog" aria-modal="true" aria-labelledby="settings-hub-title" ref={dialog} tabIndex={-1}>
-        <div className="modal-head">
-          <span className="modal-title" id="settings-hub-title"><Settings size={16} /> Settings</span>
-          <button type="button" className="dismiss-btn" aria-label="Close Settings" onClick={onClose}><X size={16} /></button>
-        </div>
+  return (
+    <HubModal open={shown} onClose={onClose} title="Settings" icon={Settings} keepMounted dialogRef={dialog} className="settings-hub">
         <div className="settings-hub-layout">
           <nav className="settings-hub-nav" aria-label="Settings sections">
-            {sections.map(({ id, label, icon: Icon }) => {
+            <SettingsSearch query={query} onQuery={setQuery} onPick={openFound} />
+            {query.trim() ? null : sections.map(({ id, label, icon: Icon }) => {
               const active = parentSection === id;
               const hasChildren = ["general", "security", "notifications", "devices", "help"].includes(id);
               const expanded = active && !folded;
@@ -201,8 +223,10 @@ export function SettingsHub({ open, section, onSectionChange, onOpen, onClose, s
           </nav>
           <div className="settings-hub-main">
             <div className="settings-hub-content" hidden={shown && section === "help"}>
+              {shown && pageTitle ? <h2 className="settings-page-title">{pageTitle}</h2> : null}
               {shown && section === "general" ? <SettingsMenu section={generalSection} /> : null}
               {shown && section === "notifications" ? <NotificationsSettings page={notificationPage} /> : null}
+              {shown && section === "sounds" ? <SoundSettings /> : null}
               {shown && section === "security" ? <SetupSettings page={securityPage} /> : null}
               {shown && section === "quick-chat" ? <QuickChatSettings /> : null}
               {shown && view?.page === "all" ? <AllDevicesSettings active={shown} onOpenDevice={(deviceId) => onSectionChange(devicePageSection(deviceId))} /> : null}
@@ -227,8 +251,7 @@ export function SettingsHub({ open, section, onSectionChange, onOpen, onClose, s
             {shown && section === "help" ? <div className="help-hub-content"><HelpContent topic={helpTopic} request={helpRequest} onNavigate={setHelpTopic} /></div> : null}
           </div>
         </div>
-      </div>
-    </div>, document.body,
+    </HubModal>
   );
 }
 

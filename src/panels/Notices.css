@@ -1,4 +1,4 @@
-/* What a notice's card (.notification-row in global.css) adds for the agent
+/* What a notice's row (.notification-row in global.css) adds for the agent
    it comes from: its logo by the title, and under the text what can be done
    about it: Yes and No, Review changes, or the answers to its question. */
 .notification-title > .notification-agent { display: inline-flex; flex: 0 0 auto; align-self: flex-start; margin-top: 1px; font-size: 0; }
@@ -6,7 +6,7 @@
 /* One line in the panel; Settings shows all of it. */
 .latest-notifications :is(.notification-list, .notification-content) { grid-template-columns: minmax(0, 1fr); }
 .latest-notifications .notification-title > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-foot { display: grid; gap: 9px; min-width: 0; padding: 0 12px 12px; }
+.notice-foot { display: grid; gap: 9px; min-width: 0; padding: 0 14px 12px; }
 .notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .notice-btn {
   display: inline-flex;
@@ -62,10 +62,28 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.is-picked > .ask-key { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.is-picked > .ask-key { border-color: var(--primary); background: var(--primary); color: var(--primary-text); }
 .ask-label { display: grid; gap: 1px; min-width: 0; font-size: var(--fs-md); font-weight: 550; line-height: 18px; overflow-wrap: anywhere; }
 .ask-label > small { color: var(--muted); font-size: var(--fs-sm); font-weight: 400; line-height: 1.45; }
 
 @media (prefers-reduced-motion: reduce) {
   :is(.notice-btn, .ask-option) { transition: none; }
 }
+
+/* The notices read as one list: a line between them, unread ones in full
+   text color, and the age at the end of the title, where Dismiss takes its
+   place while a notice is pointed at or focused. */
+.notification-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.notification-row .notification-title > strong { flex: 1; color: var(--muted); font-weight: 500; }
+.notification-row.unread .notification-title > strong { color: var(--text); font-weight: 600; }
+.notification-title > time { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.notification-row > .notification-row-actions { opacity: 0; }
+.notification-row:is(:hover, :focus-within) > .notification-row-actions { opacity: 1; }
+.notification-row:is(:hover, :focus-within) .notification-title > time { visibility: hidden; }
+@media (hover: none) {
+  .notification-row > .notification-row-actions { opacity: 1; }
+  .notification-row .notification-title > time { margin-right: 30px; visibility: visible; }
+}
+.latest-notifications > .btn { justify-content: center; width: 100%; height: 38px; border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: transparent; }
+.latest-notifications > .btn:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.latest-notifications .notification-list > .set-note { margin: 0; padding: 22px 14px; }

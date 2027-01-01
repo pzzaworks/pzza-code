@@ -5,6 +5,7 @@
 // delivering typed input.
 import { execFile } from "node:child_process";
 import { DEVBOX, IS_CLIENT } from "./config.js";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, deviceEnv, shQuote } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 
@@ -13,6 +14,9 @@ const SESSION_MAX_LENGTH = 256;
 // command in an approval prompt that starts above the screen.
 export const PANE_HISTORY_ROWS = 300;
 const PANE_OUTPUT_BYTES = 2 * 1024 * 1024;
+// How far back a search reads, and what that may weigh.
+export const SEARCH_HISTORY_ROWS = 10_000;
+const HISTORY_OUTPUT_BYTES = 32 * 1024 * 1024;
 
 export class PaneModeRequestError extends Error {}
 
@@ -73,6 +77,28 @@ export function paneLines({ name, window, host }) {
   });
 }
 
+// What a search reads, in one go so the parts line up: the history's size and
+// the visible rows, then the rows as they are wrapped on screen, then the same
+// text with wrapped rows joined. The app works out which rows a line spans.
+export function paneHistoryCommand(name, window, host) {
+  const target = shQuote(paneTarget(name, window));
+  const tmux = host ? tmuxCommand(host) : `${tmuxCommand(host)} -u`;
+  const capture = flag => `capture-pane -p ${flag} -S -${SEARCH_HISTORY_ROWS} -t ${target}`;
+  return `${tmux} display-message -p -t ${target} ${shQuote("#{history_size}\t#{pane_height}")} \\; ${capture("-N")} \\; ${capture("-J")}`;
+}
+
+// Resolves { text }: that output as it is.
+export function paneHistory({ name, window, host }) {
+  const targetHost = paneHost(host);
+  const command = paneHistoryCommand(name, window, targetHost);
+  return new Promise((resolve, reject) => {
+    runOnPaneHost(targetHost, command, (error, stdout) => {
+      if (error) return reject(new Error("Could not read the terminal history on this device"));
+      resolve({ text: String(stdout) });
+    }, { timeout: 10_000, maxBuffer: HISTORY_OUTPUT_BYTES });
+  });
+}
+
 // The pane's device: this one, or the dev box a client build reaches.
 function paneHost(host) {
   return host === undefined ? (IS_CLIENT ? DEVBOX : "") : host;
@@ -80,12 +106,12 @@ function paneHost(host) {
 
 // Runs one tmux command line on the pane's device, bounded tightly: typed
 // input and approval answers wait on it.
-function runOnPaneHost(targetHost, command, callback) {
+function runOnPaneHost(targetHost, command, callback, limits = {}) {
   const executable = targetHost ? "ssh" : "sh";
   const args = targetHost
-    ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "StrictHostKeyChecking=yes", targetHost, command]
+    ? ["-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "StrictHostKeyChecking=yes", targetHost, remoteShell(command)]
     : ["-c", command];
-  execFile(executable, args, { timeout: 5000, maxBuffer: PANE_OUTPUT_BYTES, env: deviceEnv(targetHost) }, callback);
+  execFile(executable, args, { timeout: 5000, maxBuffer: PANE_OUTPUT_BYTES, ...limits, env: deviceEnv(targetHost) }, callback);
 }
 
 // Resolves { inMode }: whether the pane is in a mode now. Leaving reports

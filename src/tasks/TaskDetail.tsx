@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Check, Copy } from "lucide-react";
+import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useStore } from "../state/store";
 import { deviceNameFor } from "../devices";
 import { compactPath } from "../grid/compactPath";
@@ -10,13 +10,13 @@ import { elapsedLabel, TASK_COLUMNS } from "./taskStatus";
 import { useTasks, useTasksUi, type ChainStep, type Task, type TaskCandidate } from "./taskStore";
 import { checkIsCurrent, spotlightCandidate } from "./taskActions";
 import { chainSummary, currentStep, ROLE_LABEL, ROLE_VERB } from "./taskChain";
-import { CheckChip, PrChip, StatusDot, agentName, candidateSummary, modeName, phaseTone, primaryCandidate, shortReason, useNow } from "./TaskParts";
+import { CheckChip, PrChip, StatusDot, attemptName, candidateSummary, modeName, phaseTone, primaryCandidate, shortReason } from "./TaskParts";
+import { useNow } from "../ui/useNow";
 import { LandPanel, type LandHost } from "./TaskLand";
 import { CommitDialog, DiscardDialog, type DiscardRequest } from "./TaskDialogs";
 import { TaskChanges } from "./TaskChanges";
 import { sessionAgent, sessionAgentMode } from "../../server/lib/session-agents.js";
 import { BotFace, type BotMood } from "../bots/BotFace";
-import { SplitStage } from "../ui/SplitStage";
 import "../grid/Checkpoints.css";
 
 // One task in the Tasks window: its name, state, where it works and the prompt
@@ -65,29 +65,31 @@ export function TaskDetail({ task, candidateId, stepIndex, follow }: { task: Tas
   return (
     <>
       <div className="cp">
-        <SplitStage seed={task.createdAt % 97} className="tw-stage is-task" back={{ label: "All tasks", run: () => useTasksUi.getState().go({ kind: "list" }) }}>
-          <div className="tw-cast">{cast.map((item) => <BotFace key={item.key} agent={item.agent} mood={item.mood} size={cast.length > 3 ? 30 : cast.length > 1 ? 38 : 52} />)}</div>
-          <div className="sw-stage-who">
+        <header className="tw-head">
+          <button type="button" className="icon-btn sw-back" aria-label="All tasks" title="All tasks" onClick={() => useTasksUi.getState().go({ kind: "list" })}><ArrowLeft size={15} aria-hidden="true" /></button>
+          <div className="tw-cast">{cast.map((item) => <BotFace key={item.key} agent={item.agent} mood={item.mood} size={cast.length > 1 ? 26 : 34} />)}</div>
+          <div className="tw-head-who">
           <h2><TitleField task={task} className="cp-detail-title task-window-title" /></h2>
           <div className="cp-detail-meta">
-            <span>{mode}</span>
-            <span className="cp-detail-agent"><StatusDot tone={chain ? column : task.candidates.length > 1 ? column : phaseTone(selectedLive.phase)} live={column === "working"} />{state}</span>
+            {alone && task.mode !== "parallel" ? null : <span>{mode}</span>}
+            {/* One agent's own line below says how it stands. */}
+            {alone ? null : <span className="cp-detail-agent"><StatusDot tone={column} live={column === "working"} />{state}</span>}
             <span title={task.repo}>{compactPath(task.repo)}</span>
             <span>from <code className="cp-detail-branch">{task.base}</code></span>
             {deviceCount > 1 ? <span>{deviceNameFor(devices, task.host || undefined)}</span> : null}
             <time dateTime={new Date(task.createdAt).toISOString()} title={new Date(task.createdAt).toLocaleString()}>started {elapsedLabel(now - task.createdAt)} ago</time>
           </div>
           </div>
-        </SplitStage>
+        </header>
         <Prompt task={task} />
         <div className={`cp-layout ${alone ? "is-alone" : ""}`}>
           {alone ? null : chain ? <Steps task={task} selected={step} /> : <Attempts task={task} selected={candidate} live={live} now={now} />}
-          <section className="cp-detail" aria-label={chain ? `Step ${step + 1}` : agentName(candidate)}>
+          <section className="cp-detail" aria-label={chain ? `Step ${step + 1}` : attemptName(task, candidate)}>
             <header className="cp-detail-head">
               {chain ? <StepHead step={chain.steps[step]} index={step} total={chain.steps.length} /> : (
                 <>
                   <div className="cp-detail-heading">
-                    <h3 className="cp-detail-title">{agentName(candidate)}</h3>
+                    <h3 className="cp-detail-title">{attemptName(task, candidate)}</h3>
                     <span className="cp-detail-id">{modeName(candidate)}</span>
                   </div>
                   <AttemptMeta candidate={candidate} live={selectedLive} now={now} />
@@ -164,10 +166,12 @@ function StepHead({ step, index, total }: { step: ChainStep; index: number; tota
 /** A race's attempts (or the one agent of a task), as the Checkpoints timeline lists checkpoints. */
 function Attempts({ task, selected, live, now }: { task: Task; selected: TaskCandidate; live: Record<string, CandidateLive>; now: number }) {
   const items = useRef(new Map<string, HTMLDivElement>());
+  // In a narrow window the strip scrolls: the one shown below stays in sight.
+  useEffect(() => { items.current.get(selected.id)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [selected.id]);
   const choose = (candidate: TaskCandidate) => useTasksUi.getState().go({ kind: "task", taskId: task.id, candidateId: candidate.id });
   const move = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
     const count = task.candidates.length;
-    const next = event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
+    const next = (event.key === "ArrowDown" || event.key === "ArrowRight") ? index + 1 : (event.key === "ArrowUp" || event.key === "ArrowLeft") ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
     if (next < 0 || next >= count || next === index) return;
     event.preventDefault();
     const target = task.candidates[next];
@@ -175,7 +179,7 @@ function Attempts({ task, selected, live, now }: { task: Task; selected: TaskCan
     choose(target);
   };
   return (
-    <div className="cp-timeline" role="listbox" aria-label="Attempts">
+    <div className="cp-timeline" role="listbox" aria-orientation="horizontal" aria-label="Attempts">
       <div className="cp-day">
         <div className="cp-day-label" aria-hidden="true">{task.candidates.length > 1 ? "Attempts" : "Agent"}</div>
         {task.candidates.map((candidate, index) => {
@@ -184,14 +188,14 @@ function Attempts({ task, selected, live, now }: { task: Task; selected: TaskCan
           const on = candidate.id === selected.id;
           return (
             <div key={candidate.id} ref={(element) => { if (element) items.current.set(candidate.id, element); else items.current.delete(candidate.id); }}
-              role="option" aria-selected={on} tabIndex={on ? 0 : -1} aria-label={`${agentName(candidate)}, ${shortReason(state)}`}
+              role="option" aria-selected={on} tabIndex={on ? 0 : -1} aria-label={`${attemptName(task, candidate)}, ${shortReason(state)}`}
               className={`cp-item${on ? " on" : ""}${index === task.candidates.length - 1 ? " is-last" : ""}${candidate.outcome === "discarded" ? " is-discarded" : ""}`}
               style={{ "--cp-i": index } as CSSProperties} onClick={() => choose(candidate)} onKeyDown={(event) => move(event, index)}>
               <span className="cp-rail" aria-hidden="true"><span className={`cp-node usage-dot task-tone-${phaseTone(state.phase)}`} /></span>
               <span className="cp-item-main">
                 <span className="cp-item-head">
                   <span className="cp-item-agent" aria-hidden="true"><AgentIcon id={candidate.agent.id} size={12} /></span>
-                  <span className="cp-item-title">{agentName(candidate)}{candidate.id === task.winnerId ? " · picked" : ""}</span>
+                  <span className="cp-item-title">{attemptName(task, candidate)}{candidate.id === task.winnerId ? " · picked" : ""}</span>
                 </span>
                 <span className="cp-item-meta" aria-hidden="true">
                   <span>{shortReason(state)}</span>
@@ -212,16 +216,18 @@ function Attempts({ task, selected, live, now }: { task: Task; selected: TaskCan
 function Steps({ task, selected }: { task: Task; selected: number }) {
   const steps = task.chain?.steps ?? [];
   const items = useRef(new Map<number, HTMLDivElement>());
+  // In a narrow window the strip scrolls: the one shown below stays in sight.
+  useEffect(() => { items.current.get(selected)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [selected]);
   const choose = (index: number) => useTasksUi.getState().go({ kind: "task", taskId: task.id, step: index });
   const move = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
-    const next = event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? steps.length - 1 : -1;
+    const next = (event.key === "ArrowDown" || event.key === "ArrowRight") ? index + 1 : (event.key === "ArrowUp" || event.key === "ArrowLeft") ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? steps.length - 1 : -1;
     if (next < 0 || next >= steps.length || next === index) return;
     event.preventDefault();
     items.current.get(next)?.focus();
     choose(next);
   };
   return (
-    <div className="cp-timeline" role="listbox" aria-label="Steps">
+    <div className="cp-timeline" role="listbox" aria-orientation="horizontal" aria-label="Steps">
       <div className="cp-day">
         <div className="cp-day-label" aria-hidden="true">Steps</div>
         {steps.map((step, index) => {
@@ -274,7 +280,7 @@ export function TitleField({ task, className = "task-title" }: { task: Task; cla
   };
   if (!editing) return <button type="button" className={className} title="Rename" onClick={() => { setValue(task.title); setEditing(true); }}>{task.title}</button>;
   return (
-    <input ref={input} className="ns-input task-title-input" value={value} maxLength={200} aria-label="Task title" onChange={(event) => setValue(event.target.value)} onBlur={save}
+    <input ref={input} className="ns-input task-title-input" value={value} maxLength={200} aria-label="Task title" data-own-escape="" onChange={(event) => setValue(event.target.value)} onBlur={save}
       onKeyDown={(event) => {
         if (event.key === "Enter") { event.preventDefault(); save(); }
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(false); }

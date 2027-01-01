@@ -158,7 +158,19 @@ export function FilePicker({
     return () => { request.current.controller?.abort(); selection.current = null; };
   }, [open, host, start, nav]);
 
-  useEffect(() => { if (editing) editRef.current?.select(); }, [editing]);
+  useEffect(() => {
+    if (!editing) return;
+    editRef.current?.focus({ preventScroll: true });
+    editRef.current?.select();
+  }, [editing]);
+
+  // A folder that was clicked is gone from the list once it opens, and the path
+  // field once it is left: the keys go back to the filter instead of nowhere.
+  useEffect(() => {
+    if (!open || editing) return;
+    const at = document.activeElement;
+    if (!at || at === document.body || at.matches("[role=dialog]")) filterRef.current?.focus({ preventScroll: true });
+  }, [open, editing, loading, dir]);
 
   const switchHost = (h: string) => {
     setCurHost(h);
@@ -291,6 +303,8 @@ export function FilePicker({
               <input
                 ref={editRef}
                 className="fp-crumb-edit"
+                aria-label="Folder path"
+                data-own-escape=""
                 value={typed}
                 spellCheck={false}
                 onChange={(e) => setTyped(e.target.value)}
@@ -432,7 +446,9 @@ export function FilePicker({
               <Loader2 size={15} className="sw-spin" /> Loading…
             </div>
           ) : error ? (
-            <div className="fp-status fp-status-err" role="alert"><span>{error}</span><button type="button" className="btn btn-sm" onClick={() => nav(request.current.path, curHost)}>Retry</button></div>
+            <div className="fp-status fp-status-err" role="alert"><span>{error}</span><button type="button" className="btn btn-sm" onClick={() => nav(request.current.path, curHost)}>Retry</button>
+              {request.current.path ? <button type="button" className="btn btn-sm" onClick={() => nav(undefined, curHost)}>Go to the home folder</button> : null}
+            </div>
           ) : shown.length === 0 ? (
             <div className="fp-status fp-empty muted">
               <FolderOpen size={22} aria-hidden="true" />
@@ -457,7 +473,8 @@ export function FilePicker({
                   type="button"
                   className={`fp-row ${i === cursor ? "fp-row-cur" : ""} ${e.name.startsWith(".") ? "fp-row-hidden" : ""}`}
                   onClick={() => openEntry(e)}
-                  onMouseEnter={() => setCursor(i)}
+                  // Only a pointer that moves picks a row, not a list that scrolls under it.
+                  onMouseMove={() => { if (i !== cursor) setCursor(i); }}
                 >
                   <Icon size={15} className={e.dir ? "fp-folder" : "fp-file"} />
                   <span className="fp-name">{e.name}</span>

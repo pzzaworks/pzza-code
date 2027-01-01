@@ -9,7 +9,7 @@ import { PERMISSIONS, PERMISSIONS_SUPPORTED, type PermissionId, type PermissionS
 import { installRequirement, refreshSetup, useSetup } from "../state/setup";
 import { makeDefaultEditor, refreshDefaultEditor, useDefaultEditor, type DefaultEditorType } from "../state/defaultEditor";
 import { fetchDoctor, SERVER_HTTP, type Doctor } from "../serverApi";
-import { IS_MAC, NEW_SESSION_SHORTCUT } from "../shortcuts";
+import { COMMAND_PALETTE_SHORTCUT, IS_MAC, NEW_SESSION_SHORTCUT } from "../shortcuts";
 import { visibleInterval } from "../visibility";
 import { HAS_TAURI } from "../tauriEnv";
 import { openUrl } from "../forward";
@@ -26,7 +26,7 @@ export type Tone = "ok" | "busy" | "action" | "fail" | "neutral";
 
 function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className={`tour-pill tour-pill-${tone}`}>
-    {tone === "busy" ? <Loader2 size={11} className="sw-spin" aria-hidden="true" /> : null}
+    {tone === "busy" ? <Loader2 size={12} className="sw-spin" aria-hidden="true" /> : tone === "ok" ? <Check size={12} aria-hidden="true" /> : null}
     {children}
   </span>;
 }
@@ -336,10 +336,7 @@ function CodingAgents({ agents }: { agents: readonly FoundAgent[] }) {
       <span className="tour-group-meta">optional · {installed.length} of {installed.length + missing.length} installed</span>
     </div>
     {installed.length ? <div className="tour-chips">
-      {installed.map(({ agent, path }) => <span key={agent.id} className="tour-chip is-found" title={path}>
-        <Check size={11} aria-hidden="true" /><AgentIcon id={agent.id} size={12} />{agent.label}
-        <span className="tour-chip-state">found</span>
-      </span>)}
+      {installed.map(({ agent, path }) => <span key={agent.id} className="tour-chip" title={path}><AgentIcon id={agent.id} size={14} />{agent.label}</span>)}
     </div> : <p className="tour-group-note">Install the CLIs you use; new sessions can start them in a folder for you.</p>}
     {missing.length ? <details className="tour-agent-missing">
       <summary>Not installed ({missing.length})</summary>
@@ -352,9 +349,10 @@ function CodingAgents({ agents }: { agents: readonly FoundAgent[] }) {
 // Shortcuts worth knowing on day one. Push to talk needs voice input, which
 // only the macOS app has.
 const SHORTCUTS: { keys: string; label: string }[] = [
-  { keys: NEW_SESSION_SHORTCUT.label, label: "New session" },
+  { keys: NEW_SESSION_SHORTCUT.label, label: "New session, a terminal or an agent" },
+  { keys: COMMAND_PALETTE_SHORTCUT.label, label: "Find any session, action or setting" },
+  { keys: IS_MAC ? "⌘J" : "Ctrl J", label: "Go to the next session waiting for you" },
   ...(IS_MAC ? [{ keys: "⌥", label: "Hold to talk, once voice input is on" }] : []),
-  { keys: IS_MAC ? "⌘J" : "Ctrl J", label: "Jump to the next tile waiting on you" },
 ];
 
 /** Whether what PzzaCode runs on is installed: Node.js and tmux on a Mac, tmux elsewhere. */
@@ -364,27 +362,24 @@ export function useRequirementsReady(): boolean {
   return PERMISSIONS_SUPPORTED ? !!status?.node && !!status.tmux : !!doctor?.tmux;
 }
 
-// Final summary: what is ready, what still needs attention, and shortcuts.
+// Final summary: shortcuts, after what still needs attention, if anything does.
 export function SetupSummary() {
   const { doctor, loading } = useDoctor();
   const status = useSetup(state => state.status);
   const busy = useSetup(state => state.busy);
   const ready = PERMISSIONS_SUPPORTED ? !!status?.node && !!status.tmux : !!doctor?.tmux;
   return <div className="tour-stack">
-    <ul className="tour-list">
-      <SetupRow icon={Laptop} label="Device agent" detail={loading ? "Checking" : doctor ? SERVER_HTTP : "Not reachable yet"}
-        pill={loading ? { tone: "busy", text: "Checking" } : doctor ? { tone: "ok", text: "Ready" } : { tone: "fail", text: "Offline" }} />
+    {doctor && ready || loading ? null : <ul className="tour-list">
+      <SetupRow icon={Laptop} label="Device agent" detail={doctor ? SERVER_HTTP : "Not reachable yet"}
+        pill={doctor ? { tone: "ok", text: "Ready" } : { tone: "fail", text: "Offline" }} />
       <SetupRow icon={TerminalIcon} label="Requirements"
         detail={ready ? (PERMISSIONS_SUPPORTED ? "Node.js and tmux are installed" : "tmux is installed")
           : busy ? "Finishing in the background" : "Some requirements are still missing"}
         pill={ready ? { tone: "ok", text: "Ready" } : busy ? { tone: "busy", text: "Installing" } : { tone: "action", text: "Needs action" }} />
+    </ul>}
+    <ul className="tour-shortcuts" aria-label="Shortcuts">
+      {SHORTCUTS.map(shortcut => <li key={shortcut.label}><kbd>{shortcut.keys}</kbd><span>{shortcut.label}</span></li>)}
     </ul>
-    <section className="tour-group" aria-label="Shortcuts">
-      <div className="tour-group-head"><span className="tour-group-title">Good to know</span></div>
-      <ul className="tour-shortcuts">
-        {SHORTCUTS.map(shortcut => <li key={shortcut.label}><kbd>{shortcut.keys}</kbd><span>{shortcut.label}</span></li>)}
-      </ul>
-    </section>
   </div>;
 }
 

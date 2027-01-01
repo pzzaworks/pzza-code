@@ -47,26 +47,27 @@ import page41 from "./pages/find.js";
 import page42 from "./pages/search.js";
 import page43 from "./pages/prompts.js";
 import page44 from "./pages/editor.js";
-import page45 from "./pages/tasks.js";
-import page46 from "./pages/best-of-n.js";
-import page47 from "./pages/quickchat.js";
-import page48 from "./pages/agent-tools.js";
-import page49 from "./pages/notifications.js";
-import page50 from "./pages/usage.js";
-import page51 from "./pages/session-usage.js";
-import page52 from "./pages/multiaccount.js";
-import page53 from "./pages/handoff.js";
-import page54 from "./pages/dictation.js";
-import page55 from "./pages/languages.js";
-import page56 from "./pages/devices.js";
-import page57 from "./pages/devices-hub.js";
-import page58 from "./pages/sync.js";
-import page59 from "./pages/ports.js";
-import page60 from "./pages/rdp.js";
-import page61 from "./pages/mcp.js";
-import page62 from "./pages/shortcuts.js";
-import page63 from "./pages/terminal-keys.js";
-import page64 from "./pages/tips.js";
+import page45 from "./pages/page.js";
+import page46 from "./pages/tasks.js";
+import page47 from "./pages/best-of-n.js";
+import page48 from "./pages/quickchat.js";
+import page49 from "./pages/agent-tools.js";
+import page50 from "./pages/notifications.js";
+import page51 from "./pages/usage.js";
+import page52 from "./pages/session-usage.js";
+import page53 from "./pages/multiaccount.js";
+import page54 from "./pages/handoff.js";
+import page55 from "./pages/dictation.js";
+import page56 from "./pages/languages.js";
+import page57 from "./pages/devices.js";
+import page58 from "./pages/devices-hub.js";
+import page59 from "./pages/sync.js";
+import page60 from "./pages/ports.js";
+import page61 from "./pages/rdp.js";
+import page62 from "./pages/mcp.js";
+import page63 from "./pages/shortcuts.js";
+import page64 from "./pages/terminal-keys.js";
+import page65 from "./pages/tips.js";
 
 /** Every page's compiled content, by its docs slug. */
 export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
@@ -115,24 +116,25 @@ export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
   "search": page42,
   "prompts": page43,
   "editor": page44,
-  "tasks": page45,
-  "best-of-n": page46,
-  "quickchat": page47,
-  "agent-tools": page48,
-  "notifications": page49,
-  "usage": page50,
-  "session-usage": page51,
-  "multiaccount": page52,
-  "handoff": page53,
-  "dictation": page54,
-  "languages": page55,
-  "devices": page56,
-  "devices-hub": page57,
-  "sync": page58,
-  "ports": page59,
-  "rdp": page60,
-  "mcp": page61,
-  "shortcuts": page62,
-  "terminal-keys": page63,
-  "tips": page64,
+  "page": page45,
+  "tasks": page46,
+  "best-of-n": page47,
+  "quickchat": page48,
+  "agent-tools": page49,
+  "notifications": page50,
+  "usage": page51,
+  "session-usage": page52,
+  "multiaccount": page53,
+  "handoff": page54,
+  "dictation": page55,
+  "languages": page56,
+  "devices": page57,
+  "devices-hub": page58,
+  "sync": page59,
+  "ports": page60,
+  "rdp": page61,
+  "mcp": page62,
+  "shortcuts": page63,
+  "terminal-keys": page64,
+  "tips": page65,
 };

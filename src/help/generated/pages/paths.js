@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
     p: "p",
     ...props.components
@@ -10,23 +11,26 @@ function _createMdxContent(props) {
   if (!PathsDemo) _missingMdxReference("PathsDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(PathsDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["When an agent prints a file path, you can jump to it. Point at an absolute path like ", _jsx(_components.code, {
-        children: "/tmp/report.html"
-      }), " or a home path like ", _jsx(_components.code, {
-        children: "~/fieldnotes/api"
-      }), ", then ", _jsx(Kbd, {
+      children: ["When an agent, a compiler or a test prints a file path, ", _jsx(Kbd, {
         children: "⌘ Click"
-      }), " it. A folder opens in Finder, and a file is selected in its folder."]
-    }), "\n", _jsx(_components.p, {
-      children: "Paths an agent wrapped across lines open whole. Apps and other bundles are only selected, never launched, and if the path does not exist, PzzaCode tells you instead of guessing."
+      }), " it. The file opens in the tile's own ", _jsx(_components.a, {
+        href: "/docs/editor",
+        children: "code editor"
+      }), ", and ", _jsx(_components.code, {
+        children: "src/routes/notes.ts:42"
+      }), " lands on line 42. This works on other devices too: the file is read where the session runs."]
     }), "\n", _jsxs(_components.p, {
-      children: ["The catch: only paths that start with ", _jsx(_components.code, {
+      children: ["Paths can start with ", _jsx(_components.code, {
         children: "/"
       }), " or ", _jsx(_components.code, {
         children: "~/"
-      }), " count, so a relative path like ", _jsx(_components.code, {
-        children: "src/routes/notes.ts"
-      }), " stays plain text. And since the path has to exist in this Mac's Finder, this works for sessions on this Mac in the desktop app; a remote device's paths stay plain text."]
+      }), ", or be relative to the session's folder. When a tool ran in a subfolder, PzzaCode looks for the one file of the project whose path ends the same way. If there is none, or more than one, it tells you instead of guessing."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["A folder opens in Finder, or in the editor for a session on another device. To see a file in Finder instead, ", _jsx(Kbd, {
+        children: "⇧⌘ Click"
+      }), " it. Files outside your home folder go to Finder as well. Apps and other bundles are only selected, never launched."]
+    }), "\n", _jsx(_components.p, {
+      children: "If the editor holds unsaved changes, PzzaCode asks before it opens another file."
     })]
   });
 }

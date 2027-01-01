@@ -5,7 +5,7 @@
  * TileCodePanel and CodeSplitHandle in `tile-body tile-body-code-side-by-side`).
  * The editor is TileCodePanel (src/grid/TileCodePanel.tsx) with its bar
  * (CodeLayoutButtons, the code pickers of src/code/CodePickers.tsx and
- * InlineBlameToggle), the side panel (CodeViewSwitch and FolderTree,
+ * EditorToggles), the side panel (CodeViewSwitch and FolderTree,
  * src/grid/CodeChanges.tsx and FileTree.tsx) and CodeMirror's DOM for the open
  * file, with the selection action bar of src/grid/selectionActions.ts showing
  * over a selection. Claude Code in the terminal has just pointed at a bug in
@@ -23,7 +23,7 @@ import {
   Folder,
   FolderOpen,
   FolderTree as FolderTreeIcon,
-  GitCommitHorizontal,
+  GitCommitHorizontal, WrapText,
   GitCompareArrows,
   ListTree,
   Maximize2,
@@ -455,9 +455,9 @@ function SidePanel() {
 
 // Go to file, Search in folder and Go to symbol (src/code/pickerBus.ts, CodePickers.tsx).
 const PICKERS = [
-  { icon: FileSearch, label: "Go to file", shortcut: "⌘P", keys: "Meta+P" },
-  { icon: TextSearch, label: "Search in folder", shortcut: "⇧⌘F", keys: "Meta+Shift+F" },
-  { icon: ListTree, label: "Go to symbol", shortcut: "⇧⌘O", keys: "Meta+Shift+O" },
+  { icon: FileSearch, kind: "files", label: "Go to file", shortcut: "⌘P", keys: "Meta+P" },
+  { icon: TextSearch, kind: "search", label: "Search in folder", shortcut: "⇧⌘F", keys: "Meta+Shift+F" },
+  { icon: ListTree, kind: "symbols", label: "Go to symbol", shortcut: "⇧⌘O", keys: "Meta+Shift+O" },
 ];
 
 /** TileCodePanel with a folder open and notes.ts in the editor, side by side with the terminal. */
@@ -476,8 +476,11 @@ function TileCodePanel() {
           </button>
         </div>
         <div className="tile-head-spacer" />
-        {/* InlineBlameToggle: shown once the editor is wider than 520px; on by default. */}
+        {/* EditorToggles: shown once the editor is wider than 520px; on by default. */}
         <span hidden />
+        <button type="button" className="tile-btn" title="Wrap long lines" aria-label="Wrap long lines" aria-pressed={false}>
+          <WrapText size={13} />
+        </button>
         <button
           type="button"
           className="tile-btn tile-btn-on"
@@ -487,8 +490,8 @@ function TileCodePanel() {
         >
           <GitCommitHorizontal size={13} />
         </button>
-        {PICKERS.map(({ icon: Icon, label, shortcut, keys }) => (
-          <button key={label} type="button" className="tile-btn code-picker-btn" title={`${label} (${shortcut})`} aria-label={label} aria-keyshortcuts={keys}>
+        {PICKERS.map(({ icon: Icon, kind, label, shortcut, keys }) => (
+          <button key={label} type="button" className={`tile-btn code-picker-btn code-picker-btn-${kind}`} title={`${label} (${shortcut})`} aria-label={label} aria-keyshortcuts={keys}>
             <Icon size={13} aria-hidden="true" />
           </button>
         ))}

@@ -1,22 +1,11 @@
-/* Agent sessions: the menu bar button and the dialog of past agent
+/* Agent sessions: the top bar button and the window of past agent
    conversations. Neutral surfaces from the theme tokens, like Checkpoints;
    color only comes from the agents' own marks and the status tones. */
 
 /* ---------- Menu bar button ---------- */
 .topbar-agent-sessions { display: inline-flex; flex: 0 0 auto; }
 
-/* ---------- Dialog frame ---------- */
-.modal.as-modal {
-  width: 980px;
-  height: min(86vh, 780px);
-  max-height: calc(100vh - 32px);
-}
-.as-modal > .modal-body {
-  flex: 1;
-  display: flex;
-  padding: 0;
-  overflow: hidden;
-}
+
 .as {
   container: agent-sessions / inline-size;
   flex: 1;
@@ -32,21 +21,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
-  padding: 12px 16px 0;
+  padding: 20px 16px 0;
 }
-.as-bar-filters { padding-top: 10px; }
-.as-spacer { flex: 1; }
 .as-search {
   flex: 1 1 280px;
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
-  padding: 0 10px 0 12px;
+  height: 40px;
+  padding: 0 12px 0 14px;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-lg);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--muted);
   transition: border-color 0.12s;
 }
@@ -68,37 +55,13 @@
 .as-search > input::placeholder { color: var(--muted); }
 .as-search-busy { flex: 0 0 auto; }
 
-.as-seg {
-  display: inline-flex;
-  flex: 0 0 auto;
-  padding: 2px;
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-.as-seg > button {
-  height: 24px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: calc(var(--r-md) - 2px);
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 550;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
-}
-.as-seg > button:hover:not([aria-disabled]) { color: var(--text); }
-.as-seg > button.on {
-  background: var(--opaque-surface-alt, var(--surface-alt));
-  color: var(--text);
-  box-shadow: 0 0 0 1px var(--hairline);
-}
-.as-seg > button[aria-disabled] { opacity: 0.45; cursor: default; }
-.as-seg > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.as-filters { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px 0; }
+:root .as-filters > .cselect.as-pick { width: auto; max-width: 220px; min-height: 28px; height: 28px; padding: 0 8px; gap: 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--fs-md); }
+:root .as-filters > .cselect.as-pick:is(:hover, .cselect-open) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.as-filters > .as-pick-end { margin-left: auto; }
+.as-pick-icon { display: inline-flex; }
 
-/* Agent facets: one chip per agent with conversations, with its count. */
+/* One chip per kind with its count (the worktrees dialog's filter). */
 .as-agents {
   display: flex;
   flex-wrap: wrap;
@@ -145,7 +108,6 @@
   gap: 12px;
   min-height: 34px;
   padding: 8px 18px 6px;
-  border-bottom: 1px solid var(--divider);
   color: var(--muted);
   font-size: var(--fs-sm);
 }
@@ -229,8 +191,6 @@
 }
 
 .as-row {
-  /* The row's own background, which the action strip fades into. */
-  --as-row-bg: var(--opaque-surface, var(--surface));
   position: relative;
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;
@@ -242,10 +202,10 @@
   transition: background 0.12s;
   animation: as-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.as-row:hover { --as-row-bg: color-mix(in srgb, var(--text) 5%, var(--opaque-surface, var(--surface))); background: var(--as-row-bg); }
-.as-row.on { --as-row-bg: color-mix(in srgb, var(--text) 9%, var(--opaque-surface, var(--surface))); background: var(--as-row-bg); }
+.as-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.as-row.on { background: color-mix(in srgb, var(--text) 9%, transparent); }
 /* The keyboard selection, while focus stays in the search field. */
-.as:focus-within .as-row.on { --as-row-bg: color-mix(in srgb, var(--text) 13%, var(--opaque-surface, var(--surface))); }
+.as:focus-within .as-row.on { background: color-mix(in srgb, var(--text) 13%, transparent); }
 .as-row-agent { display: inline-flex; justify-content: center; color: var(--text); }
 .as-row.is-unavailable .as-row-agent { opacity: 0.6; }
 .as-row-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -293,23 +253,11 @@
 .as-badge-muted { color: var(--muted); }
 .as-row-time { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Row actions: shown over the time on hover and on the selected row. */
-.as-row-actions {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-left: 28px;
-  background: linear-gradient(90deg, transparent, var(--as-row-bg) 26px);
-  border-radius: 0 var(--r-md) var(--r-md) 0;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-50%);
-  transition: opacity 0.12s;
-}
-.as-row:hover .as-row-actions, .as-row.on .as-row-actions { opacity: 1; pointer-events: auto; }
+/* Row actions take the time's place on hover and on the selected row: the
+   title ends before them, so nothing has to be covered. */
+.as-row-actions { display: none; align-items: center; gap: 2px; margin: -2px -4px -2px 0; }
+.as-row:is(:hover, .on) .as-row-actions { display: flex; }
+.as-row:is(:hover, .on) .as-row-time { display: none; }
 .as-row-btn {
   display: inline-flex;
   align-items: center;
@@ -318,18 +266,18 @@
   min-width: 26px;
   height: 26px;
   padding: 0 7px;
-  border: 1px solid var(--hairline-strong);
+  border: 0;
   border-radius: var(--r-sm);
-  background: var(--opaque-surface-alt, var(--surface-alt));
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
+  transition: background 0.12s;
 }
-.as-row-btn:hover:not(.is-blocked) { border-color: var(--muted); }
+.as-row-btn:hover:not(.is-blocked) { background: color-mix(in srgb, var(--text) 12%, transparent); }
 .as-row-btn.is-blocked { opacity: 0.45; cursor: default; }
 
 .as-more-rows {
@@ -357,8 +305,6 @@
   gap: 8px 12px;
   margin: 12px 8px 4px;
   padding: 10px 12px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-md);
   color: var(--muted);
   font-size: var(--fs-sm);
   text-align: center;
@@ -434,6 +380,9 @@
 .as-keys-gap { width: 10px; }
 .as-reason, .as-banner { display: flex; align-items: flex-start; gap: 6px; line-height: 1.45; }
 .as-reason > svg, .as-banner > svg { flex: 0 0 auto; margin-top: 2px; }
+.as-banner:has(> .btn) { align-items: center; }
+.as-banner:has(> .btn) > svg { margin-top: 0; }
+.as-banner > .btn { flex: 0 0 auto; margin: -4px 0 -4px 6px; }
 .as-banner { animation: as-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .as-banner.is-ok { color: var(--text); }
 .as-banner.is-error { color: var(--danger-foreground, var(--danger)); }
@@ -445,7 +394,7 @@
   .as-foot { padding-left: 12px; padding-right: 12px; }
 }
 @container agent-sessions (max-width: 520px) {
-  .as-seg > button { padding: 0 8px; }
+  :root .as-filters > .cselect.as-pick { padding: 0 6px; gap: 3px; font-size: var(--fs-sm); }
   .as-row-btn.has-text > span { display: none; }
   .as-row-meta > .as-row-folder, .as-row-meta > .as-row-branch { max-width: 140px; }
 }
@@ -461,5 +410,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .as-row, .as-empty, .as-banner, .as-device-error, .as-skel-row { animation: none; }
-  .as-list, .as-row, .as-row-actions, .as-seg > button, .as-chip { transition: none; }
+  .as-list, .as-row, .as-chip { transition: none; }
 }

@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createDeviceSession } from "../lib/session-create.js";
+import { remoteScript } from "./fixtures/remote-script.js";
 import { shQuote } from "../lib/shell.js";
 import { SESSION_NAME_MAX_LENGTH } from "../lib/session-name.js";
 import { SESSION_AGENTS, agentCanAutoResume, agentModeRules, matchAgentMode, sessionAgent, sessionAgentCommand, sessionAgentResumeAllowlist, sessionAgentResumeCommand, validAgentAccount } from "../lib/session-agents.js";
@@ -108,9 +109,9 @@ test("agent launches accept only catalog agents and modes before executing", asy
   for (const agent of [null, "claude", { id: "claude" }, { id: "claude", mode: "yolo" }, { id: "bash", mode: "default" }, { id: "codex", mode: "default", args: "--x" }, { id: "claude; rm -rf ~", mode: "default" }]) {
     await assert.rejects(createDeviceSession({ name: "valid", agent }, run), { status: 400 });
   }
-  // A backslash could end fish's single quoting early, so the prompt is refused before anything runs.
-  await assert.rejects(createDeviceSession({ name: "valid", agent: { id: "claude", mode: "default", prompt: "x\\' ; touch /tmp/pwned ; echo \\'" } }, run),
-    { status: 400, message: "The starting prompt can't contain backslashes." });
+  // A prompt that could press keys in the terminal is refused before anything runs.
+  await assert.rejects(createDeviceSession({ name: "valid", agent: { id: "claude", mode: "default", prompt: "x\u001b[A" } }, run),
+    { status: 400, message: "The starting prompt has characters that cannot be typed." });
   assert.equal(called, false);
   assert.equal(sessionAgentCommand({ id: "claude", mode: "bypass" }), "claude --dangerously-skip-permissions");
   assert.equal(sessionAgentCommand({ id: "codex", mode: "default" }), "codex --sandbox workspace-write --ask-for-approval on-request");
@@ -139,7 +140,7 @@ test("a created session types the agent command into its own tmux target, locall
     assert.equal(remote.agentStarted, true);
     assert.equal(calls[1].command, "ssh");
     assert.ok(calls[1].args.includes("StrictHostKeyChecking=yes"));
-    assert.equal(calls[1].args.at(-1), "'tmux' '-u' 'send-keys' '-t' '=remote:' '-l' 'codex --sandbox workspace-write --ask-for-approval on-request' ';' 'send-keys' '-t' '=remote:' 'Enter'");
+    assert.equal(remoteScript(calls[1].args.at(-1)), "set --\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\nexec 'tmux' '-u' 'send-keys' '-t' '=remote:' '-l' 'codex --sandbox workspace-write --ask-for-approval on-request' ';' 'send-keys' '-t' '=remote:' 'Enter'");
     assert.ok(!calls[1].args.at(-1).includes("/tmp/local-session-service"));
     const failed = await createDeviceSession({ name: "remote", host: "devbox", agent: { id: "codex", mode: "default" } }, (command, args, options, callback) => {
       if (command === "ssh" && args.at(-1).includes("python3")) return { stdin: { on() {}, end() { callback(null, JSON.stringify({ ok: true })); } } };
@@ -180,7 +181,7 @@ test("agent commands add resume flags and a single quoted starting prompt", () =
   assert.equal(sessionAgentCommand({ id: "claude", mode: "plan", resume: true, prompt: "fix the login bug" }), "claude -c --permission-mode plan 'fix the login bug'");
   assert.equal(sessionAgentCommand({ id: "codex", mode: "readOnly", resume: true }), "codex resume --last --sandbox read-only --ask-for-approval on-request");
   assert.equal(sessionAgentCommand({ id: "opencode", mode: "default", prompt: "it's $(whoami) `id`" }), "env 'OPENCODE_CONFIG_CONTENT={\"default_agent\":\"build\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"},\"agent\":{\"build\":{\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}}}}' sh -c 'case $(\"$0\" --help 2>&1) in *--standalone*) exec \"$0\" --standalone \"$@\" ;; esac; exec \"$0\" --agent build \"$@\"' opencode" + " --prompt 'it'\\''s $(whoami) `id`'");
-  for (const prompt of ["", "   ", "two\nlines", "tab\tinside", "x".repeat(4001), 42, "--dangerously-skip-permissions", " -p x", "x\\' ; touch /tmp/pwned ; echo \\'"]) {
+  for (const prompt of ["", "   ", "x".repeat(4001), 42, "two\r\nlines", "x\u001b[A"]) {
     assert.throws(() => sessionAgentCommand({ id: "claude", mode: "default", prompt }));
   }
   assert.throws(() => sessionAgentCommand({ id: "claude", mode: "default", resume: "yes" }));
@@ -281,8 +282,7 @@ test("remote worktrees pass the folder and slug as quoted positional arguments",
   };
   const result = await createDeviceSession({ name: "api", host: "devbox", cwd: "/srv/app 'x'", worktree: true }, run);
   assert.equal(result.cwd, "/srv/app.worktrees/api");
-  assert.ok(calls[0].startsWith("'sh' '-c' '"));
-  assert.ok(calls[0].endsWith("'pzza-worktree' '/srv/app '\\''x'\\''' 'api'"));
+  assert.ok(remoteScript(calls[0]).startsWith("set -- '/srv/app '\\''x'\\''' 'api'\n"));
 });
 
 test("a new session can reopen a past conversation by id, checked against the agent's id shape", async () => {
@@ -331,9 +331,9 @@ test("a device setup types only its fixed command into a plain new terminal", as
   };
   const created = await createDeviceSession({ name: "github-setup", host: "devbox", deviceSetup: "github" }, run);
   assert.deepEqual(created, { ok: true, host: "devbox", name: "github-setup", deviceSetupStarted: true });
-  const typed = calls[1].args.at(-1);
+  const typed = remoteScript(calls[1].args.at(-1));
   // Longer than a starting shell can be typed: it travels as a file's text, never on a command line.
-  assert.ok(typed.includes("mktemp") && typed.endsWith(shQuote("=github-setup:")));
+  assert.ok(typed.includes("mktemp") && typed.startsWith(`set -- ${shQuote("=github-setup:")}\n`));
   assert.equal(calls[1].input, deviceSetupCommand("github"));
   assert.ok(!typed.includes(deviceSetupCommand("github").slice(0, 60)));
 });
@@ -435,4 +435,25 @@ test("device setup commands are single safe lines that install gh, sign in and c
     "auth login --hostname github.com --git-protocol https --web",
     "auth setup-git --hostname github.com",
   ]);
+});
+
+test("a name that is taken on the device is the reason given, anything else is not blamed on it", async () => {
+  const create = (runs) => {
+    const asked = [];
+    const run = (command, args, options, callback) => {
+      asked.push([command, ...args].join(" "));
+      if (asked.length === 1) return { stdin: { on() {}, end() { callback(null, JSON.stringify({ error: "Could not create the session.", status: 503 })); } } };
+      callback(runs ? null : Object.assign(new Error("no session"), { code: 1 }), "");
+      return {};
+    };
+    return createDeviceSession({ name: "New session", host: "devbox" }, run).then(() => assert.fail("created"), (error) => ({ error, asked }));
+  };
+  const taken = await create(true);
+  assert.equal(taken.error.status, 409);
+  assert.match(taken.error.message, /New session already runs/);
+  assert.equal(taken.asked.length, 2);
+  assert.match(remoteScript(taken.asked[1]), /has-session.*=New session/);
+  const other = await create(false);
+  assert.equal(other.error.status, 503);
+  assert.doesNotMatch(other.error.message, /name/);
 });

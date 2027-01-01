@@ -65,6 +65,17 @@ fn bounded(command: &mut Command) -> io::Result<Output> {
     command.stdin(std::process::Stdio::null()).output()
 }
 
+// A whole history can take longer than a key waits: a far device sends megabytes.
+#[cfg(target_os = "macos")]
+fn bounded_history(command: &mut Command) -> io::Result<Output> {
+    crate::local_tmux::bounded_output_within(command, std::time::Duration::from_secs(10))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn bounded_history(command: &mut Command) -> io::Result<Output> {
+    bounded(command)
+}
+
 fn parse_mode(output: Output) -> Result<bool, String> {
     if !output.status.success() {
         return Err("Could not reach the terminal pane.".into());
@@ -101,15 +112,18 @@ pub fn local_pane_mode(tmux: &dyn Fn() -> Command, target: &str, leave: bool) ->
 
 // One shell command on a remote device, over the shared ssh master.
 fn remote(host: &str, command: String) -> Result<Output, String> {
-    bounded(
-        Command::new("ssh")
-            .args(sshmux::control_args())
-            .args(["-o", "BatchMode=yes"])
-            .arg(host)
-            .arg(command)
-            .env_remove("PZZA_TMUX_SOCKET"),
-    )
-    .map_err(|error| error.to_string())
+    bounded(&mut remote_client(host, command)).map_err(|error| error.to_string())
+}
+
+fn remote_client(host: &str, command: String) -> Command {
+    let mut client = Command::new("ssh");
+    client
+        .args(sshmux::control_args())
+        .args(["-o", "BatchMode=yes"])
+        .arg(host)
+        .arg(sshmux::remote_shell(&command))
+        .env_remove("PZZA_TMUX_SOCKET");
+    client
 }
 
 fn remote_pane_mode(host: &str, target: &str, leave: bool) -> Result<bool, String> {
@@ -210,6 +224,68 @@ pub async fn tmux_pane_lines(
     tauri::async_runtime::spawn_blocking(move || match host {
         Some(host) => remote(&host, remote_lines_command(&target)).and_then(parse_lines),
         None => local_pane_lines(&local_client, &target),
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+// How far back a search reads.
+const SEARCH_HISTORY_ROWS: u32 = 10_000;
+
+// What a search reads, in one client so the parts line up: the history's size
+// and the visible rows, then the rows as they are wrapped on screen, then the
+// same text with wrapped rows joined. The app works out which rows a line spans.
+fn history_steps(target: &str) -> Vec<Vec<String>> {
+    let back = format!("-{SEARCH_HISTORY_ROWS}");
+    vec![
+        args(&["display-message", "-p", "-t", target, "#{history_size}\t#{pane_height}"]),
+        args(&["capture-pane", "-p", "-N", "-S", &back, "-t", target]),
+        args(&["capture-pane", "-p", "-J", "-S", &back, "-t", target]),
+    ]
+}
+
+pub fn remote_history_command(target: &str) -> String {
+    let steps: Vec<String> = history_steps(target).iter().map(|step| shell_line(step)).collect();
+    format!("tmux -u {}", steps.join(" \\; "))
+}
+
+fn parse_history(output: Output) -> Result<String, String> {
+    if !output.status.success() {
+        return Err("Could not read the terminal history.".into());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+pub fn local_pane_history(tmux: &dyn Fn() -> Command, target: &str) -> Result<String, String> {
+    let mut command = tmux();
+    command.arg("-u");
+    for (index, step) in history_steps(target).into_iter().enumerate() {
+        if index > 0 {
+            command.arg(";");
+        }
+        command.args(step);
+    }
+    bounded_history(&mut command).map_err(|error| error.to_string()).and_then(parse_history)
+}
+
+// The whole history of a tile's pane on this device (no host) or a remote one,
+// for the searches over it.
+#[tauri::command]
+pub async fn tmux_pane_history(
+    host: Option<String>,
+    session: String,
+    window: Option<u32>,
+) -> Result<String, String> {
+    let target = pane_target(&session, window)?;
+    let host = host.filter(|value| !value.is_empty());
+    if host.as_deref().is_some_and(|value| !valid_host(value)) {
+        return Err("Invalid device host.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || match host {
+        Some(host) => bounded_history(&mut remote_client(&host, remote_history_command(&target)))
+            .map_err(|error| error.to_string())
+            .and_then(parse_history),
+        None => local_pane_history(&local_client, &target),
     })
     .await
     .map_err(|error| error.to_string())?
@@ -521,6 +597,30 @@ mod tests {
         assert_eq!(
             remote_lines_command("=it's $(x):1"),
             "tmux -u capture-pane -p -S -300 -t '=it'\\''s $(x):1'"
+        );
+    }
+
+    #[test]
+    fn the_history_for_a_search_holds_every_row_and_the_joined_lines() {
+        let server = Server::start();
+        let tmux = || server.client();
+        server.run(&["send-keys", "-t", "=work:", "-l", "i=0; while [ $i -lt 400 ]; do echo \"row$i ╌╌\"; i=$((i+1)); done"]);
+        server.run(&["send-keys", "-t", "=work:", "Enter"]);
+        server.wait_for_line("row399 ╌╌");
+        let text = local_pane_history(&tmux, "=work:").unwrap();
+        let (sizes, rest) = text.split_once('\n').unwrap();
+        let (history, height) = sizes.split_once('\t').unwrap();
+        let total = history.parse::<usize>().unwrap() + height.parse::<usize>().unwrap();
+        let lines: Vec<&str> = rest.lines().collect();
+        // Every row first, oldest at the top, then the same text joined.
+        for part in [&lines[..total], &lines[total..]] {
+            assert_eq!(part.iter().filter(|line| line.trim_end() == "row0 ╌╌").count(), 1);
+            assert_eq!(part.iter().filter(|line| line.trim_end() == "row399 ╌╌").count(), 1);
+        }
+        assert!(local_pane_history(&tmux, "=missing:").is_err());
+        assert_eq!(
+            remote_history_command("=it's $(x):1"),
+            "tmux -u 'display-message' '-p' '-t' '=it'\\''s $(x):1' '#{history_size}\t#{pane_height}' \\; 'capture-pane' '-p' '-N' '-S' '-10000' '-t' '=it'\\''s $(x):1' \\; 'capture-pane' '-p' '-J' '-S' '-10000' '-t' '=it'\\''s $(x):1'"
         );
     }
 

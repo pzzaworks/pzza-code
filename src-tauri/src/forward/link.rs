@@ -122,10 +122,11 @@ fn os_program(path: &str) -> bool {
 /// container is listed shortly after its port opens). Each container lookup is
 /// ended after 3 seconds: an unresponsive daemon must not look like a dead
 /// connection. It runs under `sh` whatever the login shell is, so the script
-/// itself must not contain a single quote.
+/// itself must not contain a single quote, and its redirection is inside it:
+/// csh has no `2>`.
 fn watch_script() -> String {
     format!(
-        "exec sh -c 'PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; \
+        "exec sh -c 'exec 2>/dev/null; PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; \
          bounded() {{ \"$@\" & job=$!; (sleep 3; kill \"$job\") >/dev/null 2>&1 & guard=$!; wait \"$job\"; kill \"$guard\"; }}; \
          seen=; settle=0; programs=; containers=; \
          while read -r go; do {{ \
@@ -137,7 +138,7 @@ fn watch_script() -> String {
          command -v ss >/dev/null || programs=$(echo {PROGRAMS_MARKER}; ps -axo pid=,comm=); \
          containers=$(bounded docker ps --format \"{{{{.Ports}}}}\"; bounded podman ps --format \"{{{{.Ports}}}}\"); fi; \
          printf \"%s\\n\" \"$now\" \"$programs\" {PORTS_SEPARATOR} \"$containers\" {ANSWER_END}; \
-         }} </dev/null; done' 2>/dev/null"
+         }} </dev/null; done'"
     )
 }
 

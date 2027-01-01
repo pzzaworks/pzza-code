@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BatteryCharging, Bell, Bot, Check, Clock, FilePen, Gauge, GitBranch, Keyboard, LayoutGrid, Monitor, Palette, RefreshCw, ShieldCheck, Sparkles, SquareTerminal, WrapText, Wrench, type LucideIcon } from "lucide-react";
+import { BatteryCharging, Bell, Bot, Check, Clock, FilePen, Gauge, GitBranch, Globe, Keyboard, LayoutGrid, Monitor, Palette, RefreshCw, ShieldCheck, Sparkles, SquareTerminal, WrapText, Wrench, type LucideIcon } from "lucide-react";
 import { BotFace } from "../bots/BotFace";
 import { MascotPortrait } from "../bots/Mascot";
 import type { Figure, IconName, Picture } from "./releases";
@@ -8,6 +8,7 @@ import type { Figure, IconName, Picture } from "./releases";
 // parts, so they move, stay sharp and never show an older look than the app has.
 
 const ICONS: Record<IconName, LucideIcon> = {
+  globe: Globe,
   bell: Bell, bot: Bot, clock: Clock, device: Monitor, editor: FilePen, fix: Wrench, gauge: Gauge, git: GitBranch, keyboard: Keyboard, layout: LayoutGrid,
   palette: Palette, power: BatteryCharging, shield: ShieldCheck, sparkle: Sparkles, terminal: SquareTerminal, text: WrapText, update: RefreshCw,
 };

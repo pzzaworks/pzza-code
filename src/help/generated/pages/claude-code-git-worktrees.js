@@ -120,7 +120,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Clean up"
-      }), " in the Worktrees dialog removes every merged worktree that no tile works in, together with its branch. Squash and rebase merges count as merged, so branches you merged on GitHub go too. ", _jsx(_components.strong, {
+      }), " in the Worktrees dialog removes every merged worktree that no session works in, together with its branch. Squash and rebase merges count as merged, so branches you merged on GitHub go too. ", _jsx(_components.strong, {
         children: "Remove"
       }), " on a single row keeps a branch that was never merged."]
     }), "\n", _jsx(_components.h2, {

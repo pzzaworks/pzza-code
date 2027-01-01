@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentLastWords, agentReply, endsWithHousekeeping, replyWords, writtenReply } from "../lib/agent-last-words.js";
+import { agentLastWords, agentReply, endsWithHousekeeping, replyWords, turnSoFar, writtenReply } from "../lib/agent-last-words.js";
 import { BOT_MASCOTS, SOFT_COLORS, freeLook } from "../lib/bot-mascots.js";
 import { nextBotRun, readBotSchedule, wallMoment, wallTime } from "../lib/bot-schedule.js";
 import { answersTo, findConversation } from "../lib/bot-replies.js";
@@ -95,6 +95,9 @@ test("a question on screen is told apart from an answer and the user's own messa
   assert.equal(screenAsks(["What is new in this version", "", "enter continue · esc back · ⌃c quit"]), true);
   assert.equal(screenAsks(["> yes, run the tests again", "", "All 14 tests pass."]), false);
   assert.equal(screenAsks(["1. Yes, the build is green", "2. No failures", "❯ "]), false);
+  const answered = ["  Run this command?", "› 1. Yes, proceed", "  2. No, and tell it what to do", "", "  Press enter to confirm or esc to cancel", "", "• It is done.", "  All 14 tests pass.", ""];
+  assert.equal(screenAsks([...answered, "› Ask anything", "", "  ? for shortcuts"]), false, "one that was answered stands above the input again");
+  assert.equal(screenAsks([...answered, "› "]), false);
 });
 
 // ------------------------------------------------------------------ the bots
@@ -256,11 +259,11 @@ test("a session with the same name that is not the bot's is left alone", async (
 test("a prompt that cannot go on the command line is typed once the agent is ready", async () => {
   const { bots, world, step, add } = setup();
   const id = add();
-  bots.handle("/bots/ask", { id, prompt: "Find C:\\temp" });
+  bots.handle("/bots/ask", { id, prompt: "Find these:\n- the log\n- C:\\temp" });
   await bots.tick();
   assert.equal(world.calls[0][1].agent.prompt, undefined);
   await step(); await step(); await step();
-  assert.deepEqual(world.calls.at(-1), ["paste", "Nightwatch", "Find C:\\temp"]);
+  assert.deepEqual(world.calls.at(-1), ["paste", "Nightwatch", "Find these:\n- the log\n- C:\\temp"]);
 });
 
 test("an agent that does not report its turns is done when it goes quiet, and waits when it asks", async () => {
@@ -826,6 +829,33 @@ test("a bot that moves takes its files along and is opened there at once", async
   assert.deepEqual([bots.snapshot().bots[0].setup, bots.nextWork()], [null, null]);
 });
 
+test("the files of a system prompt are named in it, go along and start a new conversation", async () => {
+  const { bots, world, step, runs, add } = setup();
+  const home = os.homedir();
+  const id = add({ brief: "Never push.", reads: [`${home}/style.md`] });
+  assert.deepEqual(bots.snapshot().bots[0].reads, ["~/style.md"]);
+  bots.handle("/bots/ask", { id, prompt: "Run the tests" });
+  await bots.tick();
+  const told = (list) => `Never push.\n\nThese files belong to your instructions. Read them before you start, and look into a folder when a job needs it:\n${list}`;
+  assert.equal(world.calls[0][1].agent.system, told(`- ${home}/style.md`));
+  await step();
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, screen: ["⏺ Done."] });
+  await settle(step, 3);
+  assert.equal(runs()[0].state, "done");
+
+  world.calls.length = 0;
+  add({ id, brief: "Never push.", host: "box", files: ["~/drafts"], reads: ["~/style.md", "~/drafts/rules.md"] });
+  await settle(step);
+  assert.deepEqual(world.calls[0], ["out", "box", ["~/drafts", "~/style.md"]], "one in a folder that goes along is not copied twice");
+  assert.equal(world.calls.find(([what]) => what === "create")[1].agent.system, told("- ~/style.md\n- ~/drafts/rules.md"));
+  add({ id, brief: "Never push.", host: "box" });
+  assert.deepEqual(bots.snapshot().bots[0].reads, ["~/style.md", "~/drafts/rules.md"], "left out, they stay");
+  assert.throws(() => add({ id, reads: ["~/.ssh/config"] }), /stays here/);
+  assert.throws(() => add({ id, reads: Array.from({ length: 11 }, (_, index) => `~/${index}.md`) }), /at most 10/);
+  const bot = { brief: "", reads: ["~/style.md"], host: "box", agent: { id: "gemini" } };
+  assert.match(botMessage(bot, "Run the tests", true), /^Your standing instructions: These files [^]*\n- ~\/style\.md\n\nYour task now: Run the tests$/);
+});
+
 test("a question on the new device is shown before the first job, until it is answered", async () => {
   const { bots, world, step, add } = setup();
   const id = add();
@@ -890,4 +920,39 @@ test("files left out of a request stay, and only good ones are taken", () => {
   add({ id, memory: "fresh" });
   assert.deepEqual(bots.snapshot().bots[0].files, ["~/drafts"]);
   assert.throws(() => add({ id, files: ["~/.ssh"] }), /stays here/);
+});
+
+test("a session that cannot be closed on the last device does not keep a bot from living on its new one for good", async () => {
+  const { bots, world, step, add, clock } = setup();
+  const id = add();
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick();
+  await step();
+  // The user opened an editor in it.
+  Object.assign(world.sessions.get("Nightwatch"), { command: "vim", status: undefined });
+  bots.handle("/bots/stop", { id: bots.snapshot().runs[0].id });
+  await new Promise(resolve => setImmediate(resolve));
+  add({ id, host: "studio", home: "studio" });
+  const waits = () => bots.snapshot().bots[0].waits;
+  await settle(step);
+  assert.match(waits(), /last session is still closing/);
+  clock.now += 11 * MINUTE;
+  await settle(step);
+  assert.equal(waits(), null);
+  assert.deepEqual(world.calls.filter(([kind]) => kind === "close"), [], "the user keeps it");
+});
+
+test("a turn under way says what its agent said and does since it was asked", () => {
+  const box = ["", "✻ Cooking… (12s · esc to interrupt)", "", "─".repeat(80), "❯ ", "─".repeat(80), "  ⏵⏵ accept edits on"];
+  const before = ["❯ First order", "", "⏺ All done with the first.", ""];
+  assert.deepEqual(turnSoFar([...before, "❯ Run the tests", ...box], "claude", "Run the tests"), { reply: [], step: null }, "the answer before it is not this one's");
+  assert.deepEqual(turnSoFar([...before, "❯ Run the tests", "", "⏺ I will run them first.", "", "⏺ Bash(npm test)", "  ⎿  Running…", ...box], "claude", "Run the tests"),
+    { reply: [{ fixed: false, text: "I will run them first." }], step: "Running npm test" });
+  assert.deepEqual(turnSoFar([...before, "❯ [Pasted text #1 +20 lines]", "", "⏺ Read(src/app.ts)", "  ⎿  Read 40 lines", "", "⏺ Two of them fail.", ...box], "claude", "Something that was pasted"),
+    { reply: [{ fixed: false, text: "Two of them fail." }], step: null }, "what it says after a step is where it is");
+  const named = ["❯ Go", "", "⏺ The tests come first.", "", "⏺ Run the settings tests", "  ⎿  $ npm test -- settings", "     (timeout 50s)"];
+  assert.deepEqual(turnSoFar([...named, ...box], "claude", "Go"), { reply: [{ fixed: false, text: "The tests come first." }], step: "Run the settings tests" }, "a step in words is no answer");
+  assert.equal(agentLastWords([...named, ...box], "claude"), "The tests come first.");
+  assert.equal(turnSoFar(["❯ Go", "", "⏺ mcp__company__list_leads(limit: 5)", ...box], "claude", "Go").step, "Using company list leads");
+  assert.equal(turnSoFar(["> go", "", "● Ran npm test", "  └ 14 passing", ""], "droid", "go").step, "Ran npm test");
 });

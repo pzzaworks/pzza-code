@@ -5,7 +5,7 @@ import {
   fetchAgentSessions, fetchPaneLines, fetchSessionActivity, handoffSession, killSession,
   type Account, type HandoffCarry, type HandoffResult, type SessionActivity,
 } from "./serverApi";
-import { createSessionInApp, enqueueLaunch, placeAfter, sessionNameBase, takenSessionNames, uniqueSessionName } from "./sessionActions";
+import { createSessionInApp, enqueueLaunch, placeAfter, sessionNameBase, sessionNamesInUse, uniqueSessionName } from "./sessionActions";
 import { useSessionAgents } from "./state/sessionAgents";
 import { hasPendingPermission } from "./state/permissionPrompts";
 import { hasUnsavedEditors } from "./editorChanges";
@@ -17,6 +17,7 @@ import { tileTitle } from "./sessionMeta";
 import { agentTakesPrompt, sessionAgent, sessionAgentMode, type SessionAgentChoice, type SessionAgentId } from "../server/lib/session-agents.js";
 import { CARRY_AGENT_IDS, FOLDER_AGENT_IDS, READABLE_AGENT_IDS } from "../server/lib/handoff-agents.js";
 import { launchAccount } from "./agentAccounts";
+import { useTasks } from "./tasks/taskStore";
 
 // Handing a terminal session over: to another device, another account,
 // another agent, or any mix of them. A running process cannot change hands,
@@ -356,7 +357,7 @@ export async function runHandoff(plan: HandoffPlan, target: HandoffTarget, onPha
   const state = useStore.getState();
   const source = state.tiles.find((tile) => tile.id === plan.tileId);
   const workspaceId = source ? tileWorkspaceId(state, source) : undefined;
-  const name = uniqueSessionName(sessionNameBase(plan.session), takenSessionNames(to));
+  const name = uniqueSessionName(sessionNameBase(plan.session), await sessionNamesInUse(to));
   let launch: SessionAgentChoice | undefined;
   if (agent) {
     const mode = sessionAgentMode(agent, target.mode ?? undefined).id;
@@ -386,7 +387,11 @@ export async function runHandoff(plan: HandoffPlan, target: HandoffTarget, onPha
   if (!started || !prompted) return { tileId, result, started, stopped: false, prompted };
 
   onPhase?.("stop");
-  const stopped = await stopIfUnused(plan, before);
+  const stopped = await stopIfUnused(plan, before, () => {
+    // A task whose agent goes on in the same folder goes on with it.
+    if (to !== plan.host || result.folder !== plan.folder) return;
+    useTasks.getState().renameSession(to, plan.session, name, { [plan.tileId]: tileId }, launch ? { id: launch.id, mode: launch.mode, ...(launch.account ? { account: launch.account } : {}) } : undefined);
+  });
   // The new session's own name can carry a number while the original held it.
   if (stopped && !title && name !== plan.session) useStore.getState().renameTile(tileId, tileTitle(plan.session));
   return { tileId, result, started, stopped, prompted };
@@ -395,8 +400,9 @@ export async function runHandoff(plan: HandoffPlan, target: HandoffTarget, onPha
 // The original session is stopped only when it still sits where the handoff
 // found it: Claude Code in the same conversation, idle since the same moment;
 // another agent still running with the same screen; or a shell still at its
-// prompt. Anything typed into it meanwhile keeps it running.
-async function stopIfUnused(plan: HandoffPlan, screen: string | null): Promise<boolean> {
+// prompt. Anything typed into it meanwhile keeps it running. `gone` runs once
+// it has ended, right before its tile closes.
+async function stopIfUnused(plan: HandoffPlan, screen: string | null, gone: () => void): Promise<boolean> {
   let row: SessionActivity | undefined;
   try {
     row = (await fetchSessionActivity(plan.host)).find((entry) => entry.session === plan.session);
@@ -405,6 +411,7 @@ async function stopIfUnused(plan: HandoffPlan, screen: string | null): Promise<b
   }
   if (!row) {
     // Already gone: only its tile is left.
+    gone();
     useStore.getState().closeTile(plan.tileId);
     return true;
   }
@@ -419,6 +426,7 @@ async function stopIfUnused(plan: HandoffPlan, screen: string | null): Promise<b
     // Its device did not answer: the session stays, and the notice says so.
     return false;
   }
+  gone();
   useStore.getState().closeTile(plan.tileId);
   return true;
 }

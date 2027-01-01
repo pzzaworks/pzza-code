@@ -18,7 +18,7 @@ function _createMdxContent(props) {
       children: ["\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Will start"
-        }), ": it is created again in its folder, with its agent."]
+        }), ": it is created again in its folder, with its agent. That includes a session that ended while its tile is still open: the tile shows the new one."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Agent restarts"

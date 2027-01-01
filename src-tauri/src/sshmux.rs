@@ -49,9 +49,49 @@ pub fn control_args() -> Vec<String> {
     ]
 }
 
+// As in server/lib/remote-shell.js: a Mac's Homebrew folder, which a command over SSH lacks.
+const MORE_PATH: &str = "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"";
+
+// One command that runs a POSIX sh script on a device whatever the login shell
+// of its user is. The same form as server/lib/remote-shell.js, which says why.
+pub fn remote_shell(script: &str) -> String {
+    let script = format!("{MORE_PATH}\n{script}");
+    let mut text = String::with_capacity(script.len());
+    for character in script.chars() {
+        match character {
+            '\\' | '\'' | '!' | '\n' => text.push_str(&format!("\\0{:03o}", character as u32)),
+            other => text.push(other),
+        }
+    }
+    format!("sh -c 'eval \"$(printf %b \"$1\")\"' sh '{text}'")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_script_runs_under_any_login_shell() {
+        let script = "for word in \"it's\" 'a\\b' 'c!d'; do\n  printf '%s\\n' \"$word\"\ndone";
+        let command = remote_shell(script);
+        for shell in ["/bin/sh", "/bin/zsh", "/bin/csh", "/bin/tcsh"] {
+            if !std::path::Path::new(shell).exists() {
+                continue;
+            }
+            let output = std::process::Command::new(shell).args(["-c", &command]).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout), "it's\na\\b\nc!d\n", "{shell}");
+        }
+    }
+
+    #[test]
+    fn a_remote_script_finds_homebrew_programs() {
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &remote_shell("printf %s \"$PATH\"")])
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin");
+    }
 
     // A missing ConnectTimeout is what froze the window on a dropped device:
     // ssh to an unreachable host blocks on the OS default (~75s+). Keep the

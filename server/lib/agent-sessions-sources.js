@@ -36,7 +36,6 @@ export const MAX_FILES_PER_ROOT = 2000;
 
 const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const UUID_IN_NAME = /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl$/;
-const DAY_MS = 86_400_000;
 
 const text = (value) => (typeof value === "string" ? value : "");
 
@@ -219,18 +218,13 @@ const codex = {
   roots: () => usageAdapter("codex").roots(),
   async files(root, scope, budget) {
     const base = path.join(root.dir, "sessions");
-    // Start-date folders, newest first. A conversation started up to a week
-    // before `since` can still have been active since then.
-    const floor = scope.since > 0 ? scope.since - 7 * DAY_MS : 0;
-    const dayStart = (year, month = 1, day = 1) => new Date(year, month - 1, day).getTime();
+    // Start-date folders, newest first. All of them are looked through whatever
+    // `since` is: a conversation continued today keeps the file it began with.
     const out = [];
     const desc = (list) => list.filter((item) => /^\d+$/.test(item.name)).sort((a, b) => Number(b.name) - Number(a.name));
     for (const year of desc(await subfolders(base))) {
-      if (dayStart(Number(year.name) + 1) <= floor) break;
       for (const month of desc(await subfolders(year.dir))) {
-        if (dayStart(Number(year.name), Number(month.name) + 1) <= floor) continue;
         for (const day of desc(await subfolders(month.dir))) {
-          if (dayStart(Number(year.name), Number(month.name), Number(day.name) + 1) <= floor) continue;
           out.push(...await statFiles([day.dir], (name) => name.startsWith("rollout-") && UUID_IN_NAME.test(name), scope.since, budget));
           if (out.length >= MAX_FILES_PER_ROOT || budget.left <= 0) return out;
         }

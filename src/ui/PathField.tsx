@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { FilePlus, FolderOpen } from "lucide-react";
 import { FilePicker, type PickerHost } from "../panels/FilePicker";
 
 // A selected path belongs to its device. File-mode starts in the parent folder;
@@ -31,9 +31,10 @@ export function PathField({ value, label, onChange, mode = "folder", host = "", 
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { setOpen(false); }, [host, disabled]);
+  const Icon = mode === "file" ? FilePlus : FolderOpen;
   return <>
     <button type="button" className={`path-field ${value ? "" : "path-field-empty"} ${className}`} disabled={disabled} onClick={() => setOpen(true)} title={title ?? (mode === "folder" ? "Choose a folder" : "Choose a file")}>
-      <FolderOpen size={13} className="path-field-icon" /><span className="path-field-value">{(value && label) || value || placeholder}</span>
+      <Icon size={13} className="path-field-icon" /><span className="path-field-value">{(value && label) || value || placeholder}</span>
     </button>
     <FilePicker key={host} open={open && !disabled} onClose={() => setOpen(false)} onPick={(path, selectedHost) => {
       if (!disabled && (!fixedHost || selectedHost === host)) onChange(path, selectedHost);

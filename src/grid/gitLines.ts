@@ -73,9 +73,6 @@ export interface LineChange { kind: LineChangeKind; from: number; to: number; ol
 /** The changes, and per buffer line the HEAD line it is (-1: changed). */
 export interface LinesAgainstHead { changes: LineChange[]; origin: Int32Array }
 
-/** HEAD text with the line breaks the editor uses. */
-export const normalizeLines = (text: string) => text.replace(/\r\n?/g, "\n");
-
 export function diffAgainstHead(head: string, buffer: string): LinesAgainstHead | null {
   const hunks = lineHunks(head, buffer);
   if (!hunks) return null;

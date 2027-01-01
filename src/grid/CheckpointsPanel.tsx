@@ -9,6 +9,8 @@ import { sessionIcon } from "../sessionMeta";
 import { sessionTileById, useStore } from "../state/store";
 import { useEditorTheme } from "../theme/editorTheme";
 import { Modal } from "../ui/Modal";
+import { ChangeGroups, walkChanges } from "./ChangeGroups";
+import { firstToRead } from "./changeOrder";
 import { CodeDiffView, type GitDiffState } from "./CodeChanges";
 import { useCheckpointList } from "./Checkpoints";
 import { compactPath } from "./compactPath";
@@ -183,16 +185,8 @@ const FILE_MARK: Record<CheckpointFile["status"], { letter: string; label: strin
 };
 
 function FileList({ files, selected, onSelect }: { files: CheckpointFile[]; selected: string | null; onSelect(path: string): void }) {
-  const rows = useRef(new Map<string, HTMLButtonElement>());
-  const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next = event.key === "ArrowDown" ? index + 1 : event.key === "ArrowUp" ? index - 1 : -1;
-    if (next < 0 || next >= files.length) return;
-    event.preventDefault();
-    onSelect(files[next].path);
-    rows.current.get(files[next].path)?.focus();
-  };
-  return <div className="cp-files" role="list" aria-label="Changed files">
-    {files.map((file, index) => {
+  return <div className="cp-files" role="list" aria-label="Changed files" onKeyDown={(event) => walkChanges(event, ".cp-file")}>
+    <ChangeGroups files={files} isOpen={(file) => file.path === selected}>{(file) => {
       const mark = FILE_MARK[file.status];
       const at = file.path.lastIndexOf("/");
       const name = at < 0 ? file.path : file.path.slice(at + 1);
@@ -201,21 +195,19 @@ function FileList({ files, selected, onSelect }: { files: CheckpointFile[]; sele
       return <div role="listitem" key={file.path}>
         <button
           type="button"
-          ref={(element) => { if (element) rows.current.set(file.path, element); else rows.current.delete(file.path); }}
           className={`cp-file${on ? " on" : ""}`}
           aria-current={on ? "true" : undefined}
           aria-label={`${file.path}, ${mark.label.toLowerCase()}${file.added === null ? ", binary" : `, ${file.added} lines added, ${file.removed} removed`}`}
           title={`${mark.label}: ${file.path}`}
           onClick={() => onSelect(file.path)}
-          onKeyDown={(event) => move(event, index)}
         >
           <span className={`code-changes-status code-changes-status-${mark.changes}`} aria-hidden="true">{mark.letter}</span>
           <span className="cp-file-name">{name}</span>
-          {dir ? <span className="cp-file-dir">{dir}</span> : null}
+          {dir ? <span className="cp-file-dir"><bdi dir="ltr">{dir}</bdi></span> : null}
           <span className="cp-file-lines" aria-hidden="true"><LineCounts added={file.added} removed={file.removed} /></span>
         </button>
       </div>;
-    })}
+    }}</ChangeGroups>
   </div>;
 }
 
@@ -227,7 +219,7 @@ function Detail({ host, path, checkpoint, previous, revision, busy, onRestore, o
   const files = useCheckpointFiles(host, path, checkpoint.id, against, revision);
   const [selected, setSelected] = useState<string | null>(null);
   const list = files.data?.files ?? [];
-  const file = list.find((entry) => entry.path === selected) ?? list[0] ?? null;
+  const file = list.find((entry) => entry.path === selected) ?? firstToRead(list) ?? null;
   useEffect(() => { setSelected(null); }, [checkpoint.id, against]);
   const diff = useDiff(host, path, files.status === "ready" ? files.data : undefined, file);
   const editorTheme = useEditorTheme();
@@ -336,7 +328,7 @@ function RestoreConfirm({ preview, root, agentBusy, onCancel, onConfirm }: {
         {preview.files.map((file) => {
           const { Icon, label, tone } = ACTION[file.action];
           return <li key={file.path} className={`cp-tone-${tone}`}>
-            <Icon size={13} aria-hidden="true" /><span className="cp-confirm-path" title={file.path}>{file.path}</span><span className="cp-confirm-action">{label}</span>
+            <Icon size={13} aria-hidden="true" /><span className="cp-confirm-path" title={file.path}><bdi dir="ltr">{file.path}</bdi></span><span className="cp-confirm-action">{label}</span>
           </li>;
         })}
         {preview.truncated ? <li className="cp-confirm-more">More files are not listed.</li> : null}

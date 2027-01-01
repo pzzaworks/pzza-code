@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { USAGE_ADAPTERS, usageAdapter } from "../lib/agent-usage/index.js";
 import { bucketCost, estimatedRateModel } from "../lib/agent-usage/pricing.js";
-import { codexRolloutLimits, codexRolloutUsage } from "../lib/agent-usage/codex.js";
+import { codexAdapter, codexRolloutLimits, codexRolloutUsage } from "../lib/agent-usage/codex.js";
 import { CLI_LIMITS, jsonOutput, runCliLimit } from "../lib/agent-usage/cli-limits.js";
 import { kimiWorkspaceId } from "../lib/agent-usage/kimi.js";
 import { piSessionFolder } from "../lib/agent-usage/pi.js";
@@ -421,4 +421,23 @@ test("a reported model is kept under the agent that reported it", () => {
   // Claude and Codex still classify by name, and unknown agents are not trusted.
   assert.deepEqual(normalizeEffectiveModel("gpt-5.2", "claude"), { model: "gpt-5.2", provider: "codex" });
   assert.equal(normalizeEffectiveModel("anthropic/claude-sonnet-4-5", "not-an-agent"), null);
+});
+
+test("Codex sessions of the night before a clock change are found", async (t) => {
+  const zone = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  const dir = await mkdtemp(path.join(os.tmpdir(), "pzza-codex-dst-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // Clocks went forward on 2026-03-08; it is 00:30 on the 9th.
+  const now = new Date(2026, 2, 9, 0, 30).getTime();
+  for (const day of ["06", "07", "08", "09"]) {
+    const file = path.join(dir, "sessions", "2026", "03", day, `rollout-${day}.jsonl`);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, "{}\n");
+    await utimes(file, new Date(now - 3600000), new Date(now - 3600000));
+  }
+  const files = await codexAdapter.sessionFiles({ dir }, "/project", now - 3 * 86400000, now);
+  const days = files.map((file) => path.basename(file.path ?? file.file ?? file));
+  assert.deepEqual(days.sort(), ["rollout-06.jsonl", "rollout-07.jsonl", "rollout-08.jsonl", "rollout-09.jsonl"]);
 });

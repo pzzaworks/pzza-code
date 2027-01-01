@@ -115,6 +115,8 @@ export function pipeScripts(from, to, { limit, timeout = SCRIPT_LIMITS.transferM
     source.stdout.on("data", (chunk) => {
       bytes += chunk.length;
       if (bytes > limit) { stop("too-large"); return; }
+      // Nobody takes it any more. Still read, or the sender never closes.
+      if (targetCode !== null || target.stdin.destroyed) return;
       if (!target.stdin.write(chunk)) {
         source.stdout.pause();
         target.stdin.once("drain", () => source.stdout.resume());
@@ -124,11 +126,14 @@ export function pipeScripts(from, to, { limit, timeout = SCRIPT_LIMITS.transferM
     source.stderr.on("data", () => { /* git's progress and warnings are not shown */ });
     target.stdin.on("error", () => { /* the receiver's exit code reports a refused write */ });
     target.stdout.on("data", (chunk) => { if (out.reduce((size, part) => size + part.length, 0) < SCRIPT_LIMITS.buffer) out.push(chunk); });
+    target.stderr.setEncoding("utf8");
     target.stderr.on("data", (chunk) => { errText = (errText + chunk).slice(-SCRIPT_LIMITS.reason); });
     source.on("error", () => { stop("spawn"); });
     target.on("error", () => { stop("spawn"); });
     source.on("close", (code) => { sourceCode = code; if (code !== 0) target.stdin.end(); settle(); });
-    target.on("close", (code) => { targetCode = code; if (sourceCode === null) { sourceStopped = true; source.kill(); } settle(); });
+    // A full pipe has the sender on hold, and no "drain" comes from a receiver that is gone.
+    target.stdin.on("close", () => source.stdout.resume());
+    target.on("close", (code) => { targetCode = code ?? -1; source.stdout.resume(); if (sourceCode === null) { sourceStopped = true; source.kill(); } settle(); });
   });
 }
 

@@ -2,20 +2,21 @@ import { create } from "zustand";
 import { isSessionTile, sessionTileById, useStore, type Session } from "./state/store";
 import { deviceForHost, deviceHost } from "./devices";
 import { ALL_WORKSPACE_ID, existingWorkspaceId, tileWorkspaceId } from "./workspaces";
-import { SessionRenameRefused, createSession, fetchPreviousNames, fetchSessionActivity, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
+import { SessionRenameRefused, createSession, fetchPreviousNames, fetchSessionActivity, fetchSessions, locateWindows, renameSession, scanDevice, type DeviceSetupRequest, type WorktreeSetupReport } from "./serverApi";
 import { notify, retargetNotifications } from "./state/notifications";
 import { folderPicked, forgetPickedFolder } from "./state/pickedFolders";
 import { moveSessionAgents, rememberSessionAgent, useSessionAgents } from "./state/sessionAgents";
 import { moveRecentFiles } from "./code/recentFiles";
 import { moveDiffReview } from "./grid/diffReview";
+import { relinkTile } from "./terminal/tileHold";
 import { sessionConnection } from "./connection";
 import { hasUnsavedEditors, lockEditors } from "./editorChanges";
 import { tileTitle } from "./sessionMeta";
-import { candidateSettled, useTasks } from "./tasks/taskStore";
+import { useTasks } from "./tasks/taskStore";
 import { terminateTarget } from "./windowIdentity";
 import { confirmAction } from "./state/confirmations";
 import { normalizeSessionName } from "../server/lib/session-name.js";
-import { currentSessionName } from "../server/lib/session-follow.js";
+import { followedNames } from "../server/lib/session-follow.js";
 import { sessionAgent, type SessionAgentChoice } from "../server/lib/session-agents.js";
 
 export interface SessionCreationInput {
@@ -96,6 +97,16 @@ export function takenSessionNames(host: string): Set<string> {
   ]);
 }
 
+/**
+ * Session names in use on a device, asked of the device itself: a session can
+ * run there without a tile here, started on another computer or kept after
+ * its tile was hidden. A device that does not answer leaves what is known here.
+ */
+export async function sessionNamesInUse(host: string): Promise<Set<string>> {
+  const listed = await (host ? scanDevice(host) : fetchSessions()).catch(() => []);
+  return new Set([...takenSessionNames(host), ...listed.map(item => item.name)]);
+}
+
 export function createSessionInApp(input: SessionCreationInput, created?: (details: SessionCreated) => void): Promise<string> {
   const state = useStore.getState();
   const name = normalizeSessionName(input.name);
@@ -124,6 +135,9 @@ export function createSessionInApp(input: SessionCreationInput, created?: (detai
       if (input.folderPicked && input.agent && cwd) folderPicked(tileId, cwd); else forgetPickedFolder(tileId);
       current.assignSession(tileId, destination); current.setWorkspace(destination);
       current.openSession(name, cwd, host);
+      // A tile left from an earlier session with this name shows the new one.
+      if (useStore.getState().hiddenTiles.includes(tileId)) current.unhideTile(tileId);
+      relinkTile(tileId);
       if (result.setup) notifyWorktreeSetup(result.setup, result.setupStarted, name, tileId);
       if (input.agent && result.agentStarted === false) notify({ category: "app", event: "agent-start-failed", title: "Agent did not start", body: `${sessionAgent(input.agent.id)?.label ?? "The agent"} could not be started in ${name}. The terminal is open; start it manually.`, target: { tileId } });
       if (input.deviceSetup && result.deviceSetupStarted === false) notify({ category: "app", event: "setup-failed", title: "Setup did not start", body: `The setup command could not be typed into ${name}. Close the tile and try again.`, target: { tileId } });
@@ -188,7 +202,7 @@ export async function moveAgentToWorktree(input: { tileId: string; session: stri
   if (!accepted) return null;
 
   const base = sessionNameBase(input.session);
-  const taken = takenSessionNames(deviceHost(device));
+  const taken = await sessionNamesInUse(deviceHost(device));
   const workspaceId = tileWorkspaceId(useStore.getState(), source);
   // A worktree left behind by an earlier session keeps its name; the next free suffix is tried instead.
   for (let attempt = 1, tried = 0; tried < 5; attempt++) {
@@ -246,12 +260,13 @@ export async function renameSessionTile(tileId: string, input: string): Promise<
     (sessionConnection(item.host, state.connection).host ?? "") === host && (item.session ?? item.name) === session).map(item => item.id);
   // Every tile of the session reopens under its new id, which would drop an editor's unsaved buffer.
   if (hasUnsavedEditors(affected)) throw new Error("Save or discard the open editor changes in this session before renaming it.");
-  // A task finds its sessions, worktree and branch by the session name it started.
+  // A task follows the new name, but not in the middle of starting an agent or
+  // while its chain moves from step to step on its own.
   const ids = new Set(affected);
   const task = useTasks.getState().tasks.find(item =>
-    item.candidates.some(candidate => !candidateSettled(candidate) && ids.has(candidate.tileId)) ||
-    (item.chain && item.chain.state !== "done" && item.chain.state !== "stopped" && item.chain.steps.some(step => step.tileId !== undefined && ids.has(step.tileId))));
-  if (task) throw new Error(`This session belongs to the task "${task.title}", which tracks it by name. Finish or discard the task before renaming it.`);
+    item.candidates.some(candidate => candidate.launch === "starting" && ids.has(candidate.tileId)) ||
+    ((item.chain?.state === "running" || item.chain?.handoff) && item.chain.steps.some(step => step.tileId !== undefined && ids.has(step.tileId))));
+  if (task) throw new Error(`The task "${task.title}" is going through its steps in this session. Rename it once the steps are done or stopped.`);
 
   // A tile still open under the new name (its session has ended, or the
   // device would refuse the name) would be replaced, editor and all.
@@ -314,6 +329,7 @@ function applySessionRename(host: string, oldName: string, newName: string): Mov
   moveRecentFiles(moved);
   moveDiffReview(moved);
   retargetNotifications(moved);
+  useTasks.getState().renameSession(host, oldName, newName, moved);
   window.dispatchEvent(new CustomEvent<MovedTiles>(TILES_RENAMED_EVENT, { detail: moved }));
   return moved;
 }
@@ -334,10 +350,7 @@ export function followRenamedSessions(host: string): Promise<void> {
       .map(tile => tile.session ?? tile.name));
     if (!names.size) return;
     const sessions = await fetchPreviousNames(host);
-    for (const name of names) {
-      const current = currentSessionName(sessions, name);
-      if (current && current !== name) applySessionRename(host, name, current);
-    }
+    for (const [name, current] of followedNames(sessions, names)) applySessionRename(host, name, current);
   })().catch(() => { /* Unreachable device: the next attach or listing tries again. */ }).finally(() => following.delete(host));
   following.set(host, run);
   return run;

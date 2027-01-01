@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { useStore } from "../state/store";
 import { confirmAction } from "../ui/ConfirmDialog";
@@ -35,14 +35,17 @@ export function WorkspaceLook({ workspace }: { workspace: Workspace }) {
 export function WorkspaceName({ workspace }: { workspace: Workspace }) {
   const rename = useStore((s) => s.renameWorkspace);
   const [draft, setDraft] = useState<string | null>(null);
-  if (draft === null) return <span className="ws-name" title="Click to rename" onClick={() => setDraft(workspace.name)}>{workspace.name}</span>;
+  // A rename ended with a key gives the keyboard back to the name.
+  const byKey = useRef(false);
+  if (draft === null) return <button type="button" className="ws-name" title="Rename" autoFocus={byKey.current} onClick={() => { byKey.current = false; setDraft(workspace.name); }}>{workspace.name}</button>;
   const commit = () => {
     rename(workspace.id, draft);
     setDraft(null);
   };
-  return <input className="ws-name-input" aria-label="Workspace name" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)}
+  return <input className="ws-name-input" aria-label="Workspace name" autoFocus data-own-escape="" value={draft} onChange={(event) => setDraft(event.target.value)}
     onFocus={(event) => event.currentTarget.select()} onBlur={commit}
     onKeyDown={(event) => {
+      byKey.current = event.key === "Enter" || event.key === "Escape";
       if (event.key === "Enter") commit();
       // Escape ends the rename, not the panel or window around it.
       else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(null); }

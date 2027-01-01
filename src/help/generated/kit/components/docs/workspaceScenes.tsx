@@ -2,6 +2,7 @@
 import type { ComponentType } from "react";
 import { scene } from "./scene";
 import { DetachShot } from "./workspace/DetachShot";
+import { NewSessionShot } from "./workspace/NewSessionShot";
 import { SpacingShot } from "./workspace/SpacingShot";
 import { ControlsShot, FocusShot, LayoutShot, RestoreShot, SnapshotShot, TilesShot, TopbarShot } from "./workspace/WorkspaceShots";
 
@@ -12,6 +13,7 @@ import { ControlsShot, FocusShot, LayoutShot, RestoreShot, SnapshotShot, TilesSh
  */
 export const workspaceScenes: Record<string, ComponentType> = {
   TopbarDemo: scene(TopbarShot),
+  NewSessionDemo: scene(NewSessionShot),
   TilesDemo: scene(TilesShot),
   ControlsDemo: scene(ControlsShot),
   FocusDemo: scene(FocusShot),

@@ -2,12 +2,12 @@
 /**
  * A session in a window of its own, in front of the PzzaCode window it left,
  * and the macOS Dock under both. The PzzaCode window is the homepage's scene
- * window, its grid down to api and web; api's Detach button has the pointer
- * on it, with its tooltip. The detached window is the app's tile window
+ * window, its grid down to api and web; api's "…" menu is open with the
+ * pointer on Detach. The detached window is the app's tile window
  * (src/tileWindow/TileWindowApp.tsx and TileWindow.css): docs's tile edge to
  * edge, its header the title bar, with the traffic lights where a grid tile
  * shows its status dot (src-tauri/src/tile_window.rs places them for the 38px
- * header) and Reattach to the grid in place of Detach, Maximize and Hide.
+ * header) and Reattach to the grid in place of Maximize.
  *
  * In the Dock, PzzaCode and two detached sessions, docs and release, each an
  * app with its own icon (src/tileWindow/DockIcon.tsx): the app's mark over a
@@ -24,7 +24,7 @@ import AsciiField, { type AsciiThemeName } from "../../home/AsciiField";
 import { Shot, THIS_MAC } from "../../home/Chrome";
 import { ActiveCanvas } from "../../home/Interactive";
 import { AppWindow, SESSIONS, SessionTile, type Box, type SessionId } from "../../home/Scenes";
-import { useBoxIn, WindowLayer } from "./parts";
+import { TileMenu } from "./TileMenu";
 import "./detach-scene.css";
 
 /* ---------------------------------------------------------------- layout -- */
@@ -41,7 +41,7 @@ const MAIN: Box = { left: MARGIN, top: MARGIN, width: 1084, height: 486 };
  * The detached window, the size of a tile in the 1440 x 900 window's 2 x 2
  * grid (its 86-column capture's), one pixel taller for the window's 38px
  * header. It stands in front of the lower right of the PzzaCode window, clear
- * of api's header and the tooltip under it, and past its bottom edge.
+ * of api's header and most of the menu under it, and past its bottom edge.
  */
 const DETACHED: Box = { left: 360, top: 232, width: 705, height: 415 };
 /** A Dock tile at 64pt, one of the Dock's own sizes; the icon's body is 824 of its 1024 (the macOS template). */
@@ -196,24 +196,6 @@ function Dock() {
 /* ---------------------------------------------------------------- windows -- */
 
 /**
- * api's Detach button under the pointer: the app's tooltip (src/ui/Tooltip.tsx)
- * under it, placed as the app places it, 8px below the button's centre.
- */
-function DetachTooltip() {
-  const layer = useRef<HTMLDivElement>(null);
-  const button = useBoxIn(layer, (scene) => scene.querySelector(".pz-detach-hover .tile-action-detach > .tile-btn"));
-  return (
-    <WindowLayer layerRef={layer}>
-      {button ? (
-        <div className="pzza-tooltip" role="tooltip" style={{ left: button.left + button.width / 2, top: button.top + button.height + 8 }}>
-          Detach into its own window
-        </div>
-      ) : null}
-    </WindowLayer>
-  );
-}
-
-/**
  * The detached window (TileWindow in src/tileWindow/TileWindowApp.tsx): the
  * native frame and its lights around `.tile-window`, whose canvas holds the
  * one tile maximized. The lights sit 12px down, centred on the 38px header,
@@ -264,7 +246,8 @@ export function DetachShot() {
               agent="claude"
               kbd="⌘1"
               device={THIS_MAC}
-              className="pz-detach-hover"
+              className="pz-detach-from"
+              moreOpen
               strip={{ session: "api", branch: "main", path: api.path, started: api.started }}
             >
               <Term>
@@ -274,7 +257,7 @@ export function DetachShot() {
             <SessionTile key="web" id="web" capture="web-65" kbd="⌘2" />,
           ]}
         />
-        <DetachTooltip />
+        <TileMenu tile=".pz-detach-from" pointed="Detach into its own window" />
       </AppWindow>
       <DetachedWindow />
       <Dock />

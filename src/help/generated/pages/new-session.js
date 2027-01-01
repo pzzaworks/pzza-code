@@ -2,6 +2,7 @@
 import {Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs} from "react/jsx-runtime";
 function _createMdxContent(props) {
   const _components = {
+    a: "a",
     code: "code",
     p: "p",
     strong: "strong",
@@ -13,27 +14,29 @@ function _createMdxContent(props) {
     children: [_jsx(NewSessionDemo, {}), "\n", _jsxs(_components.p, {
       children: ["The new-session form starts a shell or a coding agent in any folder on any of your devices. Open it with ", _jsx(_components.strong, {
         children: "New session"
-      }), " in the menu bar or ", _jsx(Kbd, {
+      }), " in the top bar or ", _jsx(Kbd, {
         children: "⌘N"
-      }), "."]
+      }), ". An empty workspace shows the same form, ready to type in."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Type a name of up to 128 characters, then pick the ", _jsx(_components.strong, {
-        children: "device"
-      }), ", the ", _jsx(_components.strong, {
-        children: "folder"
-      }), " (your home folder when you leave it empty) and either ", _jsx(_components.strong, {
+      children: ["Pick ", _jsx(_components.strong, {
         children: "Terminal"
-      }), " or an agent. With an agent you can also add a ", _jsx(_components.strong, {
+      }), " or an agent on top. For an agent the box takes your ", _jsx(_components.strong, {
         children: "first prompt"
-      }), ". Press ", _jsx(Kbd, {
+      }), ", and you can leave it empty to just open the agent. For a terminal it takes a name of up to 128 characters, and an empty one is named after its folder. Under the text, in the same box, choose the ", _jsx(_components.strong, {
+        children: "folder"
+      }), " (your home folder when you leave it empty), the ", _jsx(_components.strong, {
+        children: "device"
+      }), " and the workspace. Press ", _jsx(Kbd, {
         children: "Enter"
+      }), ", ", _jsx(_components.strong, {
+        children: "Start"
       }), " or ", _jsx(_components.strong, {
-        children: "Create"
-      }), " to start, and the session opens as a tile."]
+        children: "Open"
+      }), ", and the session opens as a tile."]
     }), "\n", _jsxs(_components.p, {
       children: ["Picking a folder fills in the rest for you: it brings back the agent and mode you last used there. ", _jsx(_components.strong, {
-        children: "Recent"
-      }), ", under the form, offers the active tile's folder and your recent ones in one click. In the folder picker, the star keeps a folder as a favorite, and favorites and recent folders sit in a row of chips under its path. Picking a folder under ", _jsx(_components.strong, {
+        children: "Recent folders"
+      }), ", under the box, offers the active tile's folder and your recent ones in one click. In the folder picker, the star keeps a folder as a favorite, and favorites and recent folders sit in a row of chips under its path. Picking a folder under ", _jsx(_components.strong, {
         children: "Recent folders"
       }), " in ", _jsx(Kbd, {
         children: "⌘K"
@@ -44,12 +47,19 @@ function _createMdxContent(props) {
       }), " starts the session in a new git worktree on its own ", _jsx(_components.code, {
         children: "pzza/<name>"
       }), " branch, so parallel agents never share a checkout. ", _jsx(_components.strong, {
-        children: "Open a terminal"
-      }), ", at the bottom of the form, attaches tmux windows that are not on the grid yet."]
+        children: "Already running"
+      }), ", at the bottom of the form, lists what runs on the picked device without a tile here, also when it was started somewhere else. Click one to open it in the picked workspace."]
     }), "\n", _jsxs(_components.p, {
-      children: ["The first prompt is a single line of up to 4000 characters: pasted line breaks turn into spaces, and it cannot start with ", _jsx(_components.code, {
-        children: "-"
-      }), " or contain a backslash, because it is typed into the shell as one argument."]
+      children: ["The first prompt can have up to 4000 characters, and lines, lists and backslashes reach the agent as you wrote them. ", _jsx(Kbd, {
+        children: "⇧↩"
+      }), " starts a new line."]
+    }), "\n", _jsxs(_components.p, {
+      children: ["To show the agent something, paste a screenshot into the box, drop files on it or pick them with the paperclip: up to 8, of 16 MB each. They wait there until you press ", _jsx(_components.strong, {
+        children: "Start"
+      }), ". Then PzzaCode copies them to the device the session runs on, and the prompt ends with their paths there, so it works the same for a session on this Mac and one on a server. Files dropped from Finder for a session on this Mac are not copied: the agent gets their own paths, and folders work too. A prompt for a ", _jsx(_components.a, {
+        href: "/docs/tasks",
+        children: "task"
+      }), " and a message to a bot take files the same way."]
     })]
   });
 }

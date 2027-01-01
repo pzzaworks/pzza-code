@@ -1,4 +1,5 @@
 import { redactTerminalOutput } from "../../server/lib/terminal-redaction.js";
+import { NEW_LINE } from "./terminalKeys";
 
 export interface TerminalSignalNotification {
   category: "terminal";
@@ -178,7 +179,7 @@ export function createTerminalSignals(
   return {
     captureOutput,
     input(text: string) {
-      if (/[\r\n\x03\x0c]/.test(text)) {
+      if (text !== NEW_LINE && /[\r\n\x03\x0c]/.test(text)) {
         previousTurnOutput = recentOutput().replace(/\s+/g, " ").trim().slice(0, OUTPUT_CHARS);
         capturedOutput = "";
         capturedFrames = [];
@@ -211,6 +212,8 @@ export function createTerminalSignals(
       message(separator < 0 ? data.slice(7) : data.slice(7, separator), separator < 0 ? "" : data.slice(separator + 1));
       return true;
     },
+    /** A new attachment: its own exit is news again. */
+    attached() { exited = false; },
     processExit(code: number) {
       if (disposed || exited) return;
       // A successful tmux/SSH client exit can be an intentional detach. Its

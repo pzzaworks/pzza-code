@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   FolderGit2, GitBranch, GitMerge, GitPullRequestCreateArrow, Info, ListTodo, Loader2, RefreshCw, Save, Search, ShieldCheck, SlidersHorizontal, Trash2, TriangleAlert,
@@ -13,16 +13,19 @@ import { useTasks } from "../tasks/taskStore";
 import { openWebPage } from "../tileGit";
 import { confirmAction } from "../ui/ConfirmDialog";
 import { sessionTileById, tileFolder, useStore, type Tile } from "../state/store";
+import { useSessionFolders } from "../state/sessionFolders";
+import { readRunningWindows, useRunningWindows } from "../state/runningWindows";
 import { deviceNameFor } from "../devices";
 import { Modal } from "../ui/Modal";
 import { IconButton } from "../ui/IconButton";
+import { ResolveConflictsButton } from "../ui/ResolveConflictsButton";
 import { useAutoGrow } from "../ui/useAutoGrow";
 import { compactPath } from "./compactPath";
 
 // The extra Git worktrees of the repository a session works in, or of every
 // repository directly inside its folder of projects (New session → Worktree
 // creates them), read when the dialog opens. A worktree can be removed when it
-// is clean, unlocked and no tile works in it; a merged branch is deleted with
+// is clean, unlocked and no session works in it, on the grid or not; a merged branch is deleted with
 // it. Squash- and rebase-merged branches count as merged; the server re-proves
 // that right before deleting them, and nothing unmerged is ever forced. A
 // worktree's branch can be brought back as a pull request or merged into the
@@ -65,10 +68,9 @@ interface Origin { tileId: string; session: string; window?: number; tileHost?: 
 
 function useOrigin(tileId: string): Origin | null {
   const tile = useStore((state) => sessionTileById(state.tiles, tileId));
-  const allSessions = useStore((state) => state.allSessions);
+  const sessionPaths = useSessionFolders();
   const connectionHost = useStore((state) => state.connection.host) ?? "";
   const devices = useStore((state) => state.devices);
-  const sessionPaths = useMemo(() => new Map(allSessions.flatMap((session) => (session.path ? [[session.name, session.path] as const] : []))), [allSessions]);
   if (!tile) return null;
   return {
     tileId, session: tile.session ?? tile.name, window: tile.window, tileHost: tile.host,
@@ -131,7 +133,7 @@ function useWorktreeScan(origin: Origin | null, revision: number): ScanState {
 export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose(): void }) {
   const origin = useOrigin(tileId);
   const tiles = useStore((state) => state.tiles);
-  const allSessions = useStore((state) => state.allSessions);
+  const sessionPaths = useSessionFolders();
   const connectionHost = useStore((state) => state.connection.host) ?? "";
   // Read so a row's task, and so its landing path, follows Tasks.
   useTasks((state) => state.tasks);
@@ -153,12 +155,14 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
 
   // Every open tile, in any workspace, keeps its worktree from being removed.
   const openFolders = useMemo<OpenFolder[]>(() => {
-    const sessionPaths = new Map(allSessions.flatMap((session) => (session.path ? [[session.name, session.path] as const] : [])));
     return tiles.flatMap((tile: Tile) => {
       const folder = tileFolder(tile, sessionPaths);
       return folder ? [{ tileId: tile.id, host: tile.host ?? connectionHost, folder }] : [];
     });
-  }, [tiles, allSessions, connectionHost]);
+  }, [tiles, sessionPaths, connectionHost]);
+
+  // Sessions work in folders without a tile too.
+  const running = useRunningWindows(origin?.host ?? "");
 
   const scan = state.scan;
   const repos = scan?.repos ?? [];
@@ -168,6 +172,8 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
   const blocker = (repo: Repo, worktree: GitWorktree): string | null => {
     if (isHere(worktree)) return "This session is working in it";
     if (openFolders.some((open) => open.host === repo.host && inside(open.folder, worktree.path))) return "A tile is working in it";
+    const session = repo.host === origin?.host ? running.find((window) => inside(window.path, worktree.path)) : undefined;
+    if (session) return `The session ${session.session} is working in it`;
     if (worktree.locked) return "Locked";
     if (worktree.dirty) return "Has uncommitted changes";
     return null;
@@ -183,6 +189,9 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
     for (const { repo, worktree } of targets) {
       setBusy(`remove:${worktree.path}`);
       try {
+        // Asked again: one can have started there since the list was read.
+        const session = (await readRunningWindows(repo.host)).find((window) => inside(window.path, worktree.path));
+        if (session) throw new Error(`The session ${session.session} is working in it.`);
         const result = await removeGitWorktree(repo.host, repo.root, worktree.path, worktree.merged && worktree.branch !== null);
         if (result.branchDeleted) deleted += 1;
       } catch (error) {
@@ -235,6 +244,8 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
   const loading = state.status === "loading";
   const removeMessage = (worktree: GitWorktree) => `Removes the folder ${worktree.path}${worktree.merged && worktree.branch ? ` and deletes the merged branch ${worktree.branch}`
     : worktree.branch ? `. The branch ${worktree.branch} is not merged and is kept` : ""}.`;
+  // git worktree remove only refuses what Git tracks or would track.
+  const ignoredNote = "Files Git ignores there, such as .env files and build output, are deleted with it.";
 
   const status = (): ReactNode => {
     if (!origin) return "This session is no longer open.";
@@ -277,7 +288,7 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
       key={repo.key} repo={repo} worktrees={worktrees} filtered={filtered} onRetry={reload}
       row={(worktree) => <WorktreeRow key={worktree.path} repo={repo} worktree={worktree} blocked={blocker(repo, worktree)} busy={busy}
         current={isHere(worktree)}
-        onLand={(request) => void land(request)} onRemove={() => void remove([{ repo, worktree }], removeMessage(worktree))} />}
+        onLand={(request) => void land(request)} onRemove={() => void remove([{ repo, worktree }], removeMessage(worktree), ignoredNote)} />}
     />);
   };
 
@@ -294,8 +305,8 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
           />
         </label>
         {removable.length ? <button type="button" className="btn btn-sm" aria-disabled={busy !== null || undefined}
-          title="Removes every merged worktree no tile works in, with its merged branch"
-          onClick={() => void remove(removable, `Remove ${removable.length} merged worktree${removable.length === 1 ? "" : "s"} and their branches?`, "Git refuses anything with uncommitted or unmerged work.")}>
+          title="Removes every merged worktree no session works in, with its merged branch"
+          onClick={() => void remove(removable, `Remove ${removable.length} merged worktree${removable.length === 1 ? "" : "s"} and their branches?`, "Files Git ignores there, such as .env files and build output, are deleted too. Git refuses anything with uncommitted or unmerged work.")}>
           <Trash2 size={13} aria-hidden="true" />
           Clean up {removable.length} merged
         </button> : null}
@@ -317,6 +328,7 @@ export function WorktreesPanel({ tileId, onClose }: { tileId: string; onClose():
           {note ? <span className={`as-banner is-${note.failed ? "error" : "ok"}`} role={note.failed ? "alert" : "status"}>
             {note.failed ? <TriangleAlert size={13} aria-hidden="true" /> : null}
             <span>{note.text}{note.url ? <>{" "}<button type="button" className="wt-link" onClick={() => { if (note.url) openWebPage(note.url); }}>{note.url}</button></> : null}</span>
+            {note.conflict ? <ResolveConflictsButton conflict={note.conflict} onResult={setNote} /> : null}
           </span>
             : <span className="as-reason"><Info size={13} aria-hidden="true" />Start an agent in a new worktree with Worktree in New session. Merged worktrees can be removed with their branch.</span>}
         </div>
@@ -438,24 +450,29 @@ const setupLines = (text: string) => text.split("\n").map((line) => line.trim())
 // The repository's Setup button and its dropdown: the editor opens anchored
 // under the button, above the dialog (portaled like a Select list, so the
 // dialog keeps focus inside it and Escape closes only the dropdown). A click
-// outside, a window resize or a blur closes it.
+// outside closes it too; what was typed and not saved is there again when it
+// opens next, and looking something up in another app leaves it open.
 const SETUP_WIDTH = 440;
 function SetupDropdown({ host, root }: { host: string; root: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const close = () => setAnchor(null);
+  const [open, setOpen] = useState(false);
+  const draft = useRef<SetupDraft | null>(null);
+  const close = () => setOpen(false);
+  // The keyboard goes into the editor, and back to the button when it closes.
   useEffect(() => {
-    if (!anchor) return;
-    window.addEventListener("resize", close);
-    window.addEventListener("blur", close);
-    return () => { window.removeEventListener("resize", close); window.removeEventListener("blur", close); };
-  }, [anchor]);
+    if (!open) return;
+    const button = trigger.current;
+    panel.current?.focus({ preventScroll: true });
+    return () => { requestAnimationFrame(() => button?.focus({ preventScroll: true })); };
+  }, [open]);
   // Right-aligned under the button, kept on screen; above it when there is no room below.
   useLayoutEffect(() => {
     const element = panel.current;
-    if (!anchor || !element) return;
+    if (!open || !element) return;
     const place = () => {
+      const anchor = trigger.current?.getBoundingClientRect();
+      if (!anchor) return;
       const width = Math.min(SETUP_WIDTH, window.innerWidth - 24);
       const height = element.offsetHeight;
       element.style.width = `${width}px`;
@@ -467,23 +484,27 @@ function SetupDropdown({ host, root }: { host: string; root: string }) {
     // The editor grows as it loads and as its fields grow.
     const observer = new ResizeObserver(place);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [anchor]);
+    window.addEventListener("resize", place);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); };
+  }, [open]);
   return <>
-    <button ref={trigger} type="button" className={`wtm-setup-toggle${anchor ? " on" : ""}`} aria-expanded={anchor !== null} aria-haspopup="dialog"
+    <button ref={trigger} type="button" className={`wtm-setup-toggle${open ? " on" : ""}`} aria-expanded={open} aria-haspopup="dialog"
       title="Setup for new worktrees: files to copy and commands to run before the agent"
-      onClick={() => setAnchor(anchor ? null : trigger.current?.getBoundingClientRect() ?? null)}>
+      onClick={() => setOpen(!open)}>
       <SlidersHorizontal size={12} aria-hidden="true" />Setup
     </button>
-    {anchor ? createPortal(<div className="cselect-backdrop pzza-portal" onMouseDown={close}>
-      <div ref={panel} className="menu wtm-setup-pop" role="dialog" aria-label="Setup for new worktrees" onMouseDown={(event) => event.stopPropagation()}>
-        <WorktreeSetupEditor host={host} root={root} />
+    {open ? createPortal(<div className="cselect-backdrop pzza-portal" onMouseDown={close}>
+      <div ref={panel} className="menu wtm-setup-pop" role="dialog" tabIndex={-1} aria-label="Setup for new worktrees" onMouseDown={(event) => event.stopPropagation()}>
+        <WorktreeSetupEditor host={host} root={root} draft={draft} />
       </div>
     </div>, document.body) : null}
   </>;
 }
 
-function WorktreeSetupEditor({ host, root }: { host: string; root: string }) {
+/** What the two fields hold while it differs from the saved setup. */
+interface SetupDraft { copy: string; run: string }
+
+function WorktreeSetupEditor({ host, root, draft }: { host: string; root: string; draft: MutableRefObject<SetupDraft | null> }) {
   const [setup, setSetup] = useState<WorktreeSetup | null>(null);
   const [copyText, setCopyText] = useState("");
   const [runText, setRunText] = useState("");
@@ -499,9 +520,14 @@ function WorktreeSetupEditor({ host, root }: { host: string; root: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchWorktreeSetup(host, root, controller.signal).then(show, (error: unknown) => { if (!controller.signal.aborted) fail(error, "Worktree setup unavailable"); });
+    fetchWorktreeSetup(host, root, controller.signal).then((value) => {
+      show(value);
+      if (draft.current) { setCopyText(draft.current.copy); setRunText(draft.current.run); }
+    }, (error: unknown) => { if (!controller.signal.aborted) fail(error, "Worktree setup unavailable"); });
     return () => controller.abort();
-  }, [host, root]);
+  }, [host, root, draft]);
+  const edited = setup !== null && (setupLines(copyText).join("\n") !== setup.copy.join("\n") || setupLines(runText).join("\n") !== setup.run.join("\n"));
+  useEffect(() => { if (setup) draft.current = edited ? { copy: copyText, run: runText } : null; }, [draft, setup, edited, copyText, runText]);
 
   if (!setup) {
     return <div className="wtm-setup">
@@ -511,8 +537,7 @@ function WorktreeSetupEditor({ host, root }: { host: string; root: string }) {
   }
   const copy = setupLines(copyText);
   const run = setupLines(runText);
-  const changed = copy.join("\n") !== setup.copy.join("\n") || run.join("\n") !== setup.run.join("\n");
-  const pending = setup.run.length > 0 && !setup.approved && !setup.error && !changed;
+  const pending = setup.run.length > 0 && !setup.approved && !setup.error && !edited;
   const save = async () => {
     setSaving(true);
     setStatus(null);
@@ -555,7 +580,7 @@ function WorktreeSetupEditor({ host, root }: { host: string; root: string }) {
         <ShieldCheck size={13} aria-hidden="true" />
         Approve commands
       </button> : null}
-      <button type="button" className="btn btn-sm" disabled={!changed || saving} onClick={() => void save()}>
+      <button type="button" className="btn btn-sm" disabled={!edited || saving} onClick={() => void save()}>
         {saving ? <Loader2 size={13} className="sw-spin" aria-hidden="true" /> : <Save size={13} aria-hidden="true" />}
         Save setup
       </button>

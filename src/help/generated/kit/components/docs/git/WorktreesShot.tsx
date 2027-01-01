@@ -99,7 +99,7 @@ function WorktreesDialog() {
             <input type="search" defaultValue="" placeholder="Search branches, folders or tasks" aria-label="Search worktrees" autoComplete="off" spellCheck={false} />
           </label>
           {removable.length ? (
-            <button type="button" className="btn btn-sm" title="Removes every merged worktree no tile works in, with its merged branch">
+            <button type="button" className="btn btn-sm" title="Removes every merged worktree no session works in, with its merged branch">
               <Trash2 size={13} aria-hidden="true" />
               Clean up {removable.length} merged
             </button>
@@ -252,10 +252,10 @@ export function WorktreesShot() {
                   key={name}
                   title={name}
                   agent="claude"
-                  stat="notify"
+                  stat="done"
                   kbd={`⌘${i + 1}`}
                   device={THIS_MAC}
-                  strip={{ session: name, branch: `pzza/${name}`, dirty: true, worktree: true, path: `~/fieldnotes/web.worktrees/${name}` }}
+                  strip={{ session: name, branch: `pzza/${name}`, edits: { added: [25, 28, 22][i], removed: 1 }, worktree: true, path: `~/fieldnotes/web.worktrees/${name}` }}
                 >
                   <Term>
                     <AnsiScreen id={capture} />

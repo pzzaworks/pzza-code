@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { SSH_TOKEN, shQuote } from "./shell.js";
+import { SSH_TOKEN, remoteNodeCommand } from "./shell.js";
 
 export { GIT_PROTECTION_INSTRUCTIONS } from "./git-protection-policy.js";
 
@@ -597,7 +597,7 @@ async function protect() {
       if (!input.title?.trim() || typeof input.body !== "string" || !input.base) fail("PR title, body, and base branch are required");
       prRepository = (await run("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])).output.trim();
       if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(prRepository)) fail("Cannot identify the PR repository");
-      prBranch = await git("symbolic-ref", "--quiet", "--short", "HEAD");
+      prBranch = (await git("symbolic-ref", "--quiet", "HEAD")).replace(/^refs\/heads\//, "");
       if (await remoteCommit(prBranch) !== head) fail("Push the reviewed local branch before creating its PR");
       remoteBase = await remoteCommit(input.base);
     }
@@ -681,8 +681,8 @@ async function protect() {
         const value = await run("git", ["config", "--get", key], { allowFailure: true });
         return value.code === 0 && value.output.trim() && value.output.trim() !== "." ? value.output.trim() : null;
       };
-      const branch = await run("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { allowFailure: true });
-      const branchName = branch.code === 0 ? branch.output.trim() : null;
+      const branch = await run("git", ["symbolic-ref", "--quiet", "HEAD"], { allowFailure: true });
+      const branchName = branch.code === 0 ? branch.output.trim().replace(/^refs\/heads\//, "") : null;
       const remoteName = (branchName && await setting(`branch.${branchName}.pushRemote`)) || await setting("remote.pushDefault")
         || (branchName && await setting(`branch.${branchName}.remote`)) || "origin";
       const pushUrl = await run("git", ["remote", "get-url", "--push", "--", remoteName], { allowFailure: true });
@@ -702,7 +702,8 @@ async function protect() {
       if (!input.message?.trim()) fail("A commit message is required");
       const messageFile = path.join(temporary, "message");
       await fs.writeFile(messageFile, input.message, { mode: 0o600 });
-      await git("commit", "--file", messageFile);
+      // Its hooks run here too: the repository's own say no for reasons of theirs.
+      if ((await run("git", ["-c", "core.fsmonitor=false", "-c", "diff.external=", "commit", "--file", messageFile], { allowFailure: true })).code !== 0) fail("Nothing is wrong with the content, but Git did not make the commit. A hook of this repository refused it or took longer than 30 seconds, or Git has no name and email set");
       return { ...result, commit: await git("rev-parse", "HEAD") };
     }
     if (input.operation === "pull_request_create") {
@@ -760,11 +761,11 @@ export function runGitProtection(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || !["commit", "push", "pull_request", "commit_create", "pull_request_create"].includes(payload.operation)) return Promise.reject(new Error("Invalid Git protection request"));
   const { host = "", ...input } = payload;
   if (typeof host !== "string" || (host && !SSH_TOKEN.test(host))) return Promise.reject(new Error("Invalid device host"));
-  const source = `const worker = ${gitProtectionWorker.toString()}; let input = ''; process.stdin.on('data', chunk => { input += chunk; if (input.length > 1024 * 1024) process.exit(1); }); process.stdin.on('end', () => worker(JSON.parse(input)).then(result => process.stdout.write(JSON.stringify(result))).catch(error => { process.stdout.write(JSON.stringify({ approved: false, error: error.message })); process.exitCode = 1; }));`;
+  const source = `const worker = ${gitProtectionWorker.toString()}; let input = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => { input += chunk; if (input.length > 1024 * 1024) process.exit(1); }); process.stdin.on('end', () => worker(JSON.parse(input)).then(result => process.stdout.write(JSON.stringify(result))).catch(error => { process.stdout.write(JSON.stringify({ approved: false, error: error.message })); process.exitCode = 1; }));`;
   const command = host ? "ssh" : process.execPath;
   // Noninteractive SSH may omit managed, Homebrew and NVM runtimes from PATH.
-  // Match device-agent discovery without executing shell startup files.
-  const remoteCommand = `if command -v node >/dev/null 2>&1; then exec node -e ${shQuote(source)}; fi; for runtime in "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do if test -x "$runtime"; then exec "$runtime" -e ${shQuote(source)}; fi; done; exit 127`;
+  // They are found without executing shell startup files.
+  const remoteCommand = remoteNodeCommand(source, "exit 127");
   const args = host ? ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=5", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "--", host, remoteCommand] : ["-e", source];
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, { timeout: 55000, maxBuffer: 1024 * 1024 }, (error, stdout) => {

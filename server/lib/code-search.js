@@ -10,9 +10,12 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { STATE_DIR } from "./config.js";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, deviceEnv, shQuote } from "./shell.js";
 import { readBody } from "./http.js";
+import { pathFilter } from "./path-filter.js";
 import { realSafePath, refusalReason, remoteGuard, remotePath, safePath, sensitivePath } from "./paths.js";
 
 export const CODE_SEARCH_LIMITS = {
@@ -24,12 +27,16 @@ export const CODE_SEARCH_LIMITS = {
   rangesPerLine: 20,
   lineChars: 240,
   query: 256,
+  filter: 512,
   rootLength: 4096,
   outputBytes: 16 * 1024 * 1024,
+  // The tools report every file's matches; those a file filter leaves out are dropped here.
+  filteredOutputBytes: 64 * 1024 * 1024,
   scanFileBytes: 1024 * 1024,
   scanTotalBytes: 64 * 1024 * 1024,
   localMs: 8_000,
   remoteMs: 15_000,
+  patternMs: 400,
 };
 
 // Never listed or searched, whatever the ignore rules say.
@@ -44,13 +51,17 @@ const GIT_ENV = { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 // A repository's own config can name an fsmonitor program that git would run;
 // listing and searching never need it.
 const GIT_BASE = ["-c", "core.fsmonitor=false"];
-const GIT_LIST = [...GIT_BASE, "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+// Each path comes with a tag: a tracked file that was deleted is listed once more, as "R".
+const GIT_LIST = [...GIT_BASE, "ls-files", "-z", "-t", "--cached", "--deleted", "--others", "--exclude-standard"];
 const RG_LIST = ["--files", "--no-config", "--hidden", "--no-messages", "-0", "-g", "!.git", "-g", "!node_modules"];
+
+// One match more than a file shows, so a file cut there is known to have more.
+const PER_FILE = String(CODE_SEARCH_LIMITS.matchesPerFile + 1);
 
 function rgSearchArgs({ query, caseSensitive, regex }) {
   return [
     "--json", "--no-config", "--hidden", "--no-messages", "--max-filesize", "2M",
-    "--max-count", String(CODE_SEARCH_LIMITS.matchesPerFile), "-g", "!.git", "-g", "!node_modules",
+    "--max-count", PER_FILE, "-g", "!.git", "-g", "!node_modules",
     caseSensitive ? "--case-sensitive" : "--ignore-case", ...(regex ? [] : ["--fixed-strings"]), "-e", query, "--", ".",
   ];
 }
@@ -62,7 +73,7 @@ function gitGrepArgs({ query, caseSensitive, regex }, flavor = regex ? "-P" : "-
 }
 function grepArgs({ query, caseSensitive, regex }) {
   return [
-    "-r", "-n", "-I", "--null", "-m", String(CODE_SEARCH_LIMITS.matchesPerFile),
+    "-r", "-n", "-I", "--null", "-m", PER_FILE,
     ...[...ALWAYS_SKIP].map((name) => `--exclude-dir=${name}`),
     ...(caseSensitive ? [] : ["-i"]), regex ? "-E" : "-F", "-e", query, "--", ".",
   ];
@@ -223,6 +234,12 @@ function fileCollector(allow, limit = CODE_SEARCH_LIMITS.files) {
       if (files.size >= limit) { full = true; return false; }
       return true;
     },
+    // A record of GIT_LIST.
+    addTagged(record) {
+      if (!record.startsWith("R ")) return this.add(record.slice(2));
+      files.delete(cleanRelative(record.slice(2)));
+      return true;
+    },
   };
 }
 
@@ -236,7 +253,7 @@ async function listLocalFiles(lexical, real, { signal, deadline, rg = "rg", useR
   if (useRg) attempts.push({ tool: "rg", command: rg, args: RG_LIST });
   for (const { tool, command, args } of attempts) {
     const collector = fileCollector(allow);
-    const run = await runRecords(command, args, { cwd: real, env, separator: 0, timeoutMs: deadline - Date.now(), signal, onRecord: (record) => collector.add(record.toString("utf8")) });
+    const run = await runRecords(command, args, { cwd: real, env, separator: 0, timeoutMs: deadline - Date.now(), signal, onRecord: (record) => collector[tool === "git" ? "addTagged" : "add"](record.toString("utf8")) });
     if (run.outcome === "aborted") throw fail(499, "Cancelled");
     if (collector.files.size && run.outcome !== "missing") {
       return { tool, files: [...collector.files], truncated: collector.full || run.outcome === "timeout" || run.outcome === "limit" };
@@ -272,17 +289,21 @@ export function remoteListScript(root) {
 
 // The same for a search: rg, else git grep in a repository, else grep -r.
 // A regular expression git cannot take as Perl syntax (exit above 1) is
-// retried as POSIX extended syntax.
+// retried as POSIX extended syntax, and one ripgrep cannot take skips ripgrep.
 export function remoteSearchScript(root, request) {
   const gitGrep = request.regex
     ? `git ${quoteAll(gitGrepArgs(request, "-P"))}; c=$?; [ "$c" -le 1 ] && exit "$c"; exec git ${quoteAll(gitGrepArgs(request, "-E"))}`
     : `exec git ${quoteAll(gitGrepArgs(request))}`;
+  const rgTakes = request.regex ? ` && { rg --no-config -q -e ${shQuote(request.query)} /dev/null 2>/dev/null; [ $? -le 1 ]; }` : "";
   return remoteGuard(root) +
     `[ -d "$p" ] || exit 4; cd "$p" || exit 4; export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0; printf '%s\\n%s\\n' "$p" "$h"; ` +
-    `if command -v rg >/dev/null 2>&1; then printf 'rg\\n'; exec rg ${quoteAll(rgSearchArgs(request))}; ` +
+    `if command -v rg >/dev/null 2>&1${rgTakes}; then printf 'rg\\n'; exec rg ${quoteAll(rgSearchArgs(request))}; ` +
     `elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then printf 'git\\n'; ${gitGrep}; ` +
     `else printf 'grep\\n'; exec grep ${quoteAll(grepArgs(request))}; fi`;
 }
+
+// ssh itself exits 255: what arrived before that is not the whole answer.
+const connectionLost = (run) => run.outcome === "failed" && run.code === 255;
 
 // Turns a remote run's exit into the error the editor shows.
 function remoteFailure(run, headers) {
@@ -296,7 +317,7 @@ function remoteFailure(run, headers) {
 export async function listFilesRemote(host, root, { signal, spawnImpl } = {}) {
   const headers = [];
   let collector = null;
-  const run = await runRecords("ssh", [...SSH_ARGS, host, remoteListScript(root)], {
+  const run = await runRecords("ssh", [...SSH_ARGS, host, remoteShell(remoteListScript(root))], {
     env: deviceEnv(host), separator: 0, timeoutMs: CODE_SEARCH_LIMITS.remoteMs, signal, spawnImpl,
     onRecord: (record) => {
       const text = record.toString("utf8");
@@ -305,10 +326,10 @@ export async function listFilesRemote(host, root, { signal, spawnImpl } = {}) {
         if (headers.length === 3) collector = fileCollector(remoteFilter(headers[0], headers[1]));
         return !text.startsWith("PZZA_DENIED");
       }
-      return collector.add(text);
+      return headers[2] === "git" ? collector.addTagged(text) : collector.add(text);
     },
   });
-  if (!collector || run.outcome === "aborted") throw remoteFailure(run, headers);
+  if (!collector || run.outcome === "aborted" || connectionLost(run)) throw remoteFailure(run, headers);
   return {
     root: headers[0], tool: headers[2], files: [...collector.files].sort(),
     truncated: collector.full || run.outcome === "timeout" || run.outcome === "limit",
@@ -330,7 +351,15 @@ export function validateSearchRequest(body) {
   const regex = body.regex === true;
   try { compileQuery(query, { caseSensitive, regex }); }
   catch { throw fail(400, "Invalid regular expression"); }
-  return { host, root, query, caseSensitive, regex };
+  const files = body.files ?? "";
+  if (typeof files !== "string" || files.length > CODE_SEARCH_LIMITS.filter || /[\u0000-\u001f\u007f]/.test(files)) throw fail(400, "Invalid file filter");
+  return { host, root, query, caseSensitive, regex, files };
+}
+
+// The files of one search: those that may be shown and that its filter covers.
+function coveredBy(files, allow) {
+  const covers = files ? pathFilter(files) : null;
+  return covers ? { allow: (rel) => covers(rel) && allow(rel), maxBytes: CODE_SEARCH_LIMITS.filteredOutputBytes } : { allow, maxBytes: CODE_SEARCH_LIMITS.outputBytes };
 }
 
 function validateRoot(root, host) {
@@ -354,6 +383,31 @@ export function matchRanges(matcher, text) {
     ranges.push([match.index, match.index + match[0].length]);
   }
   return ranges;
+}
+
+// Runs the searched-for expression for at most `ms`: one like (a+)+$ can take
+// longer than anyone waits on a single line, and nothing else in the agent
+// runs meanwhile. Returns undefined when it was cut off.
+const WORK = new vm.Script("work()");
+function withinTime(work, ms) {
+  let result;
+  try { WORK.runInNewContext({ work: () => { result = work(); } }, { timeout: Math.max(1, Math.ceil(ms)) }); }
+  catch (error) { if (error?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") return undefined; throw error; }
+  return result;
+}
+
+// matchRanges for the lines of one search. An expression that used up its time
+// leaves the remaining lines listed without marks.
+function rangeMarker(matcher, regex) {
+  if (!regex) return (text) => matchRanges(matcher, text);
+  let left = CODE_SEARCH_LIMITS.patternMs;
+  return (text) => {
+    if (left <= 0) return [];
+    const began = performance.now();
+    const ranges = withinTime(() => matchRanges(matcher, text), left);
+    left = ranges ? left - (performance.now() - began) : 0;
+    return ranges ?? [];
+  };
 }
 
 // A matched line as shown: no line ending or leading indentation, and a long
@@ -422,7 +476,7 @@ export function parseGrepRecord(record) {
 }
 
 // Gathers matches grouped by file, within the per-file and total caps.
-function matchCollector(allow, matcher) {
+function matchCollector(allow, mark) {
   const files = new Map();
   let count = 0;
   let truncated = false;
@@ -436,7 +490,7 @@ function matchCollector(allow, matcher) {
       let file = files.get(rel);
       if (!file) { file = { path: rel, matches: [] }; files.set(rel, file); }
       if (file.matches.length >= CODE_SEARCH_LIMITS.matchesPerFile) { file.more = true; return true; }
-      file.matches.push({ line: hit.line, ...clipLine(hit.text, hit.ranges ?? matchRanges(matcher, hit.text.replace(/\r?\n$/, ""))) });
+      file.matches.push({ line: hit.line, ...clipLine(hit.text, hit.ranges ?? mark(hit.text.replace(/\r?\n$/, ""))) });
       count++;
       if (count >= CODE_SEARCH_LIMITS.matches) { truncated = true; return false; }
       return true;
@@ -450,7 +504,7 @@ const PARSERS = { rg: parseRgRecord, git: parseGitGrepRecord, grep: parseGrepRec
 // Reads candidate files directly, for a device with neither rg nor git grep
 // (or a folder outside any repository). Bounded in file size, total bytes
 // read and time; binary files are skipped.
-async function scanFiles(real, files, matcher, collector, { deadline, signal }) {
+async function scanFiles(real, files, matcher, collector, { deadline, signal, regex }) {
   let total = 0;
   for (const rel of files) {
     if (signal?.aborted) return "aborted";
@@ -466,9 +520,10 @@ async function scanFiles(real, files, matcher, collector, { deadline, signal }) 
     total += bytes.length;
     if (bytes.subarray(0, 8000).includes(0)) continue;
     const lines = bytes.toString("utf8").split("\n");
-    for (let index = 0; index < lines.length; index++) {
-      matcher.lastIndex = 0;
-      if (!matcher.test(lines[index])) continue;
+    const matching = () => lines.flatMap((line, index) => { matcher.lastIndex = 0; return matcher.test(line) ? [index] : []; });
+    const found = regex ? withinTime(matching, CODE_SEARCH_LIMITS.patternMs) : matching();
+    if (!found) return "timeout";
+    for (const index of found) {
       if (collector.add({ path: rel, line: index + 1, text: lines[index] }) === false) return "stopped";
     }
   }
@@ -478,7 +533,7 @@ async function scanFiles(real, files, matcher, collector, { deadline, signal }) 
 export async function searchLocal(request, { signal, rg = "rg" } = {}) {
   const { lexical, real } = localRoot(request.root);
   const deadline = Date.now() + CODE_SEARCH_LIMITS.localMs;
-  const allow = localFilter(lexical, real);
+  const { allow, maxBytes } = coveredBy(request.files, localFilter(lexical, real));
   const matcher = compileQuery(request.query, request);
   const env = { ...deviceEnv(""), ...GIT_ENV };
   const attempts = [
@@ -488,9 +543,9 @@ export async function searchLocal(request, { signal, rg = "rg" } = {}) {
       : [{ tool: "git", command: "git", args: gitGrepArgs(request) }]),
   ];
   for (const { tool, command, args } of attempts) {
-    const collector = matchCollector(allow, matcher);
+    const collector = matchCollector(allow, rangeMarker(matcher, request.regex));
     const run = await runRecords(command, args, {
-      cwd: real, env, timeoutMs: deadline - Date.now(), signal, okCodes: [0, 1],
+      cwd: real, env, timeoutMs: deadline - Date.now(), maxBytes, signal, okCodes: [0, 1],
       onRecord: (record) => collector.add(PARSERS[tool](record)),
     });
     if (run.outcome === "aborted") throw fail(499, "Cancelled");
@@ -499,8 +554,8 @@ export async function searchLocal(request, { signal, rg = "rg" } = {}) {
   }
   // Neither tool could run: read the listed files directly.
   const listing = await listLocalFiles(lexical, real, { signal, deadline, useRg: false });
-  const collector = matchCollector(allow, matcher);
-  const outcome = await scanFiles(real, listing.files, matcher, collector, { deadline, signal });
+  const collector = matchCollector(allow, rangeMarker(matcher, request.regex));
+  const outcome = await scanFiles(real, listing.files.filter(allow), matcher, collector, { deadline, signal, regex: request.regex });
   if (outcome === "aborted") throw fail(499, "Cancelled");
   const result = searchResult(lexical, "scan", collector, outcome);
   if (listing.truncated) result.truncated = true;
@@ -519,20 +574,21 @@ function searchResult(root, tool, collector, outcome) {
 export async function searchRemote(host, request, { signal, spawnImpl } = {}) {
   const headers = [];
   let collector = null;
+  const { maxBytes } = coveredBy(request.files, () => true);
   const matcher = compileQuery(request.query, request);
-  const run = await runRecords("ssh", [...SSH_ARGS, host, remoteSearchScript(request.root, request)], {
-    env: deviceEnv(host), timeoutMs: CODE_SEARCH_LIMITS.remoteMs, signal, spawnImpl, okCodes: [0, 1],
+  const run = await runRecords("ssh", [...SSH_ARGS, host, remoteShell(remoteSearchScript(request.root, request))], {
+    env: deviceEnv(host), timeoutMs: CODE_SEARCH_LIMITS.remoteMs, maxBytes, signal, spawnImpl, okCodes: [0, 1],
     onRecord: (record) => {
       if (headers.length < 3) {
         const text = record.toString("utf8");
         headers.push(text);
-        if (headers.length === 3) collector = PARSERS[text] ? matchCollector(remoteFilter(headers[0], headers[1]), matcher) : null;
+        if (headers.length === 3) collector = PARSERS[text] ? matchCollector(coveredBy(request.files, remoteFilter(headers[0], headers[1])).allow, rangeMarker(matcher, request.regex)) : null;
         return !text.startsWith("PZZA_DENIED") && (headers.length < 3 || collector !== null);
       }
       return collector.add(PARSERS[headers[2]](record));
     },
   });
-  if (!collector || run.outcome === "aborted") throw remoteFailure(run, headers);
+  if (!collector || run.outcome === "aborted" || connectionLost(run)) throw remoteFailure(run, headers);
   return searchResult(headers[0], headers[2], collector, run.outcome);
 }
 
@@ -552,7 +608,7 @@ function reply(json, res, error) {
   json(res, status, { error: status === 500 ? "Search failed on this device" : error.message });
 }
 
-// GET /code/files?root=&host=  and  POST /code/search {root, host, query, caseSensitive, regex}.
+// GET /code/files?root=&host=  and  POST /code/search {root, host, query, caseSensitive, regex, files}.
 export async function codeSearchRouter(req, res, url, json) {
   if (url.pathname === "/code/files") {
     if (req.method !== "GET") return json(res, 405, { error: "GET required" }), true;

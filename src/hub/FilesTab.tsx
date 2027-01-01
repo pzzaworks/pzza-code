@@ -41,6 +41,7 @@ interface Item {
   path: string;
   name: string;
   isDir: boolean;
+  link?: boolean;
 }
 
 type Dialog =
@@ -115,6 +116,8 @@ function FileManager({ device }: { device: Device }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [loadNonce, setLoadNonce] = useState(0);
   const selectedRef = useRef<Item | null>(null);
+  // Only the folder asked for last is shown, however late an earlier answer comes.
+  const browsing = useRef(0);
   selectedRef.current = selected;
 
   // Picking the item already picked (a second click, a double click) keeps its details.
@@ -172,14 +175,16 @@ function FileManager({ device }: { device: Device }) {
   // Shows `target` (absolute or ~-relative) as the tree's root.
   const browse = async (target: string): Promise<void> => {
     const requested = target.trim();
-    if (!home || !requested) return;
+    if (!home || !requested || (busy && busy !== "browse")) return;
     if (!(requested.startsWith("/") || requested === "~" || requested.startsWith("~/"))) {
       setNote("Enter an absolute path or one that starts with ~.");
       return;
     }
+    const request = ++browsing.current;
     setBusy("browse");
     try {
       const result = await listDir(requested, host);
+      if (request !== browsing.current) return;
       // This Mac lists home in place of a folder outside it rather than refusing.
       const expanded = requested === "~" ? home : requested.startsWith("~/") ? home + requested.slice(1) : requested;
       const wanted = expanded.replace(/\/+$/, "") || "/";
@@ -192,10 +197,11 @@ function FileManager({ device }: { device: Device }) {
       setSelected({ path: result.path, name: fileBaseName(result.path) || result.path, isDir: true });
       setGoTo("");
     } catch (error) {
+      if (request !== browsing.current) return;
       const code = statusOf(error);
       setNote(code === 403 ? outsideNote : code === 404 ? `${requested} does not exist on ${device.name}.` : failure(error, `${requested} could not be opened.`));
     } finally {
-      setBusy(null);
+      if (request === browsing.current) setBusy(null);
     }
   };
 
@@ -222,14 +228,14 @@ function FileManager({ device }: { device: Device }) {
   const remove = async (item: Item): Promise<void> => {
     if (!home || busy) return;
     const accepted = await confirmAction({
-      title: item.isDir ? "Delete folder?" : "Delete file?",
-      message: item.isDir ? "Delete this folder and everything in it?" : "Delete this file?",
+      title: item.link ? "Delete link?" : item.isDir ? "Delete folder?" : "Delete file?",
+      message: item.link ? "Delete this link? The folder it leads to stays." : item.isDir ? "Delete this folder and everything in it?" : "Delete this file?",
       rows: [
         { label: "Name", value: item.name },
         { label: "Folder", value: fileFolder(item.path) },
         { label: "Device", value: device.name },
       ],
-      note: "This cannot be undone. Unsaved edits to it are lost.",
+      note: item.link ? "This cannot be undone." : "This cannot be undone. Unsaved edits to it are lost.",
       confirmLabel: "Delete",
       danger: true,
     });
@@ -264,6 +270,8 @@ function FileManager({ device }: { device: Device }) {
   // The folder new items go into: the picked folder, or the one holding the picked file.
   const targetFolder = selected ? (selected.isDir ? selected.path : fileFolder(selected.path)) : root;
   const isHome = (item: Item | null) => !!item && item.path === home;
+  // Links are removed but never moved (the file routes refuse that).
+  const isLink = (item: Item) => item.link === true || (details?.path === item.path && details.stat?.type === "link");
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -276,7 +284,7 @@ function FileManager({ device }: { device: Device }) {
     } else if (item && isMod(event) && event.key === "Enter") {
       event.preventDefault();
       void openItem(item);
-    } else if (item && event.key === "F2" && !isHome(item)) {
+    } else if (item && event.key === "F2" && !isHome(item) && !isLink(item)) {
       event.preventDefault();
       setDialog({ kind: "move", item });
     } else if (item && !isHome(item) && (event.key === "Delete" || (isMod(event) && event.key === "Backspace"))) {
@@ -320,7 +328,7 @@ function FileManager({ device }: { device: Device }) {
           className="field-input"
           value={goTo}
           onChange={(event) => setGoTo(event.target.value)}
-          placeholder="Go to a folder, like ~/code or /mnt/data"
+          placeholder="Go to a folder, like ~/code"
           aria-label="Folder path"
           spellCheck={false}
           autoCapitalize="off"
@@ -345,12 +353,13 @@ function FileManager({ device }: { device: Device }) {
           if (item && !item.isDir && event.target instanceof Element && event.target.closest(".ft-row:not(.ft-root)")) void openItem(item);
         }}>
         <FolderTree
+          showAll
           root={root}
           host={host}
           activePath={selected?.path}
           control={control}
           onOpenFile={(path) => pick({ path, name: fileBaseName(path), isDir: false })}
-          onSelectDir={(path, name) => pick({ path, name, isDir: true })}
+          onSelectDir={(path, name, link) => pick({ path, name, isDir: true, link })}
           onPickRoot={() => pick({ path: root, name: fileBaseName(root) || root, isDir: true })}
         />
       </div>
@@ -364,7 +373,7 @@ function FileManager({ device }: { device: Device }) {
             </div>
           </div>
           <dl className="fm-rows">
-            <div className="fm-row"><dt>Type</dt><dd>{stat ? typeLabel(stat) : selected.isDir ? "Folder" : "File"}</dd></div>
+            <div className="fm-row"><dt>Type</dt><dd>{selected.link ? "Link to a folder" : stat ? typeLabel(stat) : selected.isDir ? "Folder" : "File"}</dd></div>
             {selected.isDir
               ? <div className="fm-row"><dt>Items</dt><dd>{details?.items ?? "-"}</dd></div>
               : <div className="fm-row"><dt>Size</dt><dd>{stat ? formatBytes(stat.size) : "-"}</dd></div>}
@@ -379,7 +388,7 @@ function FileManager({ device }: { device: Device }) {
                 {selected.path !== root ? <button type="button" className="btn btn-sm" title="Show this folder as the tree's top" onClick={() => void browse(selected.path)}><FolderOpen size={13} aria-hidden="true" />Browse</button> : null}
               </>
               : <AsyncButton className="btn btn-sm btn-accent" loading={busy === "open"} disabled={!!busy && busy !== "open"} icon={ExternalLink} title={`Open in a tile (${KEYS.open} or double-click)`} onClick={() => void openItem(selected)}>Open</AsyncButton>}
-            <button type="button" className="btn btn-sm" disabled={!!busy || isHome(selected)} title="Rename or move (F2)" onClick={() => setDialog({ kind: "move", item: selected })}><Pencil size={13} aria-hidden="true" />Rename or move</button>
+            <button type="button" className="btn btn-sm" disabled={!!busy || isHome(selected) || isLink(selected)} title={isLink(selected) ? "Links cannot be renamed or moved" : "Rename or move (F2)"} onClick={() => setDialog({ kind: "move", item: selected })}><Pencil size={13} aria-hidden="true" />Rename or move</button>
             <button type="button" className="btn btn-sm" title={`Copy path (${KEYS.copy})`} onClick={() => copyPath(selected.path)}><Copy size={13} aria-hidden="true" />Copy path</button>
           </div>
           <div className="fm-actions">
@@ -440,7 +449,7 @@ function NameDialog({ dialog, host, home, onClose, onDone }: {
     let release: (() => void) | undefined;
     try {
       if (dialog.kind === "move") {
-        const destination = text.startsWith("~/") ? home + text.slice(1) : text.replace(/\/+$/, "");
+        const destination = (text.startsWith("~/") ? home + text.slice(1) : text).replace(/\/+$/, "");
         if (!validDestination(destination)) { setError("Enter a full path, like ~/code/new-name."); return; }
         if (destination === dialog.item.path) { onClose(); return; }
         setPending(true);

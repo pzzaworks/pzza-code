@@ -104,7 +104,7 @@ test("without asking, a password ends the update and opens nothing", async () =>
     entryPoints: [new URL("../../src/deviceAgentUpdate.ts", import.meta.url).pathname], bundle: true, write: false, format: "esm", platform: "node",
     plugins: [{ name: "neighbours", setup(b) {
       b.onResolve({ filter: /^\.\/(devices|serverApi|sessionActions)$/ }, ({ path: name }) => ({ path: name, namespace: "stub" }));
-      b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "const none = () => { throw new Error('a terminal opened'); }; export const THIS_MAC = {}; export const installAgent = (...args) => globalThis.pzzaInstall(...args); export { none as createSessionInApp, none as creationIdle, none as enqueueLaunch, none as takenSessionNames, none as uniqueSessionName };" }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "const none = () => { throw new Error('a terminal opened'); }; export const THIS_MAC = {}; export const installAgent = (...args) => globalThis.pzzaInstall(...args); export { none as createSessionInApp, none as creationIdle, none as enqueueLaunch, none as sessionNamesInUse, none as uniqueSessionName };" }));
     } }],
   });
   const { updateDeviceAgent } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);

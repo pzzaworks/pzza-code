@@ -37,7 +37,9 @@ export function TerminalSearch({ open, onClose, onError }: Props) {
   const activeId = useStore((s) => s.activeId);
   const [query, setQuery] = useState("");
   const [regex, setRegex] = useState(false);
-  const [result, setResult] = useState<{ groups: TileMatches[]; done: boolean; error: string | null }>({ groups: [], done: true, error: null });
+  const [result, setResult] = useState<{ groups: TileMatches[]; done: boolean; error: string | null; old?: boolean }>({ groups: [], done: true, error: null });
+  // Enter pressed while the results are still an older query's: it opens the first new one.
+  const jumpToFirst = useRef(false);
   const [cursor, setCursor] = useState(0);
   useModalFocus(open, dialog, onClose, false, input);
   useEffect(() => {
@@ -55,6 +57,7 @@ export function TerminalSearch({ open, onClose, onError }: Props) {
   orderRef.current = order;
 
   useEffect(() => {
+    jumpToFirst.current = false;
     if (!open) return;
     let pattern: RegExp | null;
     try {
@@ -66,10 +69,15 @@ export function TerminalSearch({ open, onClose, onError }: Props) {
     if (!pattern) { setResult({ groups: [], done: true, error: null }); return; }
     const controller = new AbortController();
     const search = pattern;
+    // The older results stay until the first new ones, so the list does not blink with every letter.
+    setResult(({ groups }) => ({ groups, done: false, error: null, old: true }));
     const timer = window.setTimeout(() => {
-      setResult({ groups: [], done: false, error: null });
-      setCursor(0);
-      void searchTerminals(orderRef.current, search, controller.signal, (groups, done) => setResult({ groups, done, error: null }));
+      let first = true;
+      void searchTerminals(orderRef.current, search, controller.signal, (groups, done) => {
+        if (first) setCursor(0);
+        first = false;
+        setResult({ groups, done, error: null });
+      });
     }, DEBOUNCE_MS);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [open, query, regex]);
@@ -81,9 +89,6 @@ export function TerminalSearch({ open, onClose, onError }: Props) {
     if (!current) return;
     list.current?.querySelector(`#${CSS.escape(optionId(current))}`)?.scrollIntoView({ block: "nearest" });
   });
-  if (!open) return null;
-
-  const names = new Map(tiles.map((tile) => [tile.id, sessionDisplayName(tile, tileTitles)]));
   const jump = (match: TerminalMatch | undefined) => {
     if (!match) return;
     onClose();
@@ -91,19 +96,27 @@ export function TerminalSearch({ open, onClose, onError }: Props) {
     window.setTimeout(() => {
       void runLocalAppCommand("focus_tile", { tileId: match.tileId }).then(() => {
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (!revealInTerminal(match.tileId, { row: match.row, col: match.col, length: match.length, query: query.trim() ? query : "", regex })) {
+          if (!revealInTerminal(match.tileId, match, query.trim() ? query : "", regex)) {
             onError("That terminal is no longer open.");
           }
         }));
       }).catch((error: unknown) => onError(error instanceof Error ? error.message : String(error)));
     }, 0);
   };
+  useEffect(() => {
+    if (!open || result.old || !jumpToFirst.current) return;
+    jumpToFirst.current = !result.done;
+    if (rows.length) jump(rows[0]);
+  }, [open, result, rows]);
+  if (!open) return null;
+
+  const names = new Map(tiles.map((tile) => [tile.id, sessionDisplayName(tile, tileTitles)]));
   const move = (step: number) => { if (rows.length) setCursor((index) => (Math.min(index, rows.length - 1) + step + rows.length) % rows.length); };
   const total = rows.length;
   const capped = total >= MAX_TOTAL_MATCHES || result.groups.some((group) => group.capped);
   const status = result.error ?? (!query.trim() ? "Type to search the scrollback of every open terminal."
-    : !result.done ? (total ? `${total} matches so far…` : "Searching…")
-    : total ? `${total} match${total === 1 ? "" : "es"} in ${result.groups.length} terminal${result.groups.length === 1 ? "" : "s"}${capped ? ", showing the first ones" : ""}`
+    : !result.done ? (total && !result.old ? `${total} match${total === 1 ? "" : "es"} so far…` : "Searching…")
+    : total ? `${total} match${total === 1 ? "" : "es"} in ${result.groups.length} terminal${result.groups.length === 1 ? "" : "s"}${capped ? ", showing the newest" : ""}`
     : "");
 
   return createPortal(
@@ -118,7 +131,7 @@ export function TerminalSearch({ open, onClose, onError }: Props) {
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
               if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); move(event.key === "ArrowDown" ? 1 : -1); }
-              else if (event.key === "Enter") { event.preventDefault(); jump(current); }
+              else if (event.key === "Enter") { event.preventDefault(); if (result.old) jumpToFirst.current = true; else jump(current); }
             }} />
           <button type="button" className={`tile-btn ${regex ? "tile-btn-on" : ""}`} aria-pressed={regex} aria-label="Regular expression"
             title={regex ? "Regular expression on" : "Regular expression off"} onClick={() => { setRegex((value) => !value); input.current?.focus(); }}>

@@ -221,13 +221,21 @@ test("opencode go windows map without a credits quota", async () => {
 test("claude token repair runs the CLI once and reports the outcome", async () => {
   const calls = [];
   const run = (cmd, args, options, callback) => {
-    calls.push([cmd, args, options.timeout]);
+    calls.push([cmd, args, options.timeout, options.env.CLAUDE_CONFIG_DIR]);
     queueMicrotask(() => callback(null, "ok\n"));
   };
-  assert.deepEqual(await fixClaudeToken({ run }), { ok: true });
-  assert.deepEqual(calls, [["claude", ["--print", "Reply with exactly: ok"], 90000]]);
+  const accounts = () => [
+    { provider: "claude", dir: path.join(os.homedir(), ".claude"), label: "Claude" },
+    { provider: "claude", dir: "/Users/dev/.claude-work", label: "claude-work" },
+  ];
+  assert.deepEqual(await fixClaudeToken("claude-work", { run, accounts }), { ok: true });
+  assert.deepEqual(await fixClaudeToken("Claude", { run, accounts }), { ok: true });
+  const prompt = ["--print", "Reply with exactly: ok"];
+  assert.deepEqual(calls, [["claude", prompt, 90000, "/Users/dev/.claude-work"], ["claude", prompt, 90000, undefined]], "each account is renewed in its own folder");
+  assert.match((await fixClaudeToken("gone", { run, accounts })).error, /no longer on this device/);
+  assert.equal(calls.length, 2);
   const failing = (_cmd, _args, _options, callback) => queueMicrotask(() => callback(new Error("no auth")));
-  const result = await fixClaudeToken({ run: failing });
+  const result = await fixClaudeToken("Claude", { run: failing, accounts });
   assert.equal(result.ok, false);
   assert.match(result.error, /Run claude once in a terminal/);
 });
@@ -240,19 +248,25 @@ test("a lapsed claude token keeps the account's last usage as a stale card", asy
   const writeCreds = (accessToken, expiresAt) =>
     writeFile(path.join(dir, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken, expiresAt } }));
   const original = globalThis.fetch;
-  globalThis.fetch = async () => Response.json({ five_hour: { utilization: 6, resets_at: null }, seven_day: null, limits: [] });
+  const over = new Date(Date.now() + 40).toISOString();
+  globalThis.fetch = async () => Response.json({ five_hour: { utilization: 6, resets_at: null }, seven_day: { utilization: 91, resets_at: over }, limits: [] });
   try {
     const acc = { provider: "claude", dir, label: "claude-work" };
     await writeCreds("lapsed-token-test", Date.now() + 60_000);
     const live = await claudeAccountUsage(acc, true);
     assert.equal(live.usage.five_hour.utilization, 6);
     assert.ok(!live.usage.stale);
+    assert.ok(!live.lapsed);
+    assert.equal(live.usage.seven_day.utilization, 91);
+    await new Promise((resolve) => setTimeout(resolve, 60));
 
     await writeCreds("lapsed-token-test", Date.now() - 1);
     const lapsed = await claudeAccountUsage(acc, false);
     assert.equal(lapsed.email, "work@example.test");
     assert.equal(lapsed.usage.five_hour.utilization, 6);
     assert.equal(lapsed.usage.stale, true);
+    assert.equal(lapsed.lapsed, true);
+    assert.equal(lapsed.usage.seven_day, null, "a week that is over is not shown as used up");
 
     await writeFile(path.join(dir, ".credentials.json"), "{}");
     assert.equal(await claudeAccountUsage(acc, false), null);

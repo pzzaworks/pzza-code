@@ -4,7 +4,9 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { handoffPrompt, handoffSession, renderBrief, renderTurns, validateHandoffRequest } from "../lib/session-handoff.js";
 import { claudeProjectSlug } from "../lib/session-carry.js";
-import { SessionMoveError } from "../lib/session-scripts.js";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { SessionMoveError, pipeScripts, senderFailed } from "../lib/session-scripts.js";
 import {
   ID, UUID, assertConversationAt, checkoutState, exists, makeLocalRepo, pzzaRefs, rejectsMove, setup, writeConversation,
 } from "./fixtures/devices.js";
@@ -116,7 +118,7 @@ test("the handoff prompt is one line the agent can be started with", () => {
   const prompt = handoffPrompt("Codex", "/home/dev/.local/state/pzzacode/handoffs/0123456789abcdef.md");
   assert.match(prompt, /handed over from Codex/);
   assert.ok(!prompt.includes("\n"));
-  assert.throws(() => handoffPrompt("Codex", "/home/dev/a\\b.md"), /cannot be passed/);
+  assert.throws(() => handoffPrompt("Codex", "/home/dev/a\u0007b.md"), /cannot be passed/);
 });
 
 // ------------------------------------------------------------------ same device
@@ -290,4 +292,29 @@ test("a failing brief write stops the move before the target's checkout changes"
   }, net.options), /handoff file/);
   assert.deepEqual(await checkoutState(beta, dest), before);
   assert.equal(await pzzaRefs(alpha, repo), "", "the source's move ref is removed");
+});
+
+test("a transfer ends as soon as the receiving side refuses it, however much is still on its way", { timeout: 20000 }, async () => {
+  const sender = { host: "", script: "head -c 50000000 /dev/zero", args: [] };
+  for (const script of ["exit 65", "sleep 0.2; exit 65", "head -c 300000 >/dev/null; exit 65"]) {
+    const piped = await pipeScripts(sender, { host: "", script, args: [] }, { limit: 1024 ** 3 });
+    assert.equal(piped.targetCode, 65);
+    assert.equal(piped.failure, null);
+    assert.equal(senderFailed(piped), false);
+  }
+});
+
+test("the reason a receiving device gives keeps its letters however it arrives", async () => {
+  const reason = "Değişiklikler alınamadı";
+  const spawnImpl = (command, args) => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough().resume(), stdout: new PassThrough(), stderr: new PassThrough(), kill() {} });
+    const bytes = args.includes("receive") ? Buffer.from(reason) : Buffer.alloc(0);
+    setImmediate(async () => {
+      for (const byte of bytes) { child.stderr.write(Buffer.from([byte])); await new Promise(setImmediate); }
+      child.emit("close", 0);
+    });
+    return child;
+  };
+  const side = (name) => ({ host: "", script: "", args: [name] });
+  assert.equal((await pipeScripts(side("send"), side("receive"), { limit: 1024, spawnImpl })).stderr, reason);
 });

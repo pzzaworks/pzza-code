@@ -2,6 +2,7 @@ import { agentForProgram, sessionAgent } from "../../server/lib/session-agents.j
 import { HAS_TAURI } from "../tauriEnv";
 import type { PaneForeground } from "../state/permissionPrompts";
 import { readSessionActivity } from "./sessionActivityCache";
+import { isShellCommand } from "./shells";
 
 // What runs in the pane a tile's keys reach: the CLI in the foreground of
 // the window's active pane (from the device's activity rows, matched against
@@ -18,6 +19,8 @@ export async function paneForeground(host: string | undefined, session: string, 
   const launcher = (row.command || "").toLowerCase().split("/").pop() || "";
   return {
     agent: sessionAgent(launcher)?.id ?? agentForProgram(launcher),
+    shell: isShellCommand(row.command || ""),
+    ...(typeof row.paste === "boolean" ? { paste: row.paste } : {}),
     panes: typeof row.panes === "number" && Number.isInteger(row.panes) ? row.panes : undefined,
     ...(row.launch?.status ? { status: row.launch.status } : {}),
     ...(typeof row.launch?.statusSince === "number" ? { statusSince: row.launch.statusSince } : {}),

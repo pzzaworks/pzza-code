@@ -15,7 +15,7 @@ function _createMdxContent(props) {
     children: [_jsx(SyncDemo, {}), "\n", _jsxs(_components.p, {
       children: ["Sync keeps the Git projects under one folder the same on all your devices. Once you add a remote device, open ", _jsx(_components.strong, {
         children: "Devices"
-      }), " in the menu bar and press ", _jsx(_components.strong, {
+      }), " in the top bar and press ", _jsx(_components.strong, {
         children: "Sync"
       }), ". PzzaCode scans every device, then asks you to confirm: the dialog lists the devices, how many projects are enabled and each thing a sync does, marked ", _jsx(_components.strong, {
         children: "On"
@@ -25,17 +25,19 @@ function _createMdxContent(props) {
         children: "Sync projects"
       }), "."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Each project lines up with its remote baseline: ", _jsx(_components.code, {
+      children: ["Each project moves to the latest version of one branch on its remote: ", _jsx(_components.code, {
         children: "development"
       }), " when the remote has it, otherwise ", _jsx(_components.code, {
         children: "main"
-      }), ". Before touching a checkout, Sync keeps your work safe. Uncommitted changes, tracked and untracked, go into a durable stash, and local commits that are not merged yet are kept in recovery refs. The checkout then moves to the baseline without a merge commit. A project that exists on only one device is cloned onto the others."]
+      }), ". Before touching a checkout, Sync keeps your work safe. Uncommitted changes, tracked and untracked, go into a durable stash, and local commits that are not merged yet are kept in recovery refs. The checkout then moves to that branch without a merge commit. A project that exists on only one device is cloned onto the others."]
     }), "\n", _jsxs(_components.p, {
       children: ["Some checkouts are skipped and left as they are: one where a terminal session is running a program, one with uncommitted changes and a session open in it, and one whose local ", _jsx(_components.code, {
         children: "development"
       }), " or ", _jsx(_components.code, {
         children: "main"
-      }), " has commits that are not on the remote yet. While a sync runs, ", _jsx(_components.strong, {
+      }), " has commits that are not on the remote yet. The notice at the end names them, and each card under ", _jsx(_components.strong, {
+        children: "Repositories"
+      }), " says why. While a sync runs, ", _jsx(_components.strong, {
         children: "Cancel sync"
       }), " stops the remaining work, and repositories already in progress finish safely first. If something fails or needs your attention, it shows up in Notifications with the reason."]
     }), "\n", _jsx(_components.h2, {
@@ -44,15 +46,15 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Settings → Devices → Sync → Repositories"
-      }), " shows one card per project, found on any device. Expand a card to compare each device's branch, commit, uncommitted and untracked files, and how far it is ahead of or behind its upstream, along with the project's remote, baseline and env files. The ", _jsx(_components.strong, {
+      }), " shows one card per project, found on any device. Expand a card to compare each device's branch, commit, uncommitted and untracked files, and how far it is ahead of or behind its upstream, along with the project's remote, the branch it syncs to and its env files. The ", _jsx(_components.strong, {
         children: "attention"
       }), " filter narrows the list to projects Sync cannot handle on its own. ", _jsx(_components.strong, {
         children: "Rescan"
       }), " checks every device again, and ", _jsx(_components.strong, {
         children: "Sync all"
       }), " opens the same confirmation as ", _jsx(_components.strong, {
-        children: "Sync"
-      }), " in the Devices menu."]
+        children: "Sync projects"
+      }), " in the Devices menu and the command palette."]
     }), "\n", _jsxs(_components.p, {
       children: ["A device that cannot reach your private repositories says so in its row. ", _jsx(_components.strong, {
         children: "GitHub sign-in needed"
@@ -89,16 +91,16 @@ function _createMdxContent(props) {
         }), ": clone a project found on one device onto the others."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
-          children: "Align to the selected remote baseline"
-        }), ": move checkouts to ", _jsx(_components.code, {
+          children: "Switch to the latest development or main"
+        }), ": uses ", _jsx(_components.code, {
           children: "development"
-        }), " or ", _jsx(_components.code, {
+        }), " when the remote has it, otherwise ", _jsx(_components.code, {
           children: "main"
-        }), ". Off leaves existing checkouts untouched."]
+        }), ". Off leaves every checkout on its branch."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Stash uncommitted changes"
-        }), ": preserve local edits before aligning. Off leaves projects with uncommitted changes alone."]
+        }), ": keep local edits in the stash before switching. Off leaves projects with uncommitted changes alone."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Sync env files"

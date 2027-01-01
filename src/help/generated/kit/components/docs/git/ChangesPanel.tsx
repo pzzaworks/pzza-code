@@ -90,6 +90,17 @@ function reviewLinesLabel(lines: ReviewLines): string {
    type, c comment or bracket, v variable, operator or attribute, p property,
    s string, g tag; the classes githubDark's rules generate) and ‹…› the
    characters the diff marks as changed (cm-changedText). */
+/** A file's diff as the unified merge view lays it out. `start` is the first line on screen. */
+export interface DiffSource {
+  after: readonly string[];
+  start?: number;
+  /** The lines each chunk replaced, by the line they stand above. */
+  removed: Readonly<Record<number, readonly string[]>>;
+  changed: ReadonlySet<number>;
+  /** The unchanged stretch collapseUnchanged folds. */
+  fold?: { from: number; to: number };
+}
+
 const AFTER: string[] = [
   `«s:"use client"»;`,
   ``,
@@ -142,20 +153,22 @@ const STATS = { added: 8, removed: 2 };
 
 type Row =
   | { kind: "line"; n: number }
-  | { kind: "deleted"; lines: string[] }
+  | { kind: "deleted"; lines: readonly string[] }
   | { kind: "collapsed"; lines: number };
 
-const ROWS: Row[] = (() => {
+const NOTE_LIST: DiffSource = { after: AFTER, removed: REMOVED, changed: CHANGED, fold: FOLD };
+
+function diffRows({ after, start = 1, removed, fold }: DiffSource): Row[] {
   const rows: Row[] = [];
-  for (let n = 1; n <= AFTER.length; n += 1) {
-    if (n === FOLD.from) rows.push({ kind: "collapsed", lines: FOLD.to - FOLD.from + 1 });
-    if (n >= FOLD.from && n <= FOLD.to) continue;
-    const removed = REMOVED[n];
-    if (removed) rows.push({ kind: "deleted", lines: removed });
+  for (let n = start; n < start + after.length; n += 1) {
+    if (fold && n === fold.from) rows.push({ kind: "collapsed", lines: fold.to - fold.from + 1 });
+    if (fold && n >= fold.from && n <= fold.to) continue;
+    const before = removed[n];
+    if (before) rows.push({ kind: "deleted", lines: before });
     rows.push({ kind: "line", n });
   }
   return rows;
-})();
+}
 
 /* Row heights as CodeMirror measures them, which it writes on the gutter
    elements: 12.5px code at line-height 1.4, and a fold of 10.5px text at the
@@ -251,7 +264,7 @@ function CodeText({ line, deleted }: { line: string; deleted?: boolean }) {
 }
 
 /** The merge view's content rows: lines, deleted chunks and folds. */
-function ContentRow({ row, commented }: { row: Row; commented: Set<number> }) {
+function ContentRow({ row, commented, source }: { row: Row; commented: ReadonlySet<number>; source: DiffSource }) {
   if (row.kind === "collapsed") {
     return <div className="cm-collapsedLines" contentEditable={false}>{`${row.lines} unchanged lines`}</div>;
   }
@@ -268,9 +281,9 @@ function ContentRow({ row, commented }: { row: Row; commented: Set<number> }) {
       </div>
     );
   }
-  const changed = CHANGED.has(row.n);
+  const changed = source.changed.has(row.n);
   const className = ["cm-line", changed ? "cm-changedLine" : "", commented.has(row.n) ? "code-diff-commented" : ""].filter(Boolean).join(" ");
-  const text = AFTER[row.n - 1];
+  const text = source.after[row.n - (source.start ?? 1)];
   return (
     <div className={className}>
       {!text ? <br /> : changed ? <ins className="cm-insertedLine"><CodeText line={text} /></ins> : <CodeText line={text} />}
@@ -284,14 +297,14 @@ function ContentRow({ row, commented }: { row: Row; commented: Set<number> }) {
  * chunk in the line numbers) leaves a gap, which CodeMirror writes as the
  * next element's top margin.
  */
-function Gutters() {
+function Gutters({ rows, changed }: { rows: readonly Row[]; changed: ReadonlySet<number> }) {
   const numbers: ReactNode[] = [
     <div key="spacer" className="cm-gutterElement" style={{ height: 0, visibility: "hidden", pointerEvents: "none" }}>99</div>,
   ];
   const changes: ReactNode[] = [];
   let numberGap = CONTENT_PADDING;
   let changeGap = CONTENT_PADDING;
-  for (const [index, row] of ROWS.entries()) {
+  for (const [index, row] of rows.entries()) {
     const height = rowHeight(row);
     if (row.kind === "line") {
       numbers.push(
@@ -305,13 +318,13 @@ function Gutters() {
       changeGap += height;
       continue;
     }
-    const marker = row.kind === "deleted" ? "cm-deletedLineGutter" : CHANGED.has(row.n) ? "cm-changedLineGutter" : "";
+    const marker = row.kind === "deleted" ? "cm-deletedLineGutter" : changed.has(row.n) ? "cm-changedLineGutter" : "";
     changes.push(
       <div key={index} className={`cm-gutterElement${marker ? ` ${marker}` : ""}`} style={{ height, marginTop: changeGap || undefined }} />,
     );
     changeGap = 0;
   }
-  const minHeight = ROWS.reduce((sum, row) => sum + rowHeight(row), CONTENT_PADDING * 2);
+  const minHeight = rows.reduce((sum, row) => sum + rowHeight(row), CONTENT_PADDING * 2);
   return (
     <div className="cm-gutters cm-gutters-before" aria-hidden="true" style={{ minHeight, position: "sticky" }}>
       <div className="cm-gutter cm-lineNumbers">{numbers}</div>
@@ -321,13 +334,14 @@ function Gutters() {
 }
 
 /** The unified diff as @uiw/react-codemirror mounts it (CodeMirror with unifiedMergeView). */
-function UnifiedDiff({ commented }: { commented: Set<number> }) {
+export function UnifiedDiff({ commented, source = NOTE_LIST }: { commented: ReadonlySet<number>; source?: DiffSource }) {
+  const rows = diffRows(source);
   return (
     <div className="cm-theme code-diff-editor" style={{ height: "100%" }}>
       <div className="cm-editor cm-merge-b">
         <div className="cm-announced" aria-live="polite" />
         <div tabIndex={-1} className="cm-scroller">
-          <Gutters />
+          <Gutters rows={rows} changed={source.changed} />
           <div
             spellCheck={false}
             autoCorrect="off"
@@ -341,8 +355,8 @@ function UnifiedDiff({ commented }: { commented: Set<number> }) {
             aria-multiline="true"
             aria-readonly="true"
           >
-            {ROWS.map((row, index) => (
-              <ContentRow key={index} row={row} commented={commented} />
+            {rows.map((row, index) => (
+              <ContentRow key={index} row={row} commented={commented} source={source} />
             ))}
           </div>
           <div className="cm-layer cm-selectionLayer" aria-hidden="true" style={{ zIndex: -2 }} />
@@ -384,10 +398,6 @@ function DiffView({ comments }: { comments: ReviewComment[] }) {
   return (
     <div className="code-diff code-diff-unified">
       <div className="code-diff-bar">
-        <span className="code-diff-legend" aria-hidden="true">
-          <span className="code-diff-legend-del">− removed</span>
-          <span className="code-diff-legend-add">+ added</span>
-        </span>
         {comments.length ? (
           <span className="code-diff-review" role="group" aria-label="Pending review">
             <button
@@ -398,11 +408,11 @@ function DiffView({ comments }: { comments: ReviewComment[] }) {
               title={listOpen ? "Hide the pending comments" : "Show the pending comments to edit or delete them"}
               onClick={() => setListOpen((open) => !open)}
             >
-              {comments.length === 1 ? "1 comment" : `${comments.length} comments`}
+              {comments.length}<span className="code-diff-word"> {comments.length === 1 ? "comment" : "comments"}</span>
             </button>
             <span className="code-diff-review-dot" aria-hidden="true">·</span>
-            <button type="button" className="btn btn-sm code-diff-ask-btn" title="Type every pending comment to the agent in this tile as one review">
-              <Send size={12} aria-hidden="true" />Send review
+            <button type="button" className="btn btn-sm btn-accent code-diff-ask-btn" title="Type every pending comment to the agent in this tile as one review">
+              <Send size={12} aria-hidden="true" /><span className="code-diff-word">Send review</span>
             </button>
           </span>
         ) : null}
@@ -491,10 +501,10 @@ function ChangesSide() {
 }
 
 /** Quick Open, project search and the symbol outline (useCodePickers); the outline needs an open file. */
-const PICKERS: { Icon: LucideIcon; label: string; shortcut: string; keys: string; needsFile?: boolean }[] = [
-  { Icon: FileSearch, label: "Go to file", shortcut: "⌘P", keys: "Meta+P" },
-  { Icon: TextSearch, label: "Search in folder", shortcut: "⇧⌘F", keys: "Meta+Shift+F" },
-  { Icon: ListTree, label: "Go to symbol", shortcut: "⇧⌘O", keys: "Meta+Shift+O", needsFile: true },
+const PICKERS: { Icon: LucideIcon; kind: string; label: string; shortcut: string; keys: string; needsFile?: boolean }[] = [
+  { Icon: FileSearch, kind: "files", label: "Go to file", shortcut: "⌘P", keys: "Meta+P" },
+  { Icon: TextSearch, kind: "search", label: "Search in folder", shortcut: "⇧⌘F", keys: "Meta+Shift+F" },
+  { Icon: ListTree, kind: "symbols", label: "Go to symbol", shortcut: "⇧⌘O", keys: "Meta+Shift+O", needsFile: true },
 ];
 
 /** The panel's bar on a diff: the tree toggle, the diff's tab, the pickers and the layout buttons. */
@@ -519,11 +529,11 @@ function CodeBar({ treeOpen }: { treeOpen: boolean }) {
         </button>
       </div>
       <div className="tile-head-spacer" />
-      {PICKERS.map(({ Icon, label, shortcut, keys, needsFile }) => (
+      {PICKERS.map(({ Icon, kind, label, shortcut, keys, needsFile }) => (
         <button
           key={label}
           type="button"
-          className="tile-btn code-picker-btn"
+          className={`tile-btn code-picker-btn code-picker-btn-${kind}`}
           title={`${label} (${shortcut})`}
           aria-label={label}
           aria-keyshortcuts={keys}
@@ -588,7 +598,7 @@ const reviewListHeight = (comments: number) => (comments ? 5 + comments * 24 + (
  * scene can size the tile for the editor to stop between two lines.
  */
 export function changesPanelHeight(rows: number, comments = 0): number {
-  const diff = ROWS.slice(0, rows).reduce((sum, row) => sum + rowHeight(row), CONTENT_PADDING);
+  const diff = diffRows(NOTE_LIST).slice(0, rows).reduce((sum, row) => sum + rowHeight(row), CONTENT_PADDING);
   return CODE_BAR + DIFF_BAR + reviewListHeight(comments) + diff;
 }
 

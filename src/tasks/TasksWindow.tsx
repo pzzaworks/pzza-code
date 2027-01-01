@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronRight, ListTodo, Plus, Search } from "lucide-react";
-import { Modal } from "../ui/Modal";
+import { HubModal } from "../ui/HubModal";
 import { useTaskLive } from "./taskLive";
 import { candidateLive, columnOf, useTaskColumns } from "./taskView";
 import { TASK_COLUMNS, type TaskColumn } from "./taskStatus";
 import { candidateSettled, useTasks, useTasksUi, type Task } from "./taskStore";
-import { AgentStack, DiffStat, StatusDot, TaskNotice, agentName, candidateSummary, phaseOrder, primaryCandidate, shortAgo, shortReason, useNow } from "./TaskParts";
+import { AgentStack, DiffStat, StatusDot, TaskNotice, agentName, candidateSummary, phaseOrder, primaryCandidate, shortAgo, shortReason } from "./TaskParts";
+import { useNow } from "../ui/useNow";
 import { TaskComposer } from "./TaskForm";
 import { TaskDetail } from "./TaskDetail";
 import { chainSummary } from "./taskChain";
@@ -34,7 +35,7 @@ export function TasksWindow() {
   const shown = picked ? tasks.find((task) => task.id === picked.taskId)
     : view.kind === "new" && known ? undefined : tasks.find((task) => task.id === urgent) ?? tasks[0];
   return (
-    <Modal open onClose={() => useTasksUi.getState().close()} title="Tasks" icon={ListTodo} size="xl" className="sw-modal task-window">
+    <HubModal onClose={() => useTasksUi.getState().close()} title="Tasks" icon={ListTodo} className="sw-modal task-window">
       <div className="sw">
         {tasks.length ? <Rail columns={columns} selected={shown?.id} shown={view.kind === "list"} /> : null}
         <section className="sw-main" aria-label={shown ? `Task: ${shown.title}` : "New task"}>
@@ -43,7 +44,7 @@ export function TasksWindow() {
           <div className="sw-notice"><TaskNotice /></div>
         </section>
       </div>
-    </Modal>
+    </HubModal>
   );
 }
 

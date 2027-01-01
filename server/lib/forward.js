@@ -8,14 +8,17 @@ import { listPorts } from "./ports.js";
 let fwdEnabled = true;
 const active = new Set();
 
+// A port counts as active only while the master holds its forward.
 function forwardPort(port, on) {
   const spec = `${port}:127.0.0.1:${port}`;
-  execFile("ssh", ["-O", on ? "forward" : "cancel", "-L", spec, DEVBOX], () => {});
+  execFile("ssh", ["-O", on ? "forward" : "cancel", "-L", spec, DEVBOX], (err) => { if (on && err) active.delete(port); });
 }
 
 function ensureMaster(cb) {
   execFile("ssh", ["-O", "check", DEVBOX], (err) => {
     if (!err) return cb(true);
+    // The forwards ended with the master that held them.
+    active.clear();
     // Bound the fresh connection so a dropped source device fails fast instead
     // of blocking the reconcile on the OS default connect timeout (~75s+).
     execFile("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-N", "-f", DEVBOX], () =>
@@ -33,7 +36,11 @@ export async function reconcile() {
   }
   ensureMaster(async (up) => {
     if (!up) return;
-    const ports = await listPorts();
+    // Unreadable this round: the forwards stay as they are.
+    const ports = await listPorts().catch(() => null);
+    if (!ports) return;
+    // Turned off while the ports were read.
+    if (!fwdEnabled) return;
     const wanted = ports.filter((p) => p >= MIN_PORT && !SKIP.has(p));
     for (const p of wanted) {
       if (!active.has(p)) {

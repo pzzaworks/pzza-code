@@ -68,7 +68,7 @@
 .pz-dropdown { display: contents; }
 .pz-tip-host { position: fixed; inset: 0 auto auto 0; z-index: 80; pointer-events: none; }
 .pz :is(button, [role="button"], [role="menuitem"], [role="option"], [role="tab"]) { cursor: pointer; }
-.pz .tile-btn.broadcast-send.is-pressed { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--text); }
+.pz .tile-btn.broadcast-send.is-pressed { background: color-mix(in srgb, var(--primary) 70%, transparent); }
 }
 @media (max-width: 1080px) {
   .h-visual .pz .topbar-tools-wrap .topbar-tools-toggle { display: none; }
@@ -115,7 +115,7 @@
   border-color: color-mix(in srgb, var(--accent) 86%, var(--text));
   background: color-mix(in srgb, var(--accent) 86%, var(--text));
 }
-.pz .tile-btn.broadcast-send.is-pressed { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.pz .tile-btn.broadcast-send.is-pressed { background: color-mix(in srgb, var(--primary) 70%, transparent); }
 
 /* New session: the loop types without taking the page's focus, so the
    composer shows the app's .ns-composer:focus-within ring from a class. */

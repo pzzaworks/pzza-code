@@ -1,8 +1,8 @@
-import { useNow } from "../tasks/TaskParts";
+import { useNow } from "../ui/useNow";
 import { SplitStage } from "../ui/SplitStage";
 import { Switch } from "../ui/Switch";
 import type { Bot, BotRun } from "./botApi";
-import { moodOf, openBotSession } from "./botActions";
+import { moodOf } from "./botActions";
 import { HAS_BACKGROUND, setBotBackground, useBotBackground } from "./botBackground";
 import { BotFace } from "./BotFace";
 import { BotsCalendar } from "./BotsCalendar";
@@ -26,7 +26,7 @@ function headline(bots: readonly Bot[], runs: readonly BotRun[]): string {
 export function BotsToday() {
   const { bots, jobs, runs } = useBots();
   const now = useNow(true, 10000);
-  const { go, act } = useBotsUi.getState();
+  const { go } = useBotsUi.getState();
   const named = (id: string) => bots.find((bot) => bot.id === id);
   const upcoming = jobs.flatMap((job) => { const bot = named(job.botId); return bot && !bot.paused && job.nextAt !== null ? [{ job, bot, at: job.nextAt }] : []; }).sort((a, b) => a.at - b.at);
   const waiting = runs.flatMap((run) => { const bot = named(run.botId); return bot && run.state === "waiting" ? [{ run, bot }] : []; });
@@ -55,7 +55,7 @@ export function BotsToday() {
               <li key={run.id}>
                 <BotFace agent={bot.agent.id} mascot={bot.mascot} color={bot.color} mood="waiting" size={34} />
                 <button type="button" className="bot-line" onClick={() => go({ kind: "bot", id: bot.id })}><strong>{bot.name}</strong><span>{run.note ?? "It stopped to ask something."}</span></button>
-                <button type="button" className="btn btn-sm" onClick={() => void act(async () => { await openBotSession(bot); useBotsUi.getState().close(); })}>Answer</button>
+                <button type="button" className="btn btn-sm" onClick={() => go({ kind: "bot", id: bot.id })}>Answer</button>
               </li>
             ))}
           </ul>

@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
-import { SSH_TOKEN, shQuote } from "./shell.js";
+import { SSH_TOKEN, remoteNodeCommand } from "./shell.js";
 import { validAgentSessionsEndpoint } from "./agent-sessions-query.js";
-import { SSH_MUX_OPTIONS } from "./device-remote.js";
+import { SSH_MUX_OPTIONS, createTurns } from "./device-remote.js";
 import { SESSION_AGENTS_COMPACT_PATH, compactBody, validSessionAgentsCostEndpoint } from "./session-agents-query.js";
+import { SESSION_STEPS_PATH, validStepsBody } from "./session-steps-query.js";
 import { checkedAccounts } from "./accounts.js";
 import { checkedConversation, validConversationEndpoint } from "./agent-conversations.js";
 
@@ -12,6 +13,8 @@ async function requestOnDevice() {
   const os = await import("node:os");
   const path = await import("node:path");
   let input = "";
+  // A character can arrive in two pieces.
+  process.stdin.setEncoding("utf8");
   for await (const chunk of process.stdin) input += chunk;
   const { endpoint, method, body, limit } = JSON.parse(input);
   const file = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "pzzacode", "agent-token");
@@ -47,7 +50,7 @@ async function requestOnDevice() {
 // Node.js, also where a non-login SSH shell has no node on its PATH. Exits
 // 127 when the device has no Node.js at all.
 export function deviceNodeCommand(script) {
-  return `if command -v node >/dev/null 2>&1; then exec node -e ${shQuote(script)}; fi; for runtime in "$HOME/.local/bin/node" /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do if test -x "$runtime"; then exec "$runtime" -e ${shQuote(script)}; fi; done; exit 127`;
+  return remoteNodeCommand(script, "exit 127");
 }
 
 // The bots that live on another device (bot-homes.js). One moves with all it did.
@@ -58,21 +61,24 @@ const ANSWER_BYTES = 2 * 1024 * 1024, BOTS_BYTES = 16 * 1024 * 1024;
 
 // What another device's agent may be asked, in one fixed form each: reads of
 // account summaries and the account list, agent session lists, one past
-// conversation for a handoff and a session's agents, and one action,
+// conversation for a handoff, a session's agents and their steps, and one action,
 // compacting an agent (its own checks still decide).
 function allowedRequest(endpoint, method, body) {
   if (forBots(endpoint)) return method === "POST" ? BOT_ACTION.test(endpoint) && !!body && typeof body === "object" && !Array.isArray(body) : method === "GET" && body === undefined && BOT_READ.test(endpoint);
+  if (method === "POST" && endpoint === SESSION_STEPS_PATH) return validStepsBody(body);
   if (method === "POST") return endpoint === SESSION_AGENTS_COMPACT_PATH && JSON.stringify(compactBody(body)) === JSON.stringify(body);
   return method === "GET" && body === undefined
     && (/^\/(?:usage|spend)(?:\?fresh=1)?$/.test(endpoint) || endpoint === "/accounts" || validConversationEndpoint(endpoint) || validAgentSessionsEndpoint(endpoint) || validSessionAgentsCostEndpoint(endpoint));
 }
+
+const inTurn = createTurns();
 
 export function deviceAgentRequest(host, endpoint, { method = "GET", body } = {}) {
   if (!SSH_TOKEN.test(host) || !allowedRequest(endpoint, method, body)) return Promise.reject(new Error("Invalid device agent request"));
   const limit = forBots(endpoint) ? BOTS_BYTES : ANSWER_BYTES;
   const script = `(${requestOnDevice.toString()})().catch(() => { process.exitCode = 1; });`;
   const command = deviceNodeCommand(script);
-  return new Promise((resolve, reject) => {
+  return inTurn(host, () => new Promise((resolve, reject) => {
     // The shared multiplexed connection (after these options, which win)
     // saves a handshake on every poll of a device.
     const child = execFile("ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", ...SSH_MUX_OPTIONS, "--", host, command],
@@ -89,7 +95,7 @@ export function deviceAgentRequest(host, endpoint, { method = "GET", body } = {}
       });
     child.stdin?.on("error", () => {});
     child.stdin?.end(JSON.stringify(method === "POST" ? { endpoint, method, body, limit } : { endpoint, limit }));
-  });
+  }));
 }
 
 function createRemoteAccountData(endpoint, markStale, { request = deviceAgentRequest, now = Date.now } = {}) {

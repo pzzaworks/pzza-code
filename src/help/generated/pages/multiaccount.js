@@ -20,7 +20,7 @@ function _createMdxContent(props) {
         children: "CODEX_HOME=~/.codex-work codex"
       }), ", and ", _jsx(_components.strong, {
         children: "Agent usage"
-      }), " in the menu bar shows that account as its own card, with its plan, email and limits next to your default one."]
+      }), " in the top bar shows that account as its own card, with its plan, email and limits next to your default one."]
     }), "\n", _jsx(_components.h2, {
       id: "pick-the-account-wherever-you-start-an-agent",
       children: "Pick the account wherever you start an agent"

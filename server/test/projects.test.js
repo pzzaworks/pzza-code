@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { execFile } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os, { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { reconcileGithubOrigins, groupProjects, migrateProjectOptions, normalizeOptions, originKey, paneProbe, planEnvSync, planSync, projectIdFor, rootExpr, scanProjects, syncScript, syncProjects, cancelProjectSync, envWriteScript, createProjectsRoot, createRootScript, normalizeScope, parseAccess } from "../lib/projects.js";
+import { reconcileGithubOrigins, groupProjects, migrateProjectOptions, normalizeOptions, originKey, paneProbe, planEnvSync, planSync, explainGit, projectIdFor, rootExpr, scanProjects, syncScript, syncProjects, cancelProjectSync, envWriteScript, createProjectsRoot, createRootScript, normalizeScope, parseAccess } from "../lib/projects.js";
 import { shQuote } from "../lib/shell.js";
 
 const exec = promisify(execFile);
@@ -289,6 +290,30 @@ exec "$PZZA_TEST_GIT" "$@"
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test("a remote scan through a zsh login shell lists projects with and without environment files", { skip: !existsSync("/bin/zsh") && "zsh is not installed" }, async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pzza-scan-zsh-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = path.join(root, "home");
+  for (const name of ["plain", "variants"]) {
+    await mkdir(path.join(home, "Projects", name), { recursive: true });
+    await git(path.join(home, "Projects", name), "init", "--quiet");
+  }
+  await writeFile(path.join(home, "Projects", "variants", ".env.local"), "A=1\n");
+  const execute = childProcess.execFile;
+  const transport = t.mock.method(childProcess, "execFile", (command, args, options, callback) => command === "ssh"
+    ? execute("/bin/zsh", ["-f", "-c", args.at(-1)], { ...options, env: { ...process.env, HOME: home } }, callback)
+    : execute(command, args, options, callback));
+  syncBuiltinESMExports();
+  try {
+    const scan = await scanProjects({ root: "~/Projects", devices: [{ id: "remote", host: "scan-zsh-device" }] });
+    assert.equal(scan.devices[0].error, null);
+    assert.deepEqual(scan.devices[0].repos.map((repo) => repo.rel).sort(), ["plain", "variants"]);
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
   }
 });
 
@@ -626,6 +651,21 @@ test("suffixed clones report their adjusted folder in results", async () => {
   assert.match(device.results[1].detail, /cloned as titan-2/);
 });
 
+test("a project cloned into a suffixed folder gets its environment files there", () => {
+  const origin = "https://example.invalid/x.git";
+  const env = { name: ".env", mtime: 1, hash: "a".repeat(64) };
+  const scan = { root: "~/Projects", devices: [
+    { id: "a", name: "a", host: "", error: null, repos: [{ rel: "titan", origin, envs: [env] }] },
+    { id: "b", name: "b", host: "", error: null, repos: [{ rel: "titan", origin: "https://example.invalid/y.git", envs: [] }] },
+  ] };
+  const projectId = projectIdFor("a", scan.devices[0].repos[0]);
+  const results = new Map([
+    ["a", [{ projectId, rel: "titan", status: "current" }]],
+    ["b", [{ projectId, rel: "titan-2", status: "cloned" }]],
+  ]);
+  assert.deepEqual(planEnvSync(scan, results).map((job) => [job.target.id, job.srcRel, job.rel, job.name]), [["b", "titan", "titan-2", ".env"]]);
+});
+
 test("sync refuses an origin changed after planning without touching the worktree", async (t) => {
   const { projects, origin, plan } = await fixture(t, 1);
   const repo = path.join(projects, plan[0].rel);
@@ -699,7 +739,7 @@ exec "$PZZA_TEST_GIT" "$@"
   });
   const rows = results(stdout);
   assert.equal(rows[0][2], "stashed");
-  assert.match(rows[0][3], /aligned/);
+  assert.match(rows[0][3], /on the latest /);
   assert.equal(await readFile(marker, "utf8"), "");
   assert.equal(await readFile(path.join(repo, "tracked.txt"), "utf8"), "updated\n");
   assert.match((await git(repo, "stash", "list")).stdout, /pzza-sync/);
@@ -1050,7 +1090,7 @@ test("baseline-alignment opt-out leaves an existing checkout untouched", async t
   await git(origin, "commit", "-m", "Remote opt-out fixture");
   const { stdout } = await run("sh", ["-c", syncScript(rootExpr(projects), plan, normalizeOptions({ switchToDefault: false }))]);
   assert.equal(results(stdout)[0][2], "skipped");
-  assert.match(results(stdout)[0][3], /baseline alignment is off/);
+  assert.match(results(stdout)[0][3], /switching branches is off/);
   assert.equal((await git(repo, "branch", "--show-current")).stdout.trim(), "feature");
   assert.equal(await readFile(path.join(repo, "tracked.txt"), "utf8"), "feature edit\n");
   assert.equal((await git(repo, "stash", "list")).stdout, "");
@@ -1407,6 +1447,9 @@ test("clone failures tell a device without credentials apart from a missing repo
     // With working credentials GitHub answers "not found" for a missing or inaccessible repository.
     [https, "remote: Repository not found.\nfatal: repository 'https://github.com/example-org/private.git/' not found", ["skipped", "origin not found: deleted, renamed or no access; nothing cloned"]],
     ["git@github.com:example-org/private.git", "ERROR: Repository not found.\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.", ["skipped", "origin not found: deleted, renamed or no access; nothing cloned"]],
+    // A device that is offline says nothing about the repository.
+    ["git@github.com:example-org/private.git", "ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.", ["skipped", "cannot reach origin (ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known fatal: Could not read from remote repository.); nothing cloned"]],
+    ["git@github.com:example-org/private.git", "Host key verification failed.\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.", ["skipped", "cannot reach origin (Host key verification failed. fatal: Could not read from remote repository.); nothing cloned"]],
   ];
   for (const [origin, output, expected] of cases) {
     const env = await fakeLsRemote(t, output);
@@ -1414,6 +1457,19 @@ test("clone failures tell a device without credentials apart from a missing repo
     assert.deepEqual(results(stdout), [["PZZA_R", "private", ...expected]], output);
   }
   await assert.rejects(readdir(path.join(projects, "private")), { code: "ENOENT" });
+});
+
+test("a failed Git step is explained by its reason, not by ssh's closing line", () => {
+  const closing = "\nfatal: Could not read from remote repository.";
+  const cases = [
+    ["git@github.com: Permission denied (publickey).", /^no git access from this device/],
+    ["ssh: Could not resolve hostname github.com: nodename nor servname provided", /^no network access/],
+    ["ssh: connect to host github.com port 22: Operation timed out", /^no network access/],
+    ["Host key verification failed.", /^this device does not know the remote's host key/],
+    ["ERROR: Repository not found.", /^origin not found/],
+  ];
+  for (const [line, expected] of cases) assert.match(explainGit(line + closing), expected);
+  assert.equal(explainGit("something else"), "something else");
 });
 
 test("an existing checkout without credentials for its origin fails as a sign-in and stays untouched", async (t) => {

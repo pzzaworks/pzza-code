@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ChevronDown, CircleAlert, CircleCheck, CircleMinus, CircleX, Crosshair, FlaskConical, GitCommitHorizontal, GitCompareArrows, GitMerge,
-  GitPullRequestArrow, History, LoaderCircle, Play, RotateCw, Send, SkipForward, Square, Trash2, TriangleAlert, type LucideIcon,
-} from "lucide-react";
+  GitPullRequestArrow, History, LoaderCircle, Play, RotateCw, Send, SkipForward, Square, Trash2, TriangleAlert, type LucideIcon, Ellipsis } from "lucide-react";
 import { useStore } from "../state/store";
 import { fetchGitChanges } from "../serverApi";
 import { refreshCandidate, type CandidateLive } from "./taskLive";
@@ -12,7 +11,7 @@ import {
 } from "./taskActions";
 import { gatesOpen, type Gate } from "../worktreeLand";
 import { resumeChain, skipStep, stopChain } from "./taskChain";
-import { TaskMenu, agentName, discardable } from "./TaskParts";
+import { TaskMenu, attemptName, discardable } from "./TaskParts";
 import { Switch } from "../ui/Switch";
 
 // Landing an attempt: what must hold before it lands (the gates), the one
@@ -92,7 +91,7 @@ function useLand(task: Task, candidate: TaskCandidate, live: CandidateLive, host
   let primaryId = "";
   if (failedWithWorktree(candidate) || (usable && landed && landed.id !== candidate.id && !candidate.outcome)) {
     primaryId = "discard";
-    primary = <button type="button" className="btn btn-sm btn-danger" onClick={discardThis}><Trash2 size={13} aria-hidden="true" />Discard{multiple ? ` ${agentName(candidate)}` : ""}</button>;
+    primary = <button type="button" className="btn btn-sm btn-danger" onClick={discardThis}><Trash2 size={13} aria-hidden="true" />Discard{multiple ? ` ${attemptName(task, candidate)}` : ""}</button>;
   } else if (chainPaused) {
     primaryId = "resume";
     primary = (
@@ -123,7 +122,7 @@ function useLand(task: Task, candidate: TaskCandidate, live: CandidateLive, host
         <button type="button" className="btn btn-sm btn-accent task-split-main" disabled={!ready || busy !== null} aria-busy={busy === "merge" || busy === "pr" || undefined}
           title={ready ? `Merge into ${task.base}` : blockedTitle} onClick={() => void land("merge")}>
           {busy === "merge" || busy === "pr" ? <LoaderCircle size={13} className="sw-spin" aria-hidden="true" /> : <GitMerge size={13} aria-hidden="true" />}
-          {multiple ? `Land ${agentName(candidate)}` : "Land"}
+          {multiple ? `Land ${attemptName(task, candidate)}` : "Land"}
         </button>
         <TaskMenu label="Land options" title={ready ? "Merge or open a pull request" : blockedTitle} className="btn btn-sm btn-accent task-split-caret" disabled={!ready || busy !== null}
           actions={[
@@ -151,7 +150,7 @@ function useLand(task: Task, candidate: TaskCandidate, live: CandidateLive, host
     ...(landable && live.stats?.dirty && primaryId !== "commit" ? [{ id: "commit", label: "Commit…", icon: GitCommitHorizontal, run: host.commit }] : []),
     ...(task.chain ? [] : [{ id: "retry", label: "Retry with another agent", icon: RotateCw, run: host.retry }]),
     ...((discardable(candidate) && candidate.outcome !== "merged") && primaryId !== "discard"
-      ? [{ id: "discard", label: multiple ? `Discard ${agentName(candidate)}` : "Discard", icon: Trash2, danger: true, run: discardThis }] : []),
+      ? [{ id: "discard", label: multiple ? `Discard ${attemptName(task, candidate)}` : "Discard", icon: Trash2, danger: true, run: discardThis }] : []),
   ];
 
   const blocked = gates.filter((gate) => gate.state === "blocked");
@@ -185,30 +184,45 @@ function useLand(task: Task, candidate: TaskCandidate, live: CandidateLive, host
   return { gates, blocked, pending, summary, SummaryIcon, quick, gateAction, primary, primaryId, actions, option, discardOthers, setDiscardOthers, check, busy };
 }
 
-/** The task window's land section: every check with its fix, the check command, the actions and the next one. */
+/** The task window's land section: the actions, what stands between the attempt and landing, and every check on request. */
 export function LandPanel({ task, candidate, live, host }: { task: Task; candidate: TaskCandidate; live: CandidateLive; host: LandHost }) {
   const land = useLand(task, candidate, live, host);
   const [showOutput, setShowOutput] = useState(false);
+  const [showGates, setShowGates] = useState(false);
   const check = land.check;
+  // A working agent has nothing to land yet, and that is no problem to report.
+  const working = live.working && land.primaryId === "land";
+  // What you reach for while an attempt runs stands beside its one primary step; the rest waits in the menu.
+  const upFront = land.actions.filter((action) => action.id === "focus" || action.id === (!task.chain ? "review" : task.chain.state === "paused" ? "skip" : task.chain.state === "running" ? "stop" : "review"));
+  const shown = upFront.length ? upFront : land.actions;
+  const rest = land.actions.filter((action) => !shown.includes(action));
+  const tone = land.blocked.length ? "blocked" : land.pending ? "pending" : "ok";
   return (
     <>
       <div className="cp-detail-actions task-detail-actions" role="group" aria-label="Actions">
-        {land.primary}
-        {land.actions.map((action) => (
-          <button key={action.id} type="button" className={`btn btn-sm cp-action ${action.danger ? "btn-danger" : ""}`} disabled={land.busy !== null} onClick={() => void action.run()}>
+        {working ? null : land.primary}
+        {shown.map((action) => (
+          <button key={action.id} type="button" className={`btn btn-sm cp-action task-action-quiet ${action.danger ? "btn-danger" : ""}`} disabled={land.busy !== null} onClick={() => void action.run()}>
             <action.icon size={13} aria-hidden="true" />{action.label}
           </button>
         ))}
+        {rest.length ? <TaskMenu label="More actions" title="More actions" className="btn btn-sm cp-action task-action-quiet" disabled={land.busy !== null} actions={rest}><Ellipsis size={14} aria-hidden="true" /></TaskMenu> : null}
       </div>
-      {land.option ? (
+      {land.option && !working ? (
         <label className="task-discard-others" title="After landing, close the other attempts and delete their worktrees (you confirm what is lost first)">
           <Switch small on={land.discardOthers} onToggle={() => land.setDiscardOthers(!land.discardOthers)} title="Discard the other attempts" />
           <span>Discard the other attempts</span>
         </label>
       ) : null}
-      {land.gates.length && land.primaryId !== "pr" && land.primaryId !== "discard" ? (
+      {land.gates.length && !working && land.primaryId !== "pr" && land.primaryId !== "discard" ? (
         <section className="task-gates-section" aria-label="Land checks">
-          <ul className="task-gates" aria-label="Land checks">
+          <div className={`task-gates-line is-${tone}`}>
+            <land.SummaryIcon size={14} className={`task-gates-icon ${tone === "pending" ? "sw-spin" : ""}`} aria-hidden="true" />
+            <span className="task-gates-text" role="status" title={land.summary}>{land.summary}</span>
+            {showGates ? null : land.quick}
+            <button type="button" className="task-gates-more" aria-expanded={showGates} onClick={() => setShowGates(!showGates)}>{showGates ? "Hide checks" : "Show checks"}</button>
+          </div>
+          {showGates ? <ul className="task-gates" aria-label="Every land check">
             {land.gates.map((gate) => {
               const Icon = GATE_ICON[gate.state];
               return (
@@ -219,14 +233,14 @@ export function LandPanel({ task, candidate, live, host }: { task: Task; candida
                 </li>
               );
             })}
-          </ul>
-          {check && check.commands.length && check.status !== "none" ? (
+          </ul> : null}
+          {check && check.commands.length && check.status !== "none" && (showGates || check.status === "unapproved" || check.output) ? (
             <div className="task-check-box">
               <span className="task-gate-detail">Check command from .pzzacode/worktree.json: <code className="task-check-commands">{check.commands.join(" && ")}</code></span>
               {check.status === "unapproved" ? <p className="cp-detail-warn"><TriangleAlert size={12} aria-hidden="true" />These commands come from the repository. They run in this worktree on {task.host || "this device"} once you approve them, and again without asking until the list changes.</p> : null}
               {check.output ? (
                 <>
-                  <button type="button" className="notification-more task-output-toggle" aria-expanded={showOutput} onClick={() => setShowOutput(!showOutput)}>{showOutput ? "Hide output" : "Show output"}{check.durationMs !== undefined ? ` · ${Math.round(check.durationMs / 1000)}s` : ""}</button>
+                  <button type="button" className="task-output-toggle" aria-expanded={showOutput} onClick={() => setShowOutput(!showOutput)}>{showOutput ? "Hide output" : "Show output"}{check.durationMs !== undefined ? ` · ${Math.round(check.durationMs / 1000)}s` : ""}</button>
                   {showOutput ? <pre className="task-check-output" tabIndex={0} aria-label="Check output">{check.output}</pre> : null}
                 </>
               ) : null}

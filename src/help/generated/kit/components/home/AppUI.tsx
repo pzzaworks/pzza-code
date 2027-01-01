@@ -9,22 +9,20 @@
  */
 import type { CSSProperties, ReactNode } from "react";
 import {
-  Copy,
-  EyeOff,
+  Globe,
+  Ellipsis,
   FileCode,
   FolderGit2,
-  FolderInput,
   History,
   Maximize2,
   Mic,
   PictureInPicture,
-  PictureInPicture2,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { TerminalIcon } from "./TerminalIcon";
 import { TileDeviceIcon } from "../docs/settings/DeviceIcon";
-import { TileFooter, type TileFooterInfo } from "../docs/git/TileFooter";
+import { TileFooter, type Edits, type TileFooterInfo } from "../docs/git/TileFooter";
 import { AGENTS, catalogAgent, type AgentId } from "./agents";
 import { useTileSlot } from "./Interactive";
 
@@ -194,7 +192,15 @@ export function Segmented<T extends string>({
 /* ----------------------------------------------------------------- tile --- */
 
 /** TileStatus (src/sessionMeta.ts): the header's status dot. */
-export type Stat = "idle" | "active" | "notify" | "failed";
+/** A tile's state; one that asks or is done says so in words until it is looked at. */
+export type Stat = "idle" | "active" | "failed" | "asks" | "done";
+const WAITING: Partial<Record<Stat, { label: string; since: string }>> = { asks: { label: "Needs you", since: "4m" }, done: { label: "Done", since: "2m" } };
+
+/** What a tile has for you, in its header (src/grid/TileWaiting.tsx). */
+export function TileWaiting({ stat, since }: { stat: Stat; since?: string }) {
+  const waiting = WAITING[stat];
+  return waiting ? <span className={`tile-waiting is-${stat}`}><span>{waiting.label}</span><time>{since ?? waiting.since}</time></span> : null;
+}
 
 export interface DeviceInfo {
   name: string;
@@ -204,7 +210,7 @@ export interface DeviceInfo {
 export interface StripInfo {
   session: string;
   branch?: string;
-  dirty?: boolean;
+  edits?: Edits;
   ahead?: number;
   pr?: number;
   worktree?: boolean;
@@ -270,7 +276,7 @@ interface HeaderButton {
   label?: string;
   danger?: boolean;
   dialog?: boolean;
-  /** It opens a menu (aria-haspopup="menu"), closed here. */
+  /** It opens a menu (aria-haspopup="menu"). */
   menu?: boolean;
   pressed?: boolean;
 }
@@ -294,14 +300,15 @@ const REATTACH: HeaderButton = {
 /**
  * A terminal tile's header buttons in the app's order and groups (HEADER_ACTIONS
  * and Canvas's sessionParts in src/grid/Canvas.tsx), for a session whose folder
- * is known, with no checkpoints saved yet, not maximized. In a detached
- * session window (`detached`, Canvas's windowTile) Reattach takes the detach
- * slot and the window has no maximize or hide.
+ * is known, with no checkpoints saved yet, not maximized. Move, detach,
+ * duplicate and hide are in the "…" menu (MENU_ACTIONS). In a
+ * detached session window (`detached`, Canvas's windowTile) Reattach takes the
+ * detach slot and the window has no maximize.
  */
 export function headerButtons(codeOpen: boolean, detached = false): HeaderButton[] {
   const buttons = gridHeaderButtons(codeOpen);
   if (!detached) return buttons;
-  return buttons.flatMap((button) => (button.id === "detach" ? [REATTACH] : button.group === "view" ? [] : [button]));
+  return buttons.flatMap((button) => (button.id === "fullscreen" ? [REATTACH] : [button]));
 }
 
 function gridHeaderButtons(codeOpen: boolean): HeaderButton[] {
@@ -309,6 +316,7 @@ function gridHeaderButtons(codeOpen: boolean): HeaderButton[] {
   return [
     { id: "mic", group: "input", icon: Mic, title: "Start dictation" },
     { id: "code", group: "input", icon: FileCode, title: code, pressed: codeOpen },
+    { id: "page", group: "input", icon: Globe, title: "Show page" },
     {
       id: "worktrees",
       group: "git",
@@ -318,11 +326,8 @@ function gridHeaderButtons(codeOpen: boolean): HeaderButton[] {
       dialog: true,
     },
     { id: "checkpoints", group: "git", icon: History, title: "Checkpoints\nNone in this folder yet. Click to save one", label: "Checkpoints", dialog: true },
-    { id: "move", group: "session", icon: FolderInput, title: "Move to a workspace or device, or hand over to another agent or account" },
-    { id: "detach", group: "session", icon: PictureInPicture2, title: "Detach into its own window" },
-    { id: "duplicate", group: "session", icon: Copy, title: "Duplicate session" },
     { id: "fullscreen", group: "view", icon: Maximize2, title: "Maximize (double-click the header)", label: "Maximize" },
-    { id: "hide", group: "view", icon: EyeOff, title: "Hide (keeps running)" },
+    { id: "more", group: "view", icon: Ellipsis, title: "More", label: "More actions", menu: true },
     { id: "close", group: "close", icon: X, title: "Terminate", danger: true },
   ];
 }
@@ -340,17 +345,21 @@ export function TileHead({
   title,
   agent,
   stat = "idle",
+  since,
   kbd,
   device,
   codeOpen = false,
   dictation = false,
   detached = false,
+  moreOpen = false,
   headTitle,
   working,
 }: {
   title: string;
   agent: Agent;
   stat?: Stat;
+  /** How long it has waited, when the scene says so itself. */
+  since?: string;
   kbd?: string;
   device: DeviceInfo;
   codeOpen?: boolean;
@@ -358,6 +367,8 @@ export function TileHead({
   dictation?: boolean;
   /** The tile fills a detached session window (src/tileWindow). */
   detached?: boolean;
+  /** Its "…" menu is open (TileMenu in docs/workspace draws the menu). */
+  moreOpen?: boolean;
   /** A tooltip for the header itself. */
   headTitle?: string;
   /** Animates the session icon by state; still without it. */
@@ -374,6 +385,7 @@ export function TileHead({
       <span className="tile-title" title={`${title}\nClick to rename`}>
         {title}
       </span>
+      <TileWaiting stat={stat} since={since} />
       {kbd ? (
         <kbd className="kbd tile-kbd" title="Activate">
           {kbd}
@@ -383,8 +395,10 @@ export function TileHead({
       <div className="tile-head-spacer" {...drag} />
       <div className="tile-actions">
         {buttons.map((button, index) => {
-          const { id, group, symbol, title: tip, label, danger, dialog, menu, pressed } = button;
-          const size = id === "close" ? 14 : 13;
+          const { id, group, symbol, title: tip, label, danger, dialog, menu } = button;
+          const open = id === "more" && moreOpen;
+          const pressed = button.pressed || open;
+          const size = id === "close" || id === "more" ? 14 : 13;
           // A divider goes before the first button of every group but the first.
           const groupStart = index > 0 && buttons[index - 1].group !== group;
           return (
@@ -396,7 +410,7 @@ export function TileHead({
                   title={tip}
                   aria-label={label ?? tip}
                   aria-haspopup={dialog ? "dialog" : menu ? "menu" : undefined}
-                  aria-expanded={menu ? false : undefined}
+                  aria-expanded={menu ? open : undefined}
                   aria-pressed={id === "fullscreen" ? false : undefined}
                 >
                   <svg width={size} height={size} aria-hidden="true">
@@ -414,13 +428,13 @@ export function TileHead({
 
 /**
  * The tile footer (TileStatusStrip in src/grid/Canvas.tsx, ported in
- * TileFooter): the tmux session, the branch with its dirty, ahead and pull
+ * TileFooter): the tmux session, the branch with its changes, ahead and pull
  * request marks, a worktree's land actions, the folder and the start time.
  */
 export function TileStrip({ s }: { s: StripInfo }) {
   const info: TileFooterInfo = {
     session: s.session,
-    git: s.branch ? { branch: s.branch, dirty: s.dirty, ahead: s.ahead } : undefined,
+    git: s.branch ? { branch: s.branch, edits: s.edits, ahead: s.ahead } : undefined,
     pr: s.pr ? { number: s.pr, state: "OPEN", checks: "passing" } : null,
     // The demo repositories have a remote, so the branch opens its page.
     web: true,
@@ -441,6 +455,7 @@ export function Tile({
   title,
   agent,
   stat,
+  since,
   kbd,
   device,
   strip,
@@ -450,6 +465,7 @@ export function Tile({
   codeOpen,
   dictation,
   detached,
+  moreOpen,
   headTitle,
   working,
   bodyClass = "",
@@ -460,6 +476,7 @@ export function Tile({
   title: string;
   agent: Agent;
   stat?: Stat;
+  since?: string;
   kbd?: string;
   device: DeviceInfo;
   strip?: StripInfo;
@@ -472,6 +489,7 @@ export function Tile({
   dictation?: boolean;
   /** The tile fills a detached session window (see TileHead). */
   detached?: boolean;
+  moreOpen?: boolean;
   headTitle?: string;
   /** The session icon's state (see TileHead). */
   working?: boolean;
@@ -484,10 +502,10 @@ export function Tile({
   const slot = useTileSlot();
   const isInactive = inactive ?? (slot ? !slot.active : false);
   const isActive = slot ? slot.active : false;
-  const classes = ["tile", isActive ? "tile-active" : "", isInactive ? "tile-inactive" : "", selected ? "tile-selected" : "", className];
+  const classes = ["tile", isActive ? "tile-active" : "", isInactive ? "tile-inactive" : "", selected ? "tile-selected" : "", stat === "asks" && !isActive ? "tile-asks" : "", className];
   return (
     <div className={classes.filter(Boolean).join(" ")} style={style}>
-      <TileHead title={title} agent={agent} stat={stat} kbd={kbd} device={device} codeOpen={codeOpen} dictation={dictation} detached={detached} headTitle={headTitle} working={working} />
+      <TileHead title={title} agent={agent} stat={isActive && (stat === "asks" || stat === "done") ? "idle" : stat} since={since} kbd={kbd} device={device} codeOpen={codeOpen} dictation={dictation} detached={detached} moreOpen={moreOpen} headTitle={headTitle} working={working} />
       <div className={`tile-body ${bodyClass}`.trim()}>{children}</div>
       {footer ?? (strip ? <TileStrip s={strip} /> : null)}
     </div>

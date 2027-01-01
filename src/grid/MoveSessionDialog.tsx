@@ -158,6 +158,8 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
   const missingAccount = plan && accounts && accountDir === undefined && agent === plan.agent && plan.conversation?.account && !fallbackAccount
     ? `~/${plan.conversation.account.slice(plan.conversation.account.lastIndexOf("/") + 1)}` : null;
   const sameEverything = !!plan && !!target && !moving && agent === plan.agent && (account?.dir ?? null) === (plan.conversation?.account ?? null) && chosenCarry !== "brief";
+  // The same agent in the same place, from a brief: a clean conversation that knows the work.
+  const startsOver = !!plan?.agent && !!target && !moving && agent === plan.agent && (account?.dir ?? null) === (plan.conversation?.account ?? null) && chosenCarry === "brief";
   const action = !plan || !device ? "" : plan.wait ? "Hand over when idle"
     : moving && agent === plan.agent && chosenCarry !== "brief" ? `Move to ${device.name}` : agent ? `Hand over to ${label(agent)}` : `Move to ${device.name}`;
 
@@ -257,7 +259,8 @@ export function MoveSessionDialog({ tileId, deviceId, onClose }: { tileId: strin
                   </small></div>
                 </div>
               ) : null}
-              {choices?.conversation && agent === plan.agent && plan.agent && chosenCarry !== "conversation" ? <p className="set-note">{choices.conversation}</p> : null}
+              {startsOver ? <p className="set-note">Nothing above changed, so {label(agent)} starts over here with a clean conversation. Pick another device, agent or account to hand it over.</p>
+                : choices?.conversation && agent === plan.agent && plan.agent && chosenCarry !== "conversation" ? <p className="set-note">{choices.conversation}</p> : null}
               {sameEverything ? <p className="set-note">Choose another device, agent or account to hand the session to.</p> : null}
               <p className="set-note">
                 The original session stops only once {agent ? `${label(agent)} is seen running in the new one` : "the new one is open"}, unless it was used meanwhile.

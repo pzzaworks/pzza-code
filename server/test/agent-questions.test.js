@@ -172,6 +172,39 @@ test("several questions are answered one after the other in one notice", async (
   assert.equal(notices()[0].action.outcome, "answered");
 });
 
+test("an answer the agent takes late counts as answered, one it never takes does not", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  t.mock.method(performance, "now", () => Date.now());
+  const pass = async (ms) => {
+    for (let left = ms; left > 0; left -= 50) {
+      t.mock.timers.tick(50);
+      for (let round = 0; round < 5; round++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  // The prompt leaves the screen this long after the answer went out.
+  const outcomeWhenGoneAfter = async (ms) => {
+    const tileId = `question-tile-${++tiles}`;
+    let rows = one();
+    const watcher = createPermissionWatcher(tileId, {
+      screen: () => ({ rows }), freshScreen: async () => ({ rows }), focused: () => false, paneLines: async () => rows,
+      foreground: async () => ({ agent: "claude", panes: 1 }), send: async () => {},
+    });
+    watcher.schedule();
+    await pass(1000);
+    assert.equal(await answerPermission(tileId, usePermissionPrompts.getState().pending[tileId].id, "2"), "sent");
+    await pass(ms);
+    rows = ["⏺ Thanks, I will go with that.", DIVIDER, "❯ ", DIVIDER];
+    watcher.schedule();
+    await pass(2000);
+    assert.equal(usePermissionPrompts.getState().pending[tileId], undefined);
+    watcher.dispose();
+    return useNotifications.getState().items.find((item) => item.target?.tileId === tileId).action.outcome;
+  };
+  assert.equal(await outcomeWhenGoneAfter(1000), "answered");
+  assert.equal(await outcomeWhenGoneAfter(4700), "answered", "it left just before the app stops waiting");
+  assert.equal(await outcomeWhenGoneAfter(6000), "interrupted");
+});
+
 test("an answer counts as typed only when it stands alone in the agent's input", () => {
   assert.equal(answerRows(["❯ ls", "Yes, that works"], "Yes"), 0);
   assert.equal(answerRows(["│ ❯ Yes            │"], "Yes"), 1);

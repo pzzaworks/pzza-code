@@ -7,6 +7,9 @@
 export const PREVIOUS_NAMES_OPTION = "@pzza-previous-names";
 // Session names never contain control characters, so this separates them.
 export const PREVIOUS_NAMES_SEPARATOR = "\x1e";
+// Before a name that another session has been given since. Attaches never
+// follow such a name; only tiles that missed both renames are told by it.
+const TAKEN = "\x1f";
 // The most recent names kept per session.
 export const PREVIOUS_NAMES_KEPT = 16;
 // Printed by an attach that followed a rename. Only a hint to look the new
@@ -32,16 +35,17 @@ export function followRenamedScript(tmux, name) {
 
 /**
  * Shell run right after `tmux rename-session` (session id in $session_id):
- * records `oldName` as one of the session's previous names, and takes both
- * names out of every other session's list, so each name leads to at most one
- * session: the one last renamed away from it.
+ * records `oldName` as one of the session's previous names. In every other
+ * session's list `oldName` goes and `newName` is marked as taken, so each name
+ * leads to at most one session: the one last renamed away from it.
  */
 export function rememberPreviousNameScript(tmux, oldName, newName) {
-  const lines = (names) => `printf '%s' "${names}" | tr '\\036' '\\n' | grep -Fvx -e ${quote(oldName)} -e ${quote(newName)} | tail -n ${PREVIOUS_NAMES_KEPT - 1}`;
+  const keep = `$0 == "" || $0 == ENVIRON["PZZA_OLD"] || $0 == "\\037" ENVIRON["PZZA_NEW"] { next } $0 == ENVIRON["PZZA_NEW"] { if (ENVIRON["PZZA_OWN"] != "") next; $0 = "\\037" $0 } { print }`;
   return `${tmux} -u list-sessions -F '#{session_id}\t#{${PREVIOUS_NAMES_OPTION}}' 2>/dev/null | while IFS="$(printf '\\t')" read -r id names; do
-  [ -n "$names" ] || [ "$id" = "$session_id" ] || continue
-  kept=$(${lines("$names")})
-  [ "$id" != "$session_id" ] || kept=$(printf '%s\\n%s' "$kept" ${quote(oldName)} | sed '/^$/d')
+  own=; [ "$id" != "$session_id" ] || own=1
+  [ -n "$names" ] || [ -n "$own" ] || continue
+  kept=$(printf '%s\\n' "$names" | tr '\\036' '\\n' | PZZA_OLD=${quote(oldName)} PZZA_NEW=${quote(newName)} PZZA_OWN=$own awk ${quote(keep)} | tail -n ${PREVIOUS_NAMES_KEPT - 1})
+  [ -z "$own" ] || kept=$(printf '%s\\n%s' "$kept" ${quote(oldName)} | sed '/^$/d')
   joined=$(printf '%s' "$kept" | tr '\\n' '\\036')
   if [ -n "$joined" ]; then ${tmux} set-option -t "$id" ${PREVIOUS_NAMES_OPTION} "$joined"; else ${tmux} set-option -u -t "$id" ${PREVIOUS_NAMES_OPTION} 2>/dev/null; fi
 done`;
@@ -55,17 +59,45 @@ export function parsePreviousNames(output) {
     // A previous name never holds a tab; a session made outside the app might.
     const tab = line.lastIndexOf("\t");
     if (tab <= 0) continue;
-    const previous = line.slice(tab + 1).split(PREVIOUS_NAMES_SEPARATOR).filter(Boolean);
-    sessions.push({ name: line.slice(0, tab), previous });
+    const names = line.slice(tab + 1).split(PREVIOUS_NAMES_SEPARATOR).filter(Boolean);
+    const taken = names.filter((name) => name.startsWith(TAKEN)).map((name) => name.slice(TAKEN.length));
+    sessions.push({ name: line.slice(0, tab), previous: names.filter((name) => !name.startsWith(TAKEN)), ...(taken.length ? { taken } : {}) });
   }
   return sessions;
 }
 
 /**
- * The live session a tile known by `name` belongs to now: `name` itself while
- * a session has it, else the one renamed away from it; null when neither.
+ * The tiles that know a session by an old name, as [old name, name now], in an
+ * order in which every name is free before the next tile takes it. `names` are
+ * the names the tiles know. A name a session still has stays, unless it came
+ * from another tile's session (B became C, then A became B): the tile called B
+ * then belongs to C.
  */
-export function currentSessionName(sessions, name) {
-  if (sessions.some((session) => session.name === name)) return name;
-  return sessions.find((session) => session.previous.includes(name))?.name ?? null;
+export function followedNames(sessions, names) {
+  const known = new Set(names);
+  const current = (name, asked = new Set()) => {
+    const holder = sessions.find((session) => session.name === name) ?? sessions.find((session) => session.previous.includes(name));
+    if (!holder) return null;
+    const left = sessions.find((session) => session !== holder && session.taken?.includes(name));
+    if (!left) return holder.name;
+    const seen = new Set(asked).add(name);
+    const at = holder.previous.indexOf(name);
+    const older = [...(at < 0 ? holder.previous : holder.previous.slice(0, at)), ...(holder.taken ?? [])];
+    return older.some((from) => known.has(from) && !seen.has(from) && current(from, seen) === holder.name) ? left.name : holder.name;
+  };
+  const moves = new Map([...known].flatMap((name) => {
+    const now = current(name);
+    return now && now !== name ? [[name, now]] : [];
+  }));
+  const ordered = [];
+  for (let free = true; free;) {
+    free = false;
+    for (const [from, to] of moves) {
+      if (moves.has(to)) continue;
+      ordered.push([from, to]);
+      moves.delete(from);
+      free = true;
+    }
+  }
+  return ordered;
 }

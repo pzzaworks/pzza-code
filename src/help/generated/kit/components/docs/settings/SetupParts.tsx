@@ -18,7 +18,7 @@ export type Tone = "ok" | "busy" | "action" | "fail" | "neutral";
 export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <span className={`tour-pill tour-pill-${tone}`}>
-      {tone === "busy" ? <Loader2 size={11} className="sw-spin" aria-hidden="true" /> : null}
+      {tone === "busy" ? <Loader2 size={12} className="sw-spin" aria-hidden="true" /> : tone === "ok" ? <Check size={12} aria-hidden="true" /> : null}
       {children}
     </span>
   );
@@ -115,11 +115,9 @@ function CodingAgents() {
       </div>
       <div className="tour-chips">
         {installed.map(({ agent, path }) => (
-          <span key={agent.id} className="tour-chip is-found" title={path}>
-            <Check size={11} aria-hidden="true" />
-            <AgentMark agent={agent.id} size={12} />
+          <span key={agent.id} className="tour-chip" title={path}>
+            <AgentMark agent={agent.id} size={14} />
             {agent.label}
-            <span className="tour-chip-state">found</span>
           </span>
         ))}
       </div>

@@ -2,12 +2,13 @@
 //
 // An MCP server talks to the PzzaCode agent of its own device, so an app
 // window registers with every device that is allowed to control it, not only
-// with this one. These routes carry the window's register/poll/result/
-// unregister calls to another device's agent over the multiplexed SSH
+// with this one. These routes carry the window's register/poll/asking/
+// result/unregister calls to another device's agent over the multiplexed SSH
 // connection the Devices hub already keeps open:
 //
 //   POST   /app/control/remote/register?host=   {clientId, label}
 //   GET    /app/control/remote/poll?host=&clientId=
+//   POST   /app/control/remote/asking?host=     {clientId, id}
 //   POST   /app/control/remote/result?host=     {clientId, id, result?, error?}
 //   DELETE /app/control/remote/client?host=&clientId=
 //
@@ -68,6 +69,7 @@ async function appControlOnDevice() {
   const routes = {
     register: ["POST", "/app/control/register"],
     poll: ["GET", `/app/control/poll?${query}`],
+    asking: ["POST", "/app/control/asking"],
     result: ["POST", "/app/control/result"],
     unregister: ["DELETE", `/app/control/client?${query}`],
   };
@@ -189,6 +191,7 @@ export function createRemoteAppControl({ spawn = spawnProcess, agentPort = DEVIC
   return {
     register: (host, clientId, label) => run(host, { op: "register", clientId, payload: { clientId, label, deviceHost: host } }),
     poll: (host, clientId, signal) => run(host, { op: "poll", clientId }, { signal }),
+    asking: (host, clientId, id) => run(host, { op: "asking", clientId, payload: { clientId, id } }),
     result: (host, clientId, data) => run(host, { op: "result", clientId, payload: { ...data, clientId } }),
     unregister: (host, clientId) => run(host, { op: "unregister", clientId }),
   };
@@ -220,10 +223,10 @@ export function createRemoteAppControlRouter(remote = createRemoteAppControl(), 
         res.once("close", abort);
         try { answer = await remote.poll(host, clientId, controller.signal); }
         finally { res.off("close", abort); }
-      } else if (route === "POST /app/control/remote/result") {
+      } else if (route === "POST /app/control/remote/asking" || route === "POST /app/control/remote/result") {
         const data = await readControlBody(req);
         if (!validClientId(data.clientId) || typeof data.id !== "string") throw fail("Invalid command result");
-        answer = await remote.result(host, data.clientId, { id: data.id, result: data.result, error: data.error });
+        answer = route.endsWith("/asking") ? await remote.asking(host, data.clientId, data.id) : await remote.result(host, data.clientId, { id: data.id, result: data.result, error: data.error });
       } else if (route === "DELETE /app/control/remote/client") {
         const clientId = url.searchParams.get("clientId");
         if (!validClientId(clientId)) throw fail("Invalid clientId");

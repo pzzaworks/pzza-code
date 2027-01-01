@@ -23,6 +23,18 @@ import { sessionAgent } from "../server/lib/session-agents.js";
 // A search answers with a few lines, not a page of scrollback.
 const SEARCH_LINES = 20;
 const SEARCH_LINE_CHARS = 200;
+const SEARCH_LINE_LEAD = 60;
+
+// Masked before it is shortened, as a secret cut in half would not be
+// recognized, and shortened around the match.
+function searchLine(text: string, pattern: RegExp): string {
+  const safe = redactTerminalOutput(text).text.trimEnd();
+  if (safe.length <= SEARCH_LINE_CHARS) return safe;
+  const room = SEARCH_LINE_CHARS - 2;
+  const at = Math.max(0, safe.search(pattern));
+  const start = at < room - SEARCH_LINE_LEAD ? 0 : Math.min(at - SEARCH_LINE_LEAD, safe.length - room);
+  return `${start ? "…" : ""}${safe.slice(start, start + room)}${start + room < safe.length ? "…" : ""}`;
+}
 
 function requireTile(tileId: unknown) {
   const tile = useStore.getState().tiles.find(item => item.id === tileId);
@@ -89,7 +101,7 @@ export function initWorkflowAppControlHandlers(): () => void {
       let budget = SEARCH_LINES;
       return {
         tiles: groups.filter(group => group.matches.length).map(group => {
-          const lines = group.matches.slice(0, Math.max(0, budget)).map(match => redactTerminalOutput(match.text.slice(0, SEARCH_LINE_CHARS)).text);
+          const lines = group.matches.slice(0, Math.max(0, budget)).map(match => searchLine(match.text, pattern));
           budget -= lines.length;
           return { tileId: group.tileId, title: state.tileTitles[group.tileId] ?? state.tiles.find(tile => tile.id === group.tileId)?.name ?? group.tileId, matches: group.matches.length, capped: group.capped, lines };
         }),

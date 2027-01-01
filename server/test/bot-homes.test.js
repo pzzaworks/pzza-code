@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import os from "node:os";
 import { createBotHomes } from "../lib/bot-homes.js";
 import { createBots } from "../lib/bots.js";
 import { createTelegram } from "../lib/telegram.js";
@@ -138,6 +139,26 @@ test("a device that cannot have it says why, and the bot stays", async () => {
   assert.match((await shown())[0].waits, /too old for this/);
 });
 
+test("a bot whose Telegram chat cannot move stays whole in one place", async () => {
+  const both = pair(), { here, box, add, step, owners, shown } = both;
+  const id = await add();
+  await connected(both, id);
+  const keepThere = box.tokens.set;
+  box.tokens.set = () => { throw new Error("The bot's token could not be kept in the Keychain."); };
+  await step(); await step();
+  assert.deepEqual(owners(id), [true, false], "it works here only");
+  assert.match((await shown())[0].waits, /could not be kept in the Keychain/);
+  await until(() => here.world.listening.size === 1 && box.world.listening.size === 0, "Telegram is heard here");
+  box.tokens.set = keepThere;
+  await step(HOUR); await step();
+  assert.deepEqual(owners(id), [false, true], "and it moves once that works");
+  // The same on the way back.
+  here.tokens.set = () => { throw new Error("The bot's token could not be kept in the Keychain."); };
+  await assert.rejects(add({ id, home: "" }), /could not be kept in the Keychain/);
+  assert.deepEqual(owners(id), [false, true]);
+  await Promise.all([here, box].map(side => side.telegram.stop()));
+});
+
 test("a device out of reach leaves its bots on the list as they were", async () => {
   const both = pair(), { here, add, step, clock, net, shown } = both;
   const id = await add();
@@ -161,6 +182,8 @@ test("a bot comes back with what it did, and an edit there stays there", async (
   await add({ id, brief: "Never push.", files: ["~/notes"] });
   assert.deepEqual([box.bots.snapshot().bots[0].brief, owners(id)], ["Never push.", [false, true]]);
   assert.deepEqual(here.world.copied.at(-1), ["box", ["~/notes"]]);
+  await add({ id, brief: "Never push.", files: ["~/notes"], reads: [`${os.homedir()}/style.md`] });
+  assert.deepEqual([here.world.copied.at(-1), box.bots.snapshot().bots[0].reads], [["box", ["~/style.md"]], ["~/style.md"]], "its files go there with the edit");
   net.loseAnswerOf = "/bots/drop";
   await add({ id, home: "", brief: "Never push.", files: ["~/notes"] });
   assert.deepEqual(owners(id), [true, false]);

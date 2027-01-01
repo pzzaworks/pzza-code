@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:http";
-import { mkdtemp, mkdir, readFile, stat, readdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, stat, readdir, rm, writeFile } from "node:fs/promises";
 import { PassThrough, Readable } from "node:stream";
 import path from "node:path";
 import test from "node:test";
@@ -83,10 +83,13 @@ test("remote write failure removes partial image and reports failure", async (t)
   const execute = childProcess.execFile;
   const directory = path.join(root, "failed-device", "pzzacode", "paste");
   await mkdir(directory, { recursive: true });
+  // A cat that writes one byte and fails.
+  const bin = path.join(root, "failing-bin");
+  await mkdir(bin);
+  await writeFile(path.join(bin, "cat"), "#!/bin/sh\ndd bs=1 count=1 2>/dev/null\nexit 1\n", { mode: 0o700 });
   const transport = t.mock.method(childProcess, "execFile", (command, args, options, callback) => {
     assert.equal(command, "ssh");
-    const script = `cat() { command dd bs=1 count=1 2>/dev/null; return 1; }; ${args.at(-1)}`;
-    return execute("sh", ["-c", script], { ...options, env: { ...process.env, XDG_RUNTIME_DIR: path.join(root, "failed-device") } }, callback);
+    return execute("sh", ["-c", args.at(-1)], { ...options, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_RUNTIME_DIR: path.join(root, "failed-device") } }, callback);
   });
   syncBuiltinESMExports();
   try {

@@ -32,7 +32,7 @@ function LanguageMenu({ options, label, buttonLabel, icon, selected, onPick, dis
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [position, setPosition] = useState({ left: 0, top: 0, width: 280, height: 320 });
+  const [position, setPosition] = useState({ left: 0, top: 0, width: 280, height: 320, above: false });
   const button = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -53,10 +53,12 @@ function LanguageMenu({ options, label, buttonLabel, icon, selected, onPick, dis
       const rect = button.current?.getBoundingClientRect();
       if (!rect) return;
       const width = Math.min(Math.max(rect.width, 280), window.innerWidth - 16);
+      // A menu wider than its button keeps to the side the button is on.
+      const left = rect.left + rect.right > window.innerWidth ? rect.right - width : rect.left;
       const below = window.innerHeight - rect.bottom - 13;
       const above = rect.top - 13;
       const height = Math.max(80, Math.min(320, Math.max(below, above)));
-      setPosition({ width, height, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), top: below >= height ? rect.bottom + 5 : Math.max(8, rect.top - height - 5) });
+      setPosition({ width, height, above: below < height, left: Math.max(8, Math.min(left, window.innerWidth - width - 8)), top: below >= height ? rect.bottom + 5 : Math.max(8, rect.top - height - 5) });
     };
     update();
     search.current?.focus();
@@ -80,7 +82,7 @@ function LanguageMenu({ options, label, buttonLabel, icon, selected, onPick, dis
       <span className="cselect-value">{buttonLabel}</span><ChevronDown size={14} aria-hidden="true" />
     </button>
     {open && createPortal(<div className="cselect-backdrop pzza-portal" onMouseDown={close}>
-      <div className="cselect-menu dictation-language-menu" style={{ left: position.left, top: position.top, width: position.width, height: position.height, maxHeight: position.height, overflow: "hidden", display: "flex", flexDirection: "column", boxSizing: "border-box" }}
+      <div className="cselect-menu dictation-language-menu" style={{ left: position.left, top: position.top, width: position.width, height: position.above ? position.height : "auto", maxHeight: position.height, overflow: "hidden", display: "flex", flexDirection: "column", boxSizing: "border-box" }}
         onMouseDown={(event) => event.stopPropagation()}>
         <input ref={search} type="search" role="combobox" aria-label={`Search ${label.toLowerCase()}`} aria-autocomplete="list" aria-expanded="true" aria-controls={id}
           aria-activedescendant={filtered[active] ? `${id}-${filtered[active].code}` : undefined}
@@ -120,6 +122,18 @@ export function DictationLanguageSelect({ value, onChange, disabled = false }: P
   const selected = OPTIONS.find((option) => option.code === value) ?? OPTIONS[0];
   return <LanguageMenu options={OPTIONS} label="Dictation language" buttonLabel={selected.label} icon={selected.country} disabled={disabled}
     selected={(code) => code === value} onPick={(code) => { onChange(code); return false; }} />;
+}
+
+interface VoiceProps {
+  value: SupportedLanguage;
+  onChange: (value: SupportedLanguage) => void;
+}
+
+/** The language the app's voice speaks: any that dictation knows. */
+export function VoiceLanguageSelect({ value, onChange }: VoiceProps) {
+  const selected = DICTATION_LANGUAGES.find((option) => option.code === value) ?? DICTATION_LANGUAGES[0];
+  return <LanguageMenu options={DICTATION_LANGUAGES} label="Voice language" buttonLabel={selected.label} icon={selected.country} disabled={false}
+    selected={(code) => code === value} onPick={(code) => { if (code !== "auto") onChange(code); return false; }} />;
 }
 
 interface MultiProps {

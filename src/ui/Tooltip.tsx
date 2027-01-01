@@ -36,6 +36,8 @@ export function Tooltip() {
     const show = (el: HTMLElement) => {
       const native = el.getAttribute("title");
       if (native) {
+        // A name given here before goes along when the title changed (Edit, Preview).
+        if (el.getAttribute("aria-label") === el.getAttribute("data-tip")) el.removeAttribute("aria-label");
         el.setAttribute("data-tip", native);
         el.removeAttribute("title"); // suppress the browser's native tooltip
         // An icon-only control was named by its title; keep that name.
@@ -93,6 +95,8 @@ export function Tooltip() {
 
 // How far up from the hovered node to look for a truncated text box.
 const TRUNCATION_DEPTH = 6;
+// A tip is a glance: a whole agent answer would cover the window.
+const TRUNCATED_MAX = 280;
 
 // The full text of an element whose content is visibly cut off, by a one-line
 // ellipsis or a multi-line clamp; null when everything already fits.
@@ -103,7 +107,7 @@ function truncatedText(el: HTMLElement): string | null {
   if (!cut) return null;
   const raw = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.innerText;
   const text = raw.replace(/\s+/g, " ").trim();
-  return text || null;
+  return text.length > TRUNCATED_MAX ? `${text.slice(0, TRUNCATED_MAX).trimEnd()}…` : text || null;
 }
 
 const EDGE = 8;

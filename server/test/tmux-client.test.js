@@ -151,7 +151,9 @@ test("create endpoint reports missing managed service and acknowledges only succ
   await run("tmux", ["-S", socket, "set-option", "-g", "default-shell", "/bin/sh"]);
   assert.equal((await create("work")).status, 200);
   await run("tmux", ["-N", "-S", socket, "has-session", "-t", "=work"]);
-  assert.equal((await create("work")).status, 503);
+  const taken = await create("work");
+  assert.equal(taken.status, 409);
+  assert.match((await taken.json()).error, /work already runs on this device/);
 });
 
 test("the session folder comes from exactly that session", { timeout: 15000 }, async (t) => {

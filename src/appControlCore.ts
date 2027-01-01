@@ -3,6 +3,9 @@ import { DICTATION_AWAITING_APPROVAL, DICTATION_SUPPORTED, useDictation } from "
 import { hasPendingPermission } from "./state/permissionPrompts";
 import { redactTerminalOutput } from "./appControlTerminal";
 import { isDictationLanguage } from "./dictationLanguages";
+import { isSupportedLanguage } from "./supportedLanguages";
+import { SOUND_KINDS, VOICES, type SoundKind, type Voice } from "./sound/soundRules";
+import { configureSounds, useSounds } from "./sound/sounds";
 import { useNotifications, NOTIFICATION_EVENTS, type NotificationCategory, type NotificationEvent } from "./state/notifications";
 import { requestDesktopAlerts } from "./desktopNotifications";
 import { openNotice } from "./panels/noticeActions";
@@ -48,8 +51,9 @@ function requireDictation() {
 
 // The transport calls this before the synchronous command reducer. These
 // actions must not bypass the same local decisions required by the visible UI.
-// `origin` names the other device whose tools sent the command, if any.
-export async function confirmAppControlAction(action: string, args: Readonly<Record<string, unknown>>, origin?: string): Promise<boolean> {
+// `origin` names the other device whose tools sent the command, if any, and
+// `ask` shows the question.
+export async function confirmAppControlAction(action: string, args: Readonly<Record<string, unknown>>, origin?: string, ask: (options: ConfirmationOptions) => Promise<boolean> = confirmAction): Promise<boolean> {
   const state = useStore.getState();
   let options: ConfirmationOptions | undefined;
   if (action === "delete_workspace") {
@@ -122,7 +126,7 @@ export async function confirmAppControlAction(action: string, args: Readonly<Rec
   }
   if (!options) return true;
   // A request from a tool on another device says which device asks.
-  return confirmAction(origin ? { ...options, rows: [...(options.rows ?? []), { label: "Requested from", value: origin }] } : options);
+  return ask(origin ? { ...options, rows: [...(options.rows ?? []), { label: "Requested from", value: origin }] } : options);
 }
 
 export function initCoreAppControlHandlers(): () => void {
@@ -264,6 +268,14 @@ export function initCoreAppControlHandlers(): () => void {
       });
       state.configure(patch);
       return notificationState();
+    },
+    configure_sounds: args => {
+      const kinds = (Array.isArray(args.kinds) ? args.kinds : []) as { kind: SoundKind; enabled: boolean }[];
+      if (new Set(kinds.map(row => row.kind)).size !== kinds.length) throw new Error("Sound kinds must be unique.");
+      if (args.language !== undefined && !isSupportedLanguage(args.language)) throw new Error("Unsupported voice language.");
+      const off = SOUND_KINDS.filter(kind => !(kinds.find(row => row.kind === kind)?.enabled ?? !useSounds.getState().off.includes(kind)));
+      configureSounds({ off, ...(typeof args.on === "boolean" ? { on: args.on } : {}), ...(typeof args.volume === "number" ? { volume: args.volume } : {}), ...(args.voice === "off" || VOICES.some(name => name === args.voice) ? { voice: args.voice as Voice | "off" } : {}), ...(isSupportedLanguage(args.language) ? { language: args.language } : {}) });
+      return useSounds.getState();
     },
     mark_notifications_read: args => { useNotifications.getState().read(args.id as string | undefined); return notificationState(); },
     remove_notification: args => { useNotifications.getState().remove(args.id as string); return notificationState(); },

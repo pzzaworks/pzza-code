@@ -1,8 +1,12 @@
 // What a bot does to its own tmux session: type a message, read the screen,
 // interrupt. Fixed POSIX scripts, through /bin/sh here and over one ssh call
-// on another device; the message only ever travels on stdin.
+// on another device; the message only ever travels on stdin. A bot at work is
+// looked at every few seconds, so those calls share the device's connection: a
+// new one each time looks like an attack to a firewall that counts them.
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
+import { SSH_MUX_OPTIONS } from "./device-remote.js";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, deviceEnv, shQuote } from "./shell.js";
 import { tmuxCommand } from "./tmux-client.js";
 
@@ -13,7 +17,7 @@ export class BotTerminalError extends Error {}
 function runScript(host, script, input, run) {
   if (host && !SSH_TOKEN.test(host)) return Promise.reject(new BotTerminalError("Invalid session device."));
   const [file, args] = host
-    ? ["ssh", ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes", "-o", "ForwardAgent=no", "--", host, `sh -c ${shQuote(script)}`]]
+    ? ["ssh", ["-T", ...SSH_MUX_OPTIONS, "-o", "ForwardAgent=no", "--", host, remoteShell(script)]]
     : ["/bin/sh", ["-c", script]];
   return new Promise((resolve, reject) => {
     const child = run(file, args, { timeout: 15000, maxBuffer: 1024 * 1024, env: deviceEnv(host) }, (error, stdout) => {

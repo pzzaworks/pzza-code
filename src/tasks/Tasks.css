@@ -96,12 +96,16 @@
 /* The prompt can wrap, so its composer line grows; Start stays on the first line. */
 .ns-composer-line.task-composer-line { height: auto; min-height: 40px; align-items: flex-start; padding-block: 6px; }
 .task-composer-line > .muted-icon { flex: 0 0 auto; margin-top: 6px; }
-.task-form .ns-input.task-prompt-input { padding: 5px 0; font: inherit; font-size: var(--fs-md); line-height: 1.45; resize: none; }
-.task-form .ns-input.task-prompt-input[readonly] { color: var(--muted); }
+.task-form .task-prompt-input[readonly] { color: var(--muted); }
 /* The mode switch is the Usage menu's Left/Used switch, one segment per mode. */
 .usage-seg.task-mode-seg { width: 100%; }
 .usage-seg.task-mode-seg > button { flex: 1 1 0; min-width: 0; padding-inline: 6px; }
-.ns-seg.ns-seg-extra.task-agent-seg { width: 100%; }
+.ns-seg.ns-seg-extra.task-agent-seg { width: 100%; height: 34px; }
+/* In the form an agent's row is one quiet line; its parts show their edges under the pointer. */
+.task-form .ns-seg.task-agent-seg { align-items: center; gap: 2px; padding: 0 2px; border-color: transparent; background: transparent; }
+.task-form .ns-seg.task-agent-seg > * { box-shadow: none; }
+:root .task-form .task-agent-seg > .cselect.ns-pill { height: 28px; border-radius: var(--r-sm); }
+:root .task-form .task-agent-seg > .cselect.ns-pill:not(:hover, .cselect-open) { background: transparent; }
 .task-agent-seg > .cselect.ns-pill.task-agent-pick { flex: 1 1 auto; min-width: 0; justify-content: flex-start; }
 .task-agent-seg > .cselect.ns-pill.task-agent-pick .cselect-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-agent-seg > .cselect.ns-pill.task-agent-pick > svg:last-child { margin-left: auto; }
@@ -118,7 +122,7 @@
 /* An agent or mode icon keeps its size when the bar is tight; the label gives way instead. */
 .task-agent-seg > .cselect > svg { flex: 0 0 auto; }
 /* The chain's step editor: a bar per step (role, agent, mode, move, remove), a Custom step's instruction under its bar. */
-.task-steps { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.task-steps { display: flex; flex-direction: column; min-width: 0; }
 .task-step-edit { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 /* The roles line up as a column; the step's mode shows as its icon (named in its tooltip) so the agent keeps its name. */
 .task-steps .task-agent-seg > .cselect.ns-pill.task-step-role { min-width: 92px; justify-content: space-between; }
@@ -154,6 +158,9 @@
 .is-pending > .task-gates-icon { color: var(--muted); }
 .task-gates-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-gates-line > .btn { flex: 0 0 auto; }
+.task-gates-more, .task-output-toggle { flex: 0 0 auto; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.task-gates-more:hover, .task-output-toggle:hover { color: var(--text); }
+.task-gates-more:focus-visible, .task-output-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; border-radius: var(--r-sm); }
 .task-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .usage-footer.task-actions { margin-top: 10px; }
 .task-actions > :first-child { flex: 1; min-width: 0; }
@@ -197,6 +204,8 @@
 .task-commits li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-commits code { color: var(--muted); font-size: var(--fs-xs); }
 .cp-body.task-changes-body { padding-top: 10px; }
+/* A commit says what it does first, so unlike a path it is cut at its end. */
+.task-loss .task-loss-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-attempt-note { padding: 14px 2px; line-height: 1.55; overflow-wrap: anywhere; }
 .task-attempt-note.is-failed { color: var(--text); }
 .task-discard-item { display: flex; flex-direction: column; gap: 6px; }
@@ -215,31 +224,70 @@
 .tw-filter:focus-within { border-color: var(--accent); }
 .tw-filter input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); outline: none; }
 .tw-row-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-md); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-.tw-row-state, .tw-row-meta { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--fs-sm); }
+.tw-row-state, .tw-row-meta { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--fs-sm); line-height: 1.3; }
 .tw-row-state > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tw-row-state time { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .tw-row-meta { color: var(--muted); }
 .tw-row-repo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-layout.is-alone { grid-template-columns: minmax(0, 1fr); }
+.cp-layout.is-alone { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 
 .sw-main > .task-form { flex: 1; min-height: 0; gap: 0; }
-.tw-form { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 760px; margin: 0 auto; padding: 26px 28px 24px; }
-/* The agents a task goes to stand together in its banner. */
-.tw-cast { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: flex-end; gap: 14px; min-width: 0; }
-.tw-stage p { max-width: 62ch; line-height: 1.5; }
-.tw-stage.is-task { min-height: 138px; }
-.tw-stage.is-task h2 { white-space: normal; }
-.tw-stage.is-task .cp-detail-meta { margin-top: 5px; color: var(--text); font-size: var(--fs-md); }
-.sw-stage-who .task-window-title { font-size: 21px; font-weight: 650; line-height: 1.25; -webkit-line-clamp: 2; }
-.sw-stage-who .task-title-input { width: 100%; font-size: 21px; font-weight: 650; }
+
+.tw-form { display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; width: 100%; margin: 0 auto; padding: 24px 24px 28px; }
+/* The prompt is a filled field, as the search of Agent sessions is. */
+.tw-form .tw-prompt { border-color: var(--hairline-strong); border-radius: var(--r-lg); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tw-form .tw-prompt:focus-within { border-color: var(--accent); }
+.tw-form .task-prompt-input { min-height: 132px; }
+.tw-form-who { display: flex; align-items: center; gap: 12px; min-height: 28px; margin-top: 10px; }
+.tw-form-who > .ns-seg.task-agent-seg { width: auto; height: 28px; margin-left: auto; }
+
+/* ------------------------------------------- from the base branch to each agent (TaskLanes.tsx) */
+.task-lanes { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: -6px; }
+.task-form .task-agent-seg > .cselect.ns-pill.task-agent-pick { flex: 0 1 auto; }
+:root .task-lanes-rows .task-agent-seg > .cselect + .task-agent-remove { margin-left: auto; }
+.task-form > .sw-scroll .task-add-agent { border-color: transparent; background: transparent; }
+.task-form > .sw-scroll .task-add-agent:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.task-lanes.has-steps { align-items: flex-start; }
+.task-lanes-art { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; color: var(--muted); }
+.task-lanes-from { display: inline-flex; align-items: center; gap: 6px; max-width: 128px; color: var(--text); font-size: var(--fs-md); }
+.task-lanes-from > svg { flex: 0 0 auto; color: var(--muted); }
+.task-lanes-from > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.task-lanes-rows { flex: 1; min-width: 0; }
+.task-lanes-rows .ns-seg.task-agent-seg:not(.task-step-custom) { height: 44px; }
+.task-lanes-rows .ns-seg.task-agent-seg + .ns-seg.task-agent-seg { border-top: 1px solid var(--divider); border-radius: 0; }
+/* A chain goes on from step to step in one worktree: a line through their stops. */
+.task-lanes-rows .task-step-edit { position: relative; gap: 0; padding-left: 20px; }
+.task-step-edit::before { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1.5px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.task-step-edit:first-child::before { top: 22px; }
+.task-step-edit:last-child::before { bottom: calc(100% - 22px); }
+.task-step-edit::after { content: ""; position: absolute; top: 18px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
+.task-lanes-rows .task-step-custom { margin-bottom: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+/* A task's name and where it stands in one low header, so its changes get the height. */
+.tw-head { display: flex; flex: 0 0 auto; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--divider); }
+.tw-head-who { flex: 1; min-width: 0; }
+.tw-head-who h2 { margin: 0; }
+.tw-head-who .cp-detail-meta { margin-top: 4px; }
+.tw-head-who .task-window-title { font-size: var(--fs-xl); font-weight: 650; line-height: 1.3; -webkit-line-clamp: 2; }
+.tw-head-who .task-title-input { width: 100%; font-size: var(--fs-xl); font-weight: 650; }
+/* A race's attempts and a chain's steps are a strip over the picked one, which keeps the full width for its changes. */
+.task-window .cp-layout:not(.is-alone) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.task-window .cp-timeline { overflow: auto hidden; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--divider); }
+.task-window .cp-day { display: flex; gap: 6px; }
+.task-window .cp-day-label, .task-window .cp-rail::before { display: none; }
+.task-window .cp-item { flex: 0 1 260px; min-width: 176px; }
+.task-window .cp-item.on .cp-node.usage-dot { background-color: var(--tone); border-color: var(--tone); }
+:root .task-action-quiet:not(.btn-danger) { border-color: transparent; background: transparent; }
+:root .task-action-quiet:not(.btn-danger):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.tw-cast { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
 .task-window-prompt > .cp-compare-note { white-space: pre-line; -webkit-line-clamp: 4; }
 .task-window-prompt { flex: 0 0 auto; padding: 12px 18px; border-bottom: 1px solid var(--divider); }
-.task-form .tw-prompt { padding: 10px 14px; }
-.task-form .tw-prompt .ns-input.task-prompt-input { flex: 0 0 auto; width: 100%; font-size: var(--fs-lg); line-height: 1.5; }
-.tw-form-label { margin: 6px 0 -6px; font-size: var(--fs-md); font-weight: 600; }
-.tw-form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 12px 28px; border-top: 1px solid var(--divider); }
-.tw-form-hint { color: var(--muted); font-size: var(--fs-sm); }
+.tw-form-head { display: flex; align-items: center; gap: 10px; }
+.tw-form-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-display); font-weight: 650; line-height: 1.15; letter-spacing: -0.015em; }
+.tw-form-label { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.tw-form-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 @container split-window (max-width: 620px) {
-  .tw-form { padding: 18px 16px; }
-  .tw-form-foot { padding: 12px 16px; }
+  .tw-form { padding-inline: 16px; }
+  .task-lanes-art { display: none; }
+  .tw-head { padding: 12px 16px; }
+  .tw-cast { display: none; }
 }

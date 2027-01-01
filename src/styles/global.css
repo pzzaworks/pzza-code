@@ -51,16 +51,17 @@
   --glass-bg-strong: color-mix(in srgb, var(--opaque-surface-alt, var(--surface-alt)) min(100%, var(--glass-tint) + 14%), transparent);
   /* Inset wells inside a glass panel (lists, fields, cards) layer on top of it. */
   --glass-well: color-mix(in srgb, var(--opaque-bg, var(--bg)) 52%, transparent);
+  --glass-input: color-mix(in srgb, var(--input, var(--opaque-surface-alt, var(--surface-alt))) 50%, transparent);
   /* Glass catches a little more light at its edge than a solid panel. */
   --glass-border: var(--hairline-strong);
-  /* Type scale: badges and counts, meta text, body and controls, section and
+  /* Type scale, the only sizes text of the app takes: badges and counts, meta text, body and controls, section and
      dialog titles, page titles, and one display size for hero headings. */
-  --fs-xs: 10.5px;
-  --fs-sm: 11.5px;
-  --fs-md: 12.5px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
   --fs-lg: 14px;
   --fs-xl: 16px;
-  --fs-display: 21px;
+  --fs-display: 20px;
   /* Corner radii. Hairline marks (meters, swatches, dividers) keep 1-3px. */
   --r-xs: 4px;
   --r-sm: 7px;
@@ -235,12 +236,9 @@ button {
     pointer-events: none;
   }
   /* The card's fade-in would make the card the backdrop root of its own glass
-     layer while it runs, so WebKit would open it unblurred. The glass layer
-     and the tools fade in on their own instead; the card never animates. */
+     layer while it runs, so WebKit would open it unblurred: it never animates. */
   :root[data-transparency="on"] .topbar-tools { animation: none; }
-  :root[data-transparency="on"] .topbar-tools::before,
-  :root[data-transparency="on"] .topbar-tools > * { animation: menu-in 0.14s ease-out; }
-  :root[data-transparency="on"] .topbar-tools::before { animation: menu-in 0.14s ease-out, glass-refresh 1s linear infinite; }
+  :root[data-transparency="on"] .topbar-tools::before { animation: glass-refresh 1s linear infinite; }
 }
 .icon-btn-accent {
   color: var(--accent-foreground, var(--accent));
@@ -281,6 +279,10 @@ button {
   margin-left: -4px;
   transform: translateY(1px);
 }
+/* A narrow window leaves the bar to the workspaces: the version goes first,
+   then the name beside the logo. */
+@media (max-width: 720px) { .topbar .brand-version { display: none; } }
+@media (max-width: 560px) { .topbar .brand-name { display: none; } }
 
 /* Workspace tabs: centered horizontally, stuck to the bottom border of the top
    bar with a flat bottom (browser tabs); the active tab connects to the content
@@ -494,6 +496,8 @@ button {
 .cselect-value {
   flex: 1;
   text-align: left;
+  /* Room for descenders, which the hidden overflow cuts off at a button's tight line. */
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -746,11 +750,9 @@ button {
   align-items: baseline;
   max-width: 220px;
   white-space: nowrap;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: var(--muted);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
   padding: 5px 10px 7px;
 }
 /* A dropdown's header row: Port manager's title on the left, the panel's own
@@ -802,8 +804,7 @@ button {
 }
 .menu-panel.menu-compact { padding: 5px; }
 .ports-tabs { display: flex; align-items: center; padding: 2px 10px 10px; }
-.ports-route-inline { min-width: 0; flex-shrink: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); }
-.ports-status-text { white-space: nowrap; flex-shrink: 0; }
+.ports-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-goto-link {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -877,15 +878,6 @@ button {
   display: flex;
 }
 
-/* ---------- Sidebar ---------- */
-.sidebar {
-  flex: 0 0 var(--sidebar-w);
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-right: 1px solid var(--divider);
-  overflow: hidden;
-}
 .icon-btn {
   width: 28px;
   height: 28px;
@@ -966,8 +958,9 @@ button {
 .grid {
   display: grid;
   gap: var(--space);
-  /* Two tracks per row unit so tiles can span half a row (see Canvas). */
-  grid-auto-rows: minmax(150px, 1fr);
+  /* Two tracks per row unit so tiles can span half a row (see Canvas). The
+     floor lets three rows fit a 900px window, a laptop's, without scrolling. */
+  grid-auto-rows: minmax(130px, 1fr);
   min-height: 100%;
 }
 /* One tile maximized: single full-height cell. */
@@ -978,7 +971,7 @@ button {
    canvas height), so a resized tile keeps its size instead of stretching.
    The floor is the auto grid's; tiles past the canvas height scroll. */
 .grid-sized {
-  grid-auto-rows: minmax(150px, var(--row-track, 1fr));
+  grid-auto-rows: minmax(130px, var(--row-track, 1fr));
 }
 .grid-full .tile {
   height: 100%;
@@ -1154,8 +1147,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 }
 .code-editor-pane .cm-scroller {
   font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
-  /* Editor content size, independent of the UI scale. */
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 .code-editor-pane .cm-editor.cm-focused {
   outline: none;
@@ -1163,6 +1155,18 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 .code-editor-pane .cm-gutters {
   border-right: 1px solid var(--divider);
 }
+/* The open file is another one on disk than the edits here are based on. */
+.code-disk-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--divider);
+  font-size: var(--fs-md);
+}
+.code-disk-note > span { min-width: 0; overflow-wrap: anywhere; }
 .code-status {
   display: flex;
   align-items: center;
@@ -1179,7 +1183,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--primary);
   margin-left: 6px;
   vertical-align: middle;
 }
@@ -1322,7 +1326,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
-.code-changes-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.code-changes-tab:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 .code-changes-tab svg { flex: 0 0 auto; }
 .code-changes-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A narrow tree keeps the icons and the count; the names stay for screen readers. */
@@ -1355,6 +1359,17 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   padding: 6px;
 }
 .code-changes-list { display: flex; flex-direction: column; }
+/* Tests and what tools wrote, after the code of a change (ChangeGroups). */
+.change-group-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; padding: 4px 8px;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted);
+  font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer;
+}
+.change-group-head::before { content: ""; flex: 0 0 auto; width: 5px; height: 5px; margin: 0 4px 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.change-group-head[aria-expanded="true"]::before { transform: translateY(-1px) rotate(45deg); }
+.change-group-head > span { font-variant-numeric: tabular-nums; }
+.change-group-head:hover { color: var(--text); }
+.change-group-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .code-changes-status {
   flex: 0 0 13px;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
@@ -1423,7 +1438,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   cursor: pointer;
 }
 .code-diff-edit:hover { background: var(--surface-alt); border-color: var(--control-border, var(--border)); }
-.code-diff-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.code-diff-edit:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .code-diff-tab .code-diff-edit + .tile-btn { margin-left: 2px; }
 .code-diff-edit { display: inline-flex; align-items: center; justify-content: center; }
 .code-diff-edit svg { display: none; flex: 0 0 auto; }
@@ -1491,12 +1506,6 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
    glyphs. Split puts the old file (red) beside the new one (green). Selectors
    are scoped one level deeper than the merge view's own theme so these win. */
 .code-diff { container-type: inline-size; }
-/* Narrow panes keep the whole switch by tightening its padding. */
-@container (max-width: 200px) {
-  .code-diff-bar { padding: 4px 5px; }
-  .code-diff-mode > button { padding: 0 5px; }
-  .code-diff-mode-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
 .code-diff {
   --diff-add: color-mix(in srgb, var(--success) 17%, transparent);
   --diff-add-strong: color-mix(in srgb, var(--success) 34%, transparent);
@@ -1507,16 +1516,14 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 8px;
   min-width: 0;
-  padding: 5px 8px 5px 12px;
+  height: 35px;
+  box-sizing: border-box;
+  padding: 0 8px 0 10px;
   border-bottom: 1px solid var(--divider);
 }
-.code-diff-legend { display: inline-flex; flex: 1 1 auto; flex-wrap: wrap; gap: 2px 12px; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-xs); white-space: nowrap; }
-.code-diff-legend-del { color: var(--danger-foreground, var(--danger)); }
-.code-diff-legend-add { color: var(--success-foreground, var(--success)); }
-.code-diff-mode { display: inline-flex; flex: 0 0 auto; gap: 2px; padding: 2px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); }
+.code-diff-mode { display: inline-flex; flex: 0 0 auto; margin-left: auto; gap: 2px; padding: 2px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); }
 .code-diff-mode > button {
   display: inline-flex;
   align-items: center;
@@ -1531,6 +1538,21 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
+}
+/* The bar stays one row high whatever it holds: a row more would move the
+   lines under the pointer while they are being selected. In a narrow pane its
+   words give way to their icons instead, the least needed first. */
+@container (max-width: 560px) { .code-diff-mode-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@container (max-width: 520px) {
+  .code-diff-review .code-diff-ask-btn .code-diff-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .code-diff-review-dot { display: none; }
+}
+@container (max-width: 430px) { .code-diff-bar:has(.code-diff-review) > .code-diff-ask-btn .code-diff-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@container (max-width: 315px) { .code-diff-bar > .code-diff-ask-btn .code-diff-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@container (max-width: 280px) { .code-diff-review-count .code-diff-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@container (max-width: 200px) {
+  .code-diff-bar { gap: 3px; padding: 0 5px; }
+  .code-diff-mode > button { padding: 0 5px; }
 }
 .code-diff-mode > button:hover { color: var(--text); }
 .code-diff-mode > button.on { background: var(--surface-alt); color: var(--text); }
@@ -1644,6 +1666,8 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 .code-diff .cm-editor .cm-content .cm-deletedChunk { padding-left: 0; background: var(--diff-del); }
 .code-diff .cm-editor .cm-content .cm-deletedChunk .cm-deletedLine::before { content: "−"; color: var(--danger-foreground, var(--danger)); }
 .code-diff .cm-editor .cm-content .cm-deletedChunk .cm-deletedText { background: var(--diff-del-strong); border-radius: 2px; }
+/* Changed from end to end: the line's own color says it all. */
+.code-diff .cm-editor .cm-content .cm-wholeLine.cm-wholeLine :is(.cm-changedText, .cm-deletedText) { background: none; }
 .code-diff .cm-editor .cm-content .cm-deletedChunk .cm-deletedLine,
 .code-diff .cm-editor .cm-content .cm-deletedChunk del { text-decoration: none; }
 .code-diff .cm-editor .cm-changeGutter { width: 0; padding: 0; }
@@ -1741,32 +1765,14 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   justify-content: center;
   gap: 4px;
 }
-.grid-empty .btn {
-  margin-top: 12px;
-}
 .tile.empty-session-window {
-  width: min(680px, calc(100% - 48px));
-  min-height: min(460px, calc(100% - 48px));
+  width: min(680px, calc(100% - 32px));
   flex: 0 1 auto;
   animation: empty-session-enter 220ms ease-out both;
 }
-.empty-session-window .tile-head { cursor: default; }
-.empty-session-window .tile-title { cursor: default; }
-.empty-session-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 30px 20px 36px;
-}
-/* Decorative prompt glyph, sized with its cursor block. */
-.empty-session-prompt { display: flex; align-items: center; gap: 9px; height: 34px; margin-bottom: 12px; color: var(--muted); font: 32px ui-monospace, monospace; opacity: .65; }
-.empty-session-cursor { width: 11px; height: 22px; border-radius: 2px; background: currentColor; }
-.empty-session-body p { margin: 0; color: var(--muted); font-size: var(--fs-md); }
-.grid-empty .empty-session-create { margin-top: 22px; min-height: 38px; padding-inline: 18px; pointer-events: auto; transition: transform 150ms ease, box-shadow 150ms ease; }
-.empty-session-create:hover { transform: translateY(-1px); }
-.empty-session-create:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.empty-session-window { box-sizing: border-box; display: block; max-height: calc(100% - 32px); overflow-y: auto; padding: 26px 28px 24px; pointer-events: auto; }
+.empty-session-window > h2 { margin: 0 0 18px; font-size: var(--fs-display); font-weight: 500; letter-spacing: -0.01em; color: var(--muted); text-wrap: balance; overflow-wrap: anywhere; }
+.empty-session-window > h2 b { font-weight: 650; color: var(--text); }
 @keyframes empty-session-enter { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 /* In semi-transparent mode the window's glass is its ::before layer, and an
    opacity animation on the window (kept in effect by its fill) would make the
@@ -1781,8 +1787,6 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 }
 @media (prefers-reduced-motion: reduce) {
   .tile.empty-session-window { animation: none; }
-  .grid-empty .empty-session-create { transition: none; }
-  .empty-session-create:hover { transform: none; }
 }
 
 .tile {
@@ -1942,6 +1946,8 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 }
 @container tile (max-width: 280px) {
   .tile-strip { gap: 6px; padding-left: 8px; }
+  .tile-strip-review { padding: 0 3px; }
+  .tile-strip-review > .edits-count { display: none; }
   .tile-strip-path { max-width: 40%; }
   .tile-strip-ab,
   .tile-strip-pr {
@@ -2049,7 +2055,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   border: 1px solid var(--hairline);
 }
 html.is-resizing-xy, html.is-resizing-xy * { cursor: nwse-resize !important; user-select: none; }
-/* Footer Git branch; with uncommitted changes the icon is an amber button. */
+/* Footer Git branch, with what is not committed beside it. */
 .tile-strip-git {
   display: inline-flex;
   align-items: center;
@@ -2057,9 +2063,6 @@ html.is-resizing-xy, html.is-resizing-xy * { cursor: nwse-resize !important; use
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  /* Room for the review button's hover background, which reaches 3px left. */
-  margin-left: -3px;
-  padding-left: 3px;
 }
 .tile-strip-git-icon {
   display: inline-flex;
@@ -2073,8 +2076,8 @@ html.is-resizing-xy, html.is-resizing-xy * { cursor: nwse-resize !important; use
   font-size: var(--fs-xs);
   color: var(--text);
 }
-/* The dirty branch icon is a button that opens the changed files; the branch
-   button opens its pull request or page. Both stay quiet until hovered. */
+/* The branch button opens its pull request or page and stays quiet until
+   hovered, as its neighbours do. */
 .tile-strip-review,
 .tile-strip-branch-btn {
   padding: 0 3px;
@@ -2085,7 +2088,8 @@ html.is-resizing-xy, html.is-resizing-xy * { cursor: nwse-resize !important; use
   font: inherit;
   cursor: pointer;
 }
-.tile-strip-review { align-items: center; height: 16px; margin: 0 -3px 0 -3px; color: var(--warning); }
+.tile-strip-review { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; height: 16px; padding: 0 4px; color: var(--text); font-size: var(--fs-xs); }
+.tile-strip-review > svg { flex: 0 0 auto; color: var(--muted); }
 .tile-strip-branch-btn {
   display: inline-flex;
   align-items: center;
@@ -2096,7 +2100,8 @@ html.is-resizing-xy, html.is-resizing-xy * { cursor: nwse-resize !important; use
   line-height: 16px;
 }
 .tile-strip-branch-btn:disabled { cursor: default; }
-:is(.tile-strip-review, .tile-strip-branch-btn:not(:disabled)):hover { background: var(--surface-alt); }
+.tile-strip-branch-btn:not(:disabled):hover { background: var(--surface-alt); }
+.tile-strip-review:hover { background: var(--surface-alt); }
 :is(.tile-strip-review, .tile-strip-branch-btn):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .tile-strip-ab,
 .tile-strip-pr {
@@ -2109,11 +2114,17 @@ html.is-resizing-xy, html.is-resizing-xy * { cursor: nwse-resize !important; use
   color: var(--muted);
 }
 .tile-strip-ab { gap: 0; }
-.tile-strip-pr.is-merged { color: var(--accent); }
+.tile-strip-pr.is-merged { color: var(--accent-foreground, var(--accent)); }
 .tile-strip-check { margin-left: 2px; }
 .tile-strip-check.is-passing { color: var(--success-foreground, var(--success)); }
 .tile-strip-check.is-failing { color: var(--danger-foreground, var(--danger)); }
 .tile-strip-check.is-pending { color: var(--warning); }
+.tile-strip-merge { margin-left: 2px; font-weight: 600; }
+.tile-strip-merge.is-ready { color: var(--success-foreground, var(--success)); }
+.tile-strip-merge.is-conflicts { color: var(--danger-foreground, var(--danger)); }
+@container tile (max-width: 420px) {
+  .tile-strip-merge { display: none; }
+}
 .tile-strip-shared {
   display: inline-flex;
   flex: 0 0 auto;
@@ -2358,9 +2369,9 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
 }
 .broadcast-input::placeholder { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Send is the field's accent action; it stays quiet until there is text. */
-.tile-btn.broadcast-send { color: var(--accent-foreground, var(--accent)); }
-.tile-btn.broadcast-send:disabled { color: var(--muted); opacity: 0.5; }
-.tile-btn.broadcast-send:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tile-btn.broadcast-send { background: var(--primary); color: var(--primary-text); }
+.tile-btn.broadcast-send:disabled { background: transparent; color: var(--muted); opacity: 0.5; }
+.tile-btn.broadcast-send:not(:disabled):hover { background: color-mix(in srgb, var(--primary) 86%, transparent); color: var(--primary-text); }
 /* Status and dictation share one quiet line, shown only when there is one. */
 .broadcast-foot { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; padding: 0 12px 8px 46px; font-size: var(--fs-xs); color: var(--muted); }
 /* Live dictation shows in the field, at the caret, as a session shows it at its
@@ -2700,6 +2711,16 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
   line-height: 1.5;
   color: var(--danger-foreground, var(--danger));
   margin: 10px 0;
+}
+.usage-renew {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 10px;
+}
+.usage-renew .usage-err {
+  margin: 0;
 }
 .usage-stale {
   margin: 8px 0;
@@ -3246,6 +3267,9 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
   flex: 1;
   width: auto;
 }
+.sw-identity { display: flex; align-items: center; gap: 4px; }
+.sw-identity > .path-field { flex: 1; min-width: 0; }
+.sw-form + .sw-fail { margin: 10px 0 0; }
 /* Auto-detected SSH targets from ~/.ssh/config, shown as quick-fill chips. */
 .sw-detected {
   display: flex;
@@ -3429,7 +3453,7 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
 /* The dragged tile stays in the grid as the drop preview: a thin outline
    where it will land while the other tiles make room. */
 .tile-dragging {
-  outline: 1px solid var(--accent);
+  outline: 1px solid var(--focus-ring, var(--accent));
   outline-offset: -2px;
   background: color-mix(in srgb, var(--accent) 8%, var(--terminal-bg, var(--bg)));
 }
@@ -3523,9 +3547,6 @@ html.is-tile-detaching body::after {
   animation: statBlink 1.1s ease-in-out infinite;
   will-change: opacity;
 }
-.stat-notify {
-  background: var(--success);
-}
 .stat-failed {
   background: var(--danger);
 }
@@ -3597,36 +3618,29 @@ html.is-tile-detaching body::after {
   position: absolute;
   inset: 0;
   z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: hidden;
   pointer-events: none;
-  background: color-mix(in srgb, var(--opaque-bg, var(--bg)) 74%, transparent);
+  background: color-mix(in srgb, var(--opaque-bg, var(--bg)) 34%, transparent);
   transition: opacity 0.15s ease;
 }
 .idle-veil-in { animation: idleVeilIn 0.6s ease-out 1s backwards; }
 .tile:hover .idle-veil { opacity: 0; }
 .idle-veil .live-icon > :is(svg, .icon-layers) { opacity: 1; }
-.idle-veil-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; color: #fff; }
+.idle-veil-card { position: absolute; right: 26px; bottom: 16px; display: flex; color: #fff; }
 :root[data-appearance="light"] .idle-veil-card { color: #000; }
-.idle-veil-label { font: 600 var(--fs-md) ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.16em; margin-right: -0.16em; }
-.idle-veil-z { position: absolute; left: calc(50% + 22px); top: -6px; font: 600 12px ui-monospace, "SF Mono", Menlo, monospace; }
+.idle-veil-z { position: absolute; left: calc(100% - 2px); top: -9px; font: 600 var(--fs-sm) ui-monospace, "SF Mono", Menlo, monospace; }
 .idle-terminal-window { fill: color-mix(in srgb, currentColor 5%, transparent); stroke: color-mix(in srgb, currentColor 34%, transparent); }
-.idle-terminal + .idle-veil-z { left: calc(50% + 20px); top: -10px; }
 .idle-veil-z i { position: absolute; font-style: normal; opacity: 0; }
 .idle-veil-z i:first-child { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .idle-veil-z i { animation: idleZ 3.6s ease-out infinite backwards; }
   .idle-veil-z i:nth-child(2) { animation-delay: 1.2s; }
   .idle-veil-z i:nth-child(3) { animation-delay: 2.4s; }
-  .idle-veil-label { animation: idleLabel 3.6s ease-in-out infinite; }
   .idle-terminal-cursor { animation: idleCursor 3.6s ease-in-out infinite; }
 }
 @keyframes idleVeilIn { from { opacity: 0; } }
 @keyframes idleZ { 0% { opacity: 0; transform: scale(0.7); } 25%, 60% { opacity: 1; } 100% { opacity: 0; transform: translate(1em, -1.333em) scale(1.3); } }
 @keyframes idleCursor { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
-@keyframes idleLabel { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
 .tile-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -3677,9 +3691,6 @@ html.is-tile-detaching body::after {
   font-weight: 600;
   letter-spacing: 0.2px;
   color: var(--muted);
-  background: var(--surface-alt);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-sm);
   padding: 0 7px;
   max-width: 120px;
   white-space: nowrap;
@@ -3726,9 +3737,12 @@ html.is-tile-detaching body::after {
   transform: translateY(-50%);
   background: var(--group-divider);
 }
-/* Tiles you are not working in keep every button, just quieter; a button
-   under the pointer, a focused one and a live dictation stay at full strength. */
-.tile-inactive .tile-actions .tile-btn:not(:hover, :focus-visible, .dictation-mic-on, .dictation-mic-error) { opacity: 0.78; }
+/* Tiles you are not working in show their buttons once the pointer or the
+   keyboard is on them; the room stays theirs, so nothing moves. A live
+   dictation always shows. */
+@media (hover: hover) {
+  .tile-inactive:not(:hover, :focus-within) .tile-action:not(:has(.dictation-mic-on, .dictation-mic-error, [aria-expanded="true"])) { opacity: 0; }
+}
 /* A narrowing tile keeps its buttons full size: the device pill shrinks to its
    icon, the spacing tightens, and the header moves the buttons that no longer
    fit into its "…" menu (Canvas.tsx fitHeader). */
@@ -3796,7 +3810,10 @@ html.is-tile-detaching body::after {
   width: 170px;
   min-width: 0;
   transform-origin: top right;
+  outline: none;
 }
+
+.menu:focus { outline: none; }
 
 /* Devices dropdown */
 .device-list {
@@ -3991,6 +4008,31 @@ html.is-tile-detaching body::after {
 }
 
 /* In-terminal find bar (Cmd/Ctrl+F). All matches highlight; Enter jumps. */
+/* Why a tile has nothing attached (TileLinkNote.tsx), under its last screen. */
+.term-link {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-height: 38px;
+  padding: 5px 6px 5px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--surface-edge);
+  border-radius: var(--r-md);
+  background: var(--opaque-surface, var(--surface));
+  box-shadow: var(--surface-shadow);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.term-link > svg { flex: 0 0 auto; color: var(--muted); }
+.term-link > span { min-width: 0; overflow-wrap: anywhere; }
+.term-link > span:last-child { padding-right: 6px; }
+.term-link > .btn { flex: 0 0 auto; }
 .term-find-bar {
   position: absolute;
   top: 8px;
@@ -4139,7 +4181,6 @@ html.is-tile-detaching body::after {
 }
 
 /* Text visibility changes foreground roles, never whole-panel opacity. */
-:root[data-transparency="on"][data-text-visibility="on"] .modal:is(.settings-hub, .settings-dialog) { --muted: var(--visibility-settings-muted); }
 :root[data-text-visibility="on"] :is(.modal-title, .menu-title, .set-title, .settings-section > h3, .settings-section > h4, .notification-title strong) { color: var(--heading-text); }
 
 /* ---------- Settings modal ---------- */
@@ -4181,6 +4222,8 @@ html.is-tile-detaching body::after {
   box-shadow: var(--surface-shadow-lg);
   overflow: hidden;
 }
+/* It holds the focus until something in it is used; that is no control to mark. */
+.modal:focus, .modal:focus-visible { outline: none; }
 .modal-head {
   height: 46px;
   flex: 0 0 auto;
@@ -4212,9 +4255,11 @@ html.is-tile-detaching body::after {
 .confirmation-rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--divider); border-radius: var(--r-md); }
 .confirmation-rows > li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 12px; }
 .confirmation-rows > li + li { border-top: 1px solid var(--divider); }
+/* A long value wraps; the label beside it stays in one piece. */
+.confirmation-rows > li > :first-child { flex: none; max-width: 60%; }
 .confirmation-row-value { min-width: 0; color: var(--muted); text-align: right; }
 .confirmation-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
-/* An On/Off state at the end of a row (confirmations, the Sync projects dialog). */
+/* An On/Off state at the end of a confirmation row. */
 .state-badge { flex-shrink: 0; min-width: 34px; padding: 2px 7px; border: 1px solid var(--hairline); border-radius: var(--r-xs); color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; text-align: center; }
 .state-badge.is-on { color: var(--text); border-color: var(--hairline-strong); }
 .modal :is(button, input, textarea, select, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -4247,7 +4292,8 @@ html.is-tile-detaching body::after {
   gap: 8px;
   margin-top: 18px;
 }
-/* One button style: ghost (transparent + border). Variants only tint. */
+/* Buttons are ghosts (transparent + border); only the one that does what the
+   window is for is filled, so it is found without reading the others. */
 .btn {
   height: 30px;
   padding: 0 14px;
@@ -4275,9 +4321,15 @@ html.is-tile-detaching body::after {
   opacity: 0.45;
   cursor: default;
 }
-/* accent = same ghost, just a hair more emphasis on hover */
+.btn-accent {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+/* Away from the label, so it reads at least as well. */
 .btn-accent:hover:not(:disabled) {
-  border-color: var(--text);
+  border-color: color-mix(in srgb, var(--primary) 82%, #fff);
+  background: color-mix(in srgb, var(--primary) 82%, #fff);
 }
 .btn-danger {
   color: var(--danger-foreground, var(--danger));
@@ -4363,7 +4415,7 @@ html.is-tile-detaching body::after {
   text-align: left;
 }
 .usage-more-details > summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring, var(--accent));
   outline-offset: 2px;
 }
 /* Spacing by margins: a <details> lays its non-summary children out in one
@@ -4384,7 +4436,7 @@ html.is-tile-detaching body::after {
   width: fit-content;
 }
 .usage-daily-details summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring, var(--accent));
   outline-offset: 2px;
 }
 .usage-daily-scroll {
@@ -4526,7 +4578,7 @@ html.is-tile-detaching body::after {
 }
 button.update-button:hover { background: var(--surface-alt); }
 .update-button-busy { color: var(--muted); cursor: default; }
-.update-button-ready { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.update-button-ready { color: var(--accent-foreground, var(--accent)); border-color: color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
 button.update-button-ready:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .update-button:disabled { opacity: 0.6; cursor: default; }
 /* A reminder rather than an update, so it takes no accent: full-strength text
@@ -4676,7 +4728,8 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   font-size: var(--fs-xl);
   cursor: pointer;
 }
-.stepper button:hover {
+.stepper button:disabled { opacity: 0.4; cursor: default; }
+.stepper button:hover:not(:disabled) {
   background: var(--border);
 }
 .stepper-val {
@@ -4783,6 +4836,10 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .ws-name {
   flex: 1;
   min-width: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: left;
   font-size: var(--fs-lg);
   font-weight: 650;
   color: var(--text);
@@ -4985,7 +5042,6 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 }
 
 /* Creation forms share room for their fields and keep actions reachable. */
-.creation-dialog { width: 420px; max-height: min(720px, calc(100dvh - 32px)); }
 .menu-panel.creation-panel { width: 340px; max-width: calc(100vw - 16px); max-height: min(720px, calc(100dvh - 64px)); padding: 14px; overscroll-behavior: contain; }
 /* New-session form, command bar style: one composer box (name, and the first
    prompt when an agent is chosen), then compact pills for where and how. */
@@ -5026,7 +5082,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .ns-seg .ns-pill-path:hover:not(:has(:disabled)), .ns-seg .ns-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .ns-seg .ns-pill-path .path-field.ns-pill:hover:not(:disabled) { background: transparent; }
 .ns-seg .cselect.ns-pill:hover:not(:disabled) .muted-icon, .ns-seg .cselect.ns-pill.cselect-open .muted-icon { color: var(--text); }
-.ns-seg .cselect.ns-pill:focus-visible, .ns-seg .path-field.ns-pill:focus-visible, .ns-seg .ns-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ns-seg .cselect.ns-pill:focus-visible, .ns-seg .path-field.ns-pill:focus-visible, .ns-seg .ns-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
 .ns-seg .ns-pill-path { flex: 1 1 auto; min-width: 0; }
 .ns-seg .ns-pill-path .path-field.ns-pill { flex: 1 1 auto; min-width: 0; }
 .ns-seg .ns-pill-path .path-field.ns-pill .path-field-value { max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; font-size: var(--fs-md); color: var(--text); }
@@ -5091,9 +5147,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   margin: 12px 0 8px;
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 .ns-divider::before,
 .ns-divider::after {
@@ -5204,10 +5258,18 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   font-size: var(--fs-sm);
   max-width: 260px;
 }
+.pj-device > :not(.pj-device-n) {
+  flex-shrink: 0;
+}
 .pj-device-name {
+  max-width: 150px;
+  overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pj-device-n {
+  min-width: 0;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5329,6 +5391,26 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   flex-wrap: wrap;
   gap: 4px;
   margin-left: 21px;
+}
+/* Why a project was not simply brought up to date, under its name. */
+.pj-notes {
+  order: 4;
+  flex-basis: 100%;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0 0 3px 21px;
+}
+.pj-row-note {
+  overflow: hidden;
+  max-width: none;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pj-row-note b {
+  color: var(--muted);
+  font-weight: 500;
 }
 .pj-env {
   display: inline-flex;
@@ -5482,7 +5564,8 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .pj-out-updated {
   color: var(--success-foreground, var(--success));
 }
-.pj-out-stashed {
+.pj-out-stashed,
+.pj-out-left {
   color: var(--warning-foreground, var(--warning));
 }
 .pj-out-env {
@@ -5563,6 +5646,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   white-space: nowrap;
 }
 .path-field-empty .path-field-value {
+  font-family: inherit;
   color: var(--muted);
 }
 .sw-field .path-field {
@@ -5923,9 +6007,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   gap: 5px;
 }
 .pj-switch-label {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .pj-card-off .pj-lines,
@@ -5962,7 +6044,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 
 /* A reachable device that has no projects folder yet: calm, with its fix inline. */
 .dot-warn { background: var(--warning); }
-.pj-device-noroot { max-width: 380px; }
+.pj-device-noroot, .pj-device-err { max-width: 380px; }
 /* A device that needs git or a GitHub sign-in: room for the notice and its setup button. */
 .pj-device-access { max-width: 460px; }
 .pj-device-action {
@@ -6023,7 +6105,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .pj-selectbar > .pj-selectbar-note { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .pj-selectbar-clear { width: 28px; padding: 0; justify-content: center; }
 
-.ft-drop-target { background: color-mix(in srgb, var(--accent) 20%, var(--bg)); outline: 1px solid var(--accent); outline-offset: -1px; }
+.ft-drop-target { background: color-mix(in srgb, var(--accent) 20%, var(--bg)); outline: 1px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 .ft-root { position: relative; border-bottom: 1px solid var(--divider); font-weight: 600; }
 /* The root row opens the folder picker; its hint shows on hover or focus. */
 .ft-root-hint { position: absolute; right: 4px; padding: 0 4px 0 8px; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); background: var(--surface-alt); border-radius: var(--r-xs); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
@@ -6065,7 +6147,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .ports-chip { flex: 0 0 auto; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; transition: background 0.12s, color 0.12s, border-color 0.12s; }
 .ports-chip:hover:not(.on) { color: var(--text); border-color: var(--hairline-strong); }
 .ports-chip.on { border-color: var(--hairline-strong); background: var(--surface-alt); color: var(--text); }
-.ports-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ports-chip:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .ports-chip-count { font-weight: 500; opacity: 0.75; font-variant-numeric: tabular-nums; }
 /* Ports grouped by the session that started them, then the rest. */
 .ports-group + .ports-group { margin-top: 4px; }
@@ -6079,7 +6161,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 :root[data-transparency="on"] .ports-group-head { background: var(--glass-bg-strong); }
 .ports-system-toggle { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 4px; padding: 6px 10px; border: 0; border-top: 1px solid var(--divider); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 550; text-align: left; cursor: pointer; }
 .ports-system-toggle:hover { color: var(--text); }
-.ports-system-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
+.ports-system-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; border-radius: var(--r-sm); }
 
 /* Translucency affects surfaces only; text and controls retain their contrast. */
 html[data-transparency="on"], html[data-transparency="on"] body, html[data-transparency="on"] #root { background: transparent; }
@@ -6226,7 +6308,7 @@ html[data-transparency="on"] .tile-code { background: transparent; }
   border-left: 1px solid var(--divider);
 }
 
-.dictation-mic-on { color: var(--accent); background: var(--surface-alt); }
+.dictation-mic-on { color: var(--accent-foreground, var(--accent)); background: var(--surface-alt); }
 .dictation-download { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
 .dictation-download > span { display: flex; align-items: center; gap: 6px; }
 .dictation-download progress { width: 100%; height: 6px; accent-color: var(--accent); }
@@ -6255,40 +6337,6 @@ html[data-transparency="on"] .tile-code { background: transparent; }
   border-color: var(--glass-border);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
-}
-/* The Settings dialog hosts glass of its own (the Sync selection bar), so its
-   glass sits on a layer behind its content like the compact toolbar's: a
-   backdrop-filter on the dialog would make it the backdrop root of that bar,
-   and WebKit would show the rows and terminals under the bar sharp. The
-   dialog is a stacking context (isolation) to keep the layer under its
-   content. Its pop-in would make it a backdrop root while it runs, so the
-   layer and the content animate on their own and the dialog never does. */
-:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *)) {
-  position: relative;
-  isolation: isolate;
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  animation: none;
-}
-:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *))::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: calc(var(--r-xl) - 1px);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  pointer-events: none;
-}
-:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *))::before,
-:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *)) > * { animation: modal-pop-part 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes modal-pop-part {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 :root[data-transparency="on"] .pzza-tooltip {
   background: var(--glass-bg-strong);
@@ -6332,9 +6380,10 @@ html[data-transparency="on"] .tile-code { background: transparent; }
    contents get translucent versions of the surface colors (set on its
    children so the panel keeps its own glass), so every card, row, field and
    hover state inside follows without listing them one by one. */
-:root[data-transparency="on"] :is(.fp-list, .notification-row) { background: var(--glass-well); }
+:root[data-transparency="on"] .fp-list { background: var(--glass-well); }
 :root[data-transparency="on"] :is(.menu, .cselect-menu, .modal, .cmdk, .pzza-tooltip, .broadcast-bar) > * {
   --bg: var(--glass-well);
+  --input: var(--glass-input);
   --surface: color-mix(in srgb, var(--opaque-surface) 42%, transparent);
   --surface-alt: color-mix(in srgb, var(--opaque-surface-alt) 58%, transparent);
 }
@@ -6344,7 +6393,7 @@ html[data-transparency="on"] .tile-code { background: transparent; }
 :root[data-appearance="light"] { --glass-tint: 72%; --glass-border: var(--hairline); }
 :root[data-grayscale="on"] { --glass-saturate: 100%; }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-transparency="on"] { --glass-tint: 100%; --glass-filter: none; }
+  :root[data-transparency="on"] { --glass-tint: 100%; --glass-filter: none; --glass-input: var(--input, var(--opaque-surface-alt)); }
   :root[data-transparency="on"] :is(.menu, .cselect-menu, .modal, .cmdk, .pzza-tooltip, .broadcast-bar) > * {
     --bg: var(--opaque-bg);
     --surface: var(--opaque-surface);
@@ -6377,12 +6426,12 @@ html[data-transparency="on"] .tile-code { background: transparent; }
 .usage-chip-fill { position: absolute; inset: 0 auto 0 0; border-radius: 2px; }
 .usage-chip-pct { min-width: 3ch; text-align: right; }
 .notification-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; }
-.notification-list { display: grid; gap: 6px; padding: 6px 0 12px; }
-.notification-row { display: flex; align-items: start; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); }
-.notification-content { display: grid; gap: 6px; text-align: left; flex: 1; min-width: 0; padding: 12px; background: transparent; border: 0; color: var(--text); cursor: pointer; }
+.notification-list { display: grid; }
+.notification-row { background: transparent; }
+.notification-row + .notification-row { border-top: 1px solid var(--divider); }
+.notification-content { display: grid; gap: 3px; text-align: left; min-width: 0; padding: 11px 14px; background: transparent; border: 0; color: var(--text); cursor: pointer; }
 .notification-content span { color: var(--muted); font-size: var(--fs-md); overflow-wrap: anywhere; }
-.notification-content .notification-body { white-space: pre-wrap; line-height: 1.55; }
-.notification-content small { color: var(--muted); font-size: var(--fs-xs); }
+.notification-content .notification-body { font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; }
 
 .scroll-more { display: block; width: 100%; padding: 12px; border: 0; color: var(--muted); background: transparent; cursor: pointer; font-size: var(--fs-md); }
 
@@ -6404,7 +6453,7 @@ html[data-transparency="on"] .tile-code { background: transparent; }
    (project folders, the agents in Usage) gets no second one. */
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
-:is(.settings-disclosure, .doc-more, .tour-agent-missing, .task-commits, .usage-daily-details, .usage-detail:not(.usage-agent *) > .usage-more-details) > summary::before { content: ""; display: inline-block; flex: 0 0 auto; width: 5px; height: 5px; margin: 0 9px 2px 3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.14s ease-out; }
+:where(.settings-disclosure, .doc-more, .tour-agent-missing, .task-commits, .usage-daily-details, .usage-detail:not(.usage-agent *) > .usage-more-details) > summary::before { content: ""; display: inline-block; flex: 0 0 auto; width: 5px; height: 5px; margin: 0 9px 2px 3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.14s ease-out; }
 details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; width: 11px; height: 11px; margin-left: 6px; background: linear-gradient(45deg, transparent 45%, var(--muted) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--muted) 45% 55%, transparent 55%); cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { summary::before { transition: none; } }
@@ -6416,7 +6465,7 @@ input[type="checkbox"]:checked { background: var(--text); border-color: var(--te
 input[type="checkbox"]:checked::before { transform: translateY(-1px) rotate(-45deg) scale(1); }
 input[type="checkbox"]:indeterminate { background: var(--text); border-color: var(--text); }
 input[type="checkbox"]:indeterminate::before { width: 8px; height: 0; border-left: 0; transform: none; }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 3px; }
 input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 @media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } input[type="checkbox"]::before { content: none; } }
 :root[data-appearance="light"] .ft-folder { color: var(--muted); }
@@ -6428,9 +6477,9 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 
 .dismiss-btn { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 30px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; }
 .dismiss-btn:hover { color: var(--text); background: var(--surface-alt); border-color: var(--border); }
-.dismiss-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; color: var(--text); }
+.dismiss-btn:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; color: var(--text); }
 .dismiss-btn svg { flex-shrink: 0; pointer-events: none; }
-.notification-row-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 8px 8px 8px 0; }
+.notification-row-actions { display: flex; align-items: center; }
 .notification-row-actions > button { width: 28px; height: 28px; margin: 0; flex-shrink: 0; }
 
 .modal-head > .icon-btn { width: 30px; height: 30px; flex-shrink: 0; }
@@ -6440,19 +6489,18 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .toolbar-sync-indicator { position: absolute; width: 7px; height: 7px; top: 2px; right: 2px; border-radius: 50%; background: var(--success); pointer-events: none; animation: sync-indicator-pulse 1.2s ease-in-out infinite; }
 @keyframes sync-indicator-pulse { 50% { opacity: .4; } }
 .menu-panel.notifications-panel { padding: 0; }
-.notifications-panel .latest-notifications { padding: 14px; }
-.latest-notifications > .notification-actions { margin: 0; padding: 0 0 10px; justify-content: space-between; }
-.latest-notifications > .notification-list { padding-top: 0; }
+.notifications-panel .latest-notifications { padding: 0; }
+.latest-notifications > .notification-actions { margin: 0; padding: 10px 14px; justify-content: space-between; border-bottom: 1px solid var(--divider); }
 .notification-content .notification-title { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--fs-md); }
 .notification-title > strong { min-width: 0; overflow-wrap: anywhere; }
 /* Where a notice comes from, under its title: the session, then the device
    with its OS logo, smaller and muted like the tile header's device chip. */
-.notification-content .notification-origin { display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: -2px; padding-right: calc(var(--notification-actions, 1) * 32px); color: var(--muted); font-size: var(--fs-xs); line-height: 1.3; }
+.notification-content .notification-origin { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
 .notification-origin .notification-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
 .notification-origin .notification-origin-sep { font-size: inherit; }
 .notification-origin .notification-device { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; white-space: nowrap; font-size: inherit; }
 .notification-origin .device-os-icon { vertical-align: 0; }
-.notification-title > .notification-new { color: var(--text); background: var(--surface-alt); border: 1px solid var(--hairline); border-radius: var(--r-pill); padding: 2px 6px; flex-shrink: 0; font-size: var(--fs-xs); line-height: 1.2; font-weight: 600; }
+.notification-title > .notification-new { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (prefers-reduced-motion: reduce) { .toolbar-sync-indicator { animation: none; } }
 
 /* Dropdown copy follows one reading edge, independent of its screen position. */
@@ -6464,11 +6512,11 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 :root[data-appearance="light"] :is(.menu-item-on, .cselect-item-on, .btn-on, .settings-hub-sublink.active, .settings-hub-link.active:not([aria-expanded])) { color: var(--selected-text); background: var(--selected); }
 /* Selected rows: tinted fill, a firm edge and the selected text color, so
    they never read as the neutral, edgeless hover. */
-:root[data-appearance="light"] :is(.menu-item-on:not(.btn-accent), .cselect-item-on, .settings-hub-sublink.active, .settings-hub-link.active:not([aria-expanded]), .cmdk-row-active, .ft-row.on) { color: var(--selected-text); background: var(--selected); }
+:root[data-appearance="light"] :is(.menu-item-on:not(.btn-accent), .cselect-item-on, .settings-hub-sublink.active, .settings-hub-link.active:not([aria-expanded]), .cmdk-row-active, .ft-row.on) { --muted: var(--selected-muted); color: var(--selected-text); background: var(--selected); }
 :root[data-appearance="light"] :is(.menu-item-on:not(.btn-accent), .cselect-item-on, .settings-hub-sublink.active) { font-weight: 600; }
 :root[data-appearance="light"] :is(.menu-item-on, .cselect-item-on, .btn-on, .settings-hub-sublink.active, .settings-hub-link.active, .ft-row.on):hover { background: var(--selected); }
 :root[data-appearance="light"] :is(.menu-item, .cselect-item, .icon-btn, .dismiss-btn, .port-row):hover { background: var(--hover); }
-:root[data-appearance="light"] :is(.btn-accent, .menu-item-on.btn-accent) { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+:root[data-appearance="light"] :is(.btn-accent, .menu-item-on.btn-accent) { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 :root[data-appearance="light"] .btn-danger { color: var(--danger-foreground, var(--danger)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 65%, var(--surface)); }
 :root[data-appearance="light"] :is(button, input, textarea, summary, a):focus-visible { outline-color: var(--focus-ring); }
 :root[data-appearance="light"] .switch { background: var(--hover); border-color: var(--control-border); box-shadow: inset 0 0 0 1px var(--control-border); }
@@ -6484,9 +6532,8 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 :root[data-appearance="light"] .kbd { background: transparent; border-color: var(--hairline); box-shadow: none; font-weight: 500; }
 :root[data-appearance="light"] .btn { background: var(--bg); border-color: var(--hairline-strong); border-radius: var(--r-sm); }
 :root[data-appearance="light"] .btn:hover:not(:disabled) { background: var(--hover); border-color: color-mix(in srgb, var(--control-border) 45%, var(--border)); }
-:root[data-appearance="light"] .btn-accent { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-:root[data-appearance="light"] .btn-accent:hover:not(:disabled) { background: #0550ae; border-color: #0550ae; }
-:root[data-grayscale="on"][data-appearance="light"] .btn-accent:hover:not(:disabled) { background: #545454; border-color: #545454; }
+:root[data-appearance="light"] .btn-accent { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+:root[data-appearance="light"] .btn-accent:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 84%, #000); border-color: color-mix(in srgb, var(--primary) 84%, #000); }
 :root[data-appearance="light"] .btn-on { background: var(--selected); border-color: var(--focus-ring); color: var(--selected-text); }
 :root[data-appearance="light"] .btn-danger { background: var(--surface); border-color: var(--hairline-strong); color: var(--danger-foreground, var(--danger)); }
 :root[data-appearance="light"] .btn-danger:hover:not(:disabled) { background: #fff1f1; border-color: var(--danger); }
@@ -6497,9 +6544,9 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 :root[data-appearance="light"] :is(.field-input, input.input, textarea.input, .cselect, .fp-search):hover { border-color: color-mix(in srgb, var(--control-border) 45%, var(--border)); }
 :root[data-appearance="light"] :is(.field-input, input.input, textarea.input, .cselect, .fp-search):focus-visible { border-color: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-/* Segmented controls: an opaque recessed track (it stays solid on glass) and
+/* Segmented controls: a recessed track and
    a raised thumb with a firm edge, full-strength text and a soft shadow. */
-:root[data-appearance="light"] :is(.segmented, .usage-seg, .settings-segment, .code-diff-mode) { background: var(--opaque-surface-alt, var(--surface-alt)); border-color: var(--hairline-strong); }
+:root[data-appearance="light"] :is(.segmented, .usage-seg, .settings-segment, .code-diff-mode) { background: var(--surface-alt); border-color: var(--hairline-strong); }
 :root[data-appearance="light"] :is(.segmented-on, .usage-seg > .on, .settings-segment > button[aria-pressed="true"], .code-diff-mode > button.on) { background: var(--input); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgb(31 35 40 / 16%), 0 1px 1px rgb(31 35 40 / 8%); }
 /* Meters and progress bars, every one in the app: the unfilled part keeps a
    quiet, visible tone (--level-track). Light: the theme's track ink. Dark: a
@@ -6518,7 +6565,6 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 :root[data-appearance="light"] .ws-tab-active { color: var(--text); font-weight: 600; }
 :root[data-appearance="light"] :where(.tile.tile-active:not(.tile-selected)) { border-color: var(--control-border); }
 :root[data-appearance="light"] .ns-seg .ns-toggle.on { color: var(--selected-text); background: var(--selected); }
-:root[data-appearance="light"] .notification-title > .notification-new { color: var(--selected-text); background: var(--selected); border-color: transparent; }
 
 /* A white glass backing keeps light surfaces from taking on a muddy desktop tint. */
 html[data-transparency="on"][data-appearance="light"] .app {
@@ -6533,7 +6579,7 @@ html[data-transparency="on"][data-appearance="light"] .term-surface {
 /* Worktrees: the pull request link left after Open PR (the tile footer and
    the session's Worktrees dialog, src/grid/Worktrees.css), and the tile
    footer's Open PR and Merge buttons for tiles working in a worktree. */
-.wt-link { display: inline; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-align: left; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
+.wt-link { display: inline; padding: 0; border: 0; background: transparent; color: var(--accent-foreground, var(--accent)); font: inherit; text-align: left; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
 .wt-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
 .tile-strip-wt { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 1px; margin-left: -3px; }
 .tile-strip-wt-action { display: inline-flex; align-items: center; height: 16px; padding: 0 3px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
@@ -6615,7 +6661,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
   cursor: pointer;
   user-select: none;
 }
-.cmdk-row-active { background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--hairline); }
+.cmdk-row-active { --muted: var(--selected-muted); background: var(--surface-alt); box-shadow: inset 0 0 0 1px var(--hairline); }
 .cmdk-row-icon { flex: 0 0 auto; color: var(--muted); }
 .cmdk-row-active .cmdk-row-icon { color: var(--text); }
 .cmdk-row-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6625,7 +6671,12 @@ input[type="range"]:disabled { cursor: not-allowed; }
 :root[data-appearance="light"] .cmdk-row-active :is(.cmdk-row-icon, .cmdk-row-label mark) { color: var(--selected-text); }
 .cmdk-row-detail { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .cmdk-row .kbd { flex: 0 0 auto; }
+.cmdk-row-live { display: inline-flex; }
+.cmdk-row-waiting { flex: 0 0 auto; color: var(--success-foreground, var(--success)); font-size: var(--fs-sm); font-weight: 600; }
+.cmdk-foot-end { margin-left: auto; }
 .cmdk-empty { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 96px; color: var(--muted); font-size: var(--fs-md); overflow-wrap: anywhere; text-align: center; }
+.cmdk-list:empty { display: none; }
+.cmdk-list:empty + .cmdk-foot { border-top: 0; }
 .cmdk-foot { flex: 0 0 auto; display: flex; gap: 14px; padding: 7px 16px; border-top: 1px solid var(--divider); color: var(--muted); font-size: var(--fs-sm); }
 .cmdk-foot > span { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-height: 560px) { .cmdk-backdrop { padding-top: 24px; } }
@@ -6664,7 +6715,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
 /* Search all terminals: the command palette panel with match rows that carry
    a line number, the matching line and one muted line on each side. */
 .cmdk.term-search { width: 720px; }
-.term-search-group { display: flex; justify-content: space-between; gap: 12px; }
+.term-search-group { display: flex; justify-content: space-between; gap: 12px; text-transform: none; letter-spacing: 0; }
 .term-search-group > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmdk-row.term-search-row { align-items: flex-start; height: auto; padding: 5px 10px; }
 .term-search-number { flex: 0 0 5ch; padding-top: 1px; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
@@ -6702,17 +6753,45 @@ input[type="range"]:disabled { cursor: not-allowed; }
   /* No glass to refresh. */
   @keyframes glass-refresh { from, to {} }
 }
-:root[data-transparency="on"] :is(.menu, .cselect-menu) { animation: menu-in 0.14s ease-out, glass-refresh 1s linear infinite; }
-:root[data-transparency="on"] :is(.modal, .cmdk) { animation: modal-pop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), glass-refresh 1s linear infinite; }
-:root[data-transparency="on"] .modal.settings-hub:where(:not(.help-figure *))::before { animation: modal-pop-part 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), glass-refresh 1s linear infinite; }
-:root[data-transparency="on"] .pzza-tooltip { animation: pzza-tip-in 0.1s ease-out, glass-refresh 1s linear infinite; }
+/* Glass never fades in: while it is part see-through the sharp content behind
+   it shows, and WebKit blurs nothing at all for a layer inside a fading panel.
+   It stands there from its first frame, and a window only settles into place. */
+@keyframes glass-settle {
+  from { transform: translateY(8px) scale(0.97); }
+}
+:root[data-transparency="on"] :is(.menu, .cselect-menu, .pzza-tooltip) { animation: glass-refresh 1s linear infinite; }
+:root[data-transparency="on"] :is(.modal, .cmdk) { animation: glass-settle 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), glass-refresh 1s linear infinite; }
 :root[data-transparency="on"] :is(.canvas-drop-label, .term-find-bar, .pj-selectbar, .new-workspace-panel .ws-add-btn),
 :root[data-transparency="on"] .ft-root:is(:hover, :focus-visible) .ft-root-hint,
 :root[data-transparency="on"] .broadcast-bar::before,
 :root[data-transparency="on"].is-tile-detaching body::after { animation: glass-refresh 1s linear infinite; }
 :root[data-transparency="on"] .cselect-group-label { --refresh-blur: 14px; --refresh-saturate: 100%; animation: glass-refresh 1s linear infinite; }
+/* A hub holds frosted fields (AsciiBackdrop.css), and WebKit blurs those only
+   halfway inside a panel that is glass itself: its glass is a layer behind it. */
+:root[data-transparency="on"] .modal.hub-modal {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: glass-settle 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-transparency="on"] .modal.hub-modal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  pointer-events: none;
+  animation: glass-refresh 1s linear infinite;
+}
 /* The pictures in Help stand still. */
+.help-figure .modal.hub-modal::before { animation-play-state: paused !important; }
 .help-figure :is(.menu, .cselect-menu, .modal, .cmdk) { animation-play-state: running, paused !important; }
+:root[data-transparency="on"] .help-figure :is(.menu, .cselect-menu) { animation-play-state: paused !important; }
 /* Glass panels that host glass of their own: a select list's sticky group
    headers and the new-workspace menu's sticky Add button stay over the rows
    that scroll under them, so they blur those rows. A backdrop-filter (or the
@@ -6739,9 +6818,8 @@ input[type="range"]:disabled { cursor: not-allowed; }
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   pointer-events: none;
-  animation: menu-in 0.14s ease-out, glass-refresh 1s linear infinite;
+  animation: glass-refresh 1s linear infinite;
 }
-:root[data-transparency="on"] :is(.cselect-menu.cselect-menu-list, .menu.new-workspace-panel) > * { animation: menu-in 0.14s ease-out; }
 :root[data-transparency="on"] .menu.new-workspace-panel {
   display: flex;
   flex-direction: column;
@@ -6767,13 +6845,12 @@ input[type="range"]:disabled { cursor: not-allowed; }
    text is three lines in the panel and six in Settings, with Show more. */
 .notification-row { position: relative; display: block; }
 .notification-content { width: 100%; }
-.notification-content .notification-title { padding-right: calc(var(--notification-actions, 1) * 32px); }
-.notification-row-actions { position: absolute; top: 8px; right: 8px; padding: 0; }
+.notification-row-actions { position: absolute; top: 6px; right: 8px; }
 .notification-content .notification-body.is-clamped,
 .notification-content .notification-body.is-clamped-long { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .notification-content .notification-body.is-clamped { -webkit-line-clamp: 3; }
 .notification-content .notification-body.is-clamped-long { -webkit-line-clamp: 6; }
-.notification-row > .notification-more { display: block; margin: -4px 12px 10px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.notification-row > .notification-more { display: block; margin: -4px 14px 10px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* The tile move popup's device group, under its workspaces. */
 .layout-pop .tile-move-devices { margin-top: 6px; padding-top: 9px; border-top: 1px solid var(--divider); }
 .layout-pop .menu-item > .device-os-icon { flex: 0 0 auto; opacity: 0.85; }

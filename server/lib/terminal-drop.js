@@ -3,8 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
+import { remoteShell } from "./remote-shell.js";
 import { SSH_TOKEN, shQuote } from "./shell.js";
 import { DEVBOX, IS_CLIENT } from "./config.js";
+import { copyDeadline } from "./copy-deadline.js";
 
 export const DROP_LIMITS = { count: 8, file: 16 * 1024 * 1024, total: 32 * 1024 * 1024 };
 const uploads = new Map();
@@ -52,9 +54,10 @@ const SSH_OPTIONS = ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o"
 
 function remoteRun(host, script, bytes, signal) {
   return new Promise((resolve, reject) => {
-    const child = execFile("ssh", [...SSH_OPTIONS, host, `python3 -c ${shQuote(script)}`],
-      { timeout: 25000, maxBuffer: 16384, signal }, (error, stdout) => {
-        if (error) reject(failure(503, "Could not copy files to the selected device. Check SSH access, the trusted host key, and Python 3."));
+    const child = execFile("ssh", [...SSH_OPTIONS, host, remoteShell(`exec python3 -c ${shQuote(script)}`)],
+      { timeout: copyDeadline(bytes.length), maxBuffer: 16384, signal }, (error, stdout) => {
+        if (error?.killed && !signal.aborted) reject(failure(504, "The connection to the device is too slow for this copy. Drop fewer or smaller files."));
+        else if (error) reject(failure(503, "Could not copy files to the selected device. Check SSH access, the trusted host key, and Python 3."));
         else resolve(String(stdout));
       });
     child.stdin.on("error", () => {});
@@ -106,7 +109,7 @@ export async function terminalDropRouter(req, res, url, json) {
   const controller = new AbortController();
   const abort = () => { if (!res.writableFinished) controller.abort(); };
   res.once("close", abort);
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), copyDeadline(expected) + 5000);
   let upload;
   try {
     const bytes = await readDropBody(req, expected, controller.signal);

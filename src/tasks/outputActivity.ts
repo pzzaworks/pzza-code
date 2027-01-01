@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { OUTPUT_ACTIVITY_SHARE_MS, readPaneOutputActivity } from "../terminal/outputActivityCache";
+import { submitsLine } from "../terminal/terminalKeys";
 import { IDLE_MS, OUTPUT_POLL_MS } from "./taskStatus";
 
 // When each task tile's output last moved, from tmux's per-window activity
@@ -15,9 +16,11 @@ import { IDLE_MS, OUTPUT_POLL_MS } from "./taskStatus";
 const typedAt = new Map<string, number>();
 const TYPING_GRACE_MS = OUTPUT_POLL_MS + 1500;
 
-export function noteSessionInput(session: string, text: string): void {
-  if (text.endsWith("\r")) typedAt.delete(session);
-  else typedAt.set(session, Date.now());
+const typedKey = (host: string | undefined, session: string) => `${host || ""}\u0000${session}`;
+
+export function noteSessionInput(host: string | undefined, session: string, text: string): void {
+  if (submitsLine(text)) typedAt.delete(typedKey(host, session));
+  else typedAt.set(typedKey(host, session), Date.now());
 }
 
 interface Watch { session: string; window?: number }
@@ -61,7 +64,7 @@ async function poll(host: string | undefined): Promise<void> {
         for (const listener of entry.listeners) listener();
       } else if (epoch !== previous) {
         const streak = now - (device.movedAt.get(key) ?? 0) < IDLE_MS ? device.streaks.get(key) ?? 0 : 0;
-        const typing = now - (typedAt.get(entry.watch.session) ?? 0) < TYPING_GRACE_MS;
+        const typing = now - (typedAt.get(typedKey(host, entry.watch.session)) ?? 0) < TYPING_GRACE_MS;
         device.streaks.set(key, typing ? streak : streak + 1);
         device.movedAt.set(key, now);
         for (const listener of entry.listeners) listener();

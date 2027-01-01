@@ -17,7 +17,9 @@ import { HAS_TAURI } from "./tauriEnv";
 import { hasUnsavedEditors } from "./editorChanges";
 import { ALL_WORKSPACE_ID } from "./workspaces";
 import { executeAppControl, type AppControlContext } from "./appControlCommands";
-import { pollAppControl, registerAppControl, reportAppControl, unregisterAppControl, type AppControlOutcome } from "./serverApi";
+import { confirmAction, type ConfirmationOptions } from "./ui/ConfirmDialog";
+import { notify } from "./state/notifications";
+import { askingAppControl, pollAppControl, registerAppControl, reportAppControl, unregisterAppControl, type AppControlOutcome } from "./serverApi";
 
 function storedEnabled(): boolean {
   try { return localStorage.getItem("pzza.mcp.enabled") === "1"; } catch { return false; }
@@ -108,9 +110,27 @@ function startAppControlLink(target: AppControlTarget, active: () => boolean): (
             outcome = { result: await serialized(() => {
               if (Date.now() >= command.expiresAt) throw new Error("App control command expired before execution.");
               return runAppControlExecution(command.id, async () => {
-                if (!await confirmAppControlAction(command.action, command.args, origin())) throw new Error("The action was cancelled in the app.");
+                // The user gets their time to answer. Past it the tool has been
+                // told nothing was done, so the question goes too, with a word
+                // about what was asked.
+                const ask = async (question: ConfirmationOptions) => {
+                  const expiresAt = await askingAppControl(target.host, clientId, command.id, signal);
+                  const late = new AbortController();
+                  const withdraw = () => late.abort();
+                  const timer = setTimeout(withdraw, expiresAt - Date.now());
+                  signal.addEventListener("abort", withdraw, { once: true });
+                  try {
+                    const accepted = await confirmAction(question, late.signal);
+                    if (!late.signal.aborted || signal.aborted) return accepted;
+                  } finally {
+                    clearTimeout(timer);
+                    signal.removeEventListener("abort", withdraw);
+                  }
+                  notify({ category: "app", title: "An agent's request ran out of time", body: `${question.message} Nothing was done. Ask the agent again if you want it.` });
+                  throw new Error("The user did not answer in time.");
+                };
+                if (!await confirmAppControlAction(command.action, command.args, origin(), ask)) throw new Error("The action was cancelled in the app.");
                 if (signal.aborted || !active()) throw new Error("App control was disabled before execution.");
-                if (Date.now() >= command.expiresAt) throw new Error("App control command expired while awaiting confirmation. Request it again.");
                 return execute(command.action, command.args);
               });
             }) };

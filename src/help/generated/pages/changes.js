@@ -9,7 +9,9 @@ function _createMdxContent(props) {
   if (!ChangesDemo) _missingMdxReference("ChangesDemo", true);
   return _jsxs(_Fragment, {
     children: [_jsx(ChangesDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["The Changes view shows a session's uncommitted work, file by file, in a code panel beside its terminal. When a tile's folder has uncommitted changes, the branch icon in its footer turns amber: click it, or pick ", _jsx(_components.strong, {
+      children: ["The Changes view shows a session's uncommitted work, file by file, in a code panel beside its terminal. When a tile's folder has uncommitted changes, its footer counts them beside the branch, like ", _jsx(_components.strong, {
+        children: "+53 −6"
+      }), ": click that, or pick ", _jsx(_components.strong, {
         children: "Show changes"
       }), " in the palette, to open it. When an agent finishes and leaves changes behind, its notification has a ", _jsx(_components.strong, {
         children: "Review changes"
@@ -21,7 +23,7 @@ function _createMdxContent(props) {
         children: "Changes"
       }), ", and the Changes tab shows how many files changed. Each file carries a letter: M for modified, A for added, U for untracked, D for deleted, R for renamed and ! for a conflict. The list keeps itself up to date every few seconds while it is open, so you can watch an agent work through the files."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Pick a file to see its diff. Its tab in the panel's bar shows the count of added and removed lines, and ", _jsx(_components.strong, {
+      children: ["The first file is open right away; pick another one, or go through them with the arrow keys. Its tab in the panel's bar shows the count of added and removed lines, and ", _jsx(_components.strong, {
         children: "Edit file"
       }), " opens the file itself in the editor (not for a deleted file). Switch the diff between ", _jsx(_components.strong, {
         children: "Unified"

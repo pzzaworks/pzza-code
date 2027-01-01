@@ -7,14 +7,14 @@ function _createMdxContent(props) {
     p: "p",
     strong: "strong",
     ...props.components
-  }, {Kbd, WorkspaceTabsDemo} = _components;
+  }, {Kbd, TopbarDemo} = _components;
   if (!Kbd) _missingMdxReference("Kbd", true);
-  if (!WorkspaceTabsDemo) _missingMdxReference("WorkspaceTabsDemo", true);
+  if (!TopbarDemo) _missingMdxReference("TopbarDemo", true);
   return _jsxs(_Fragment, {
-    children: [_jsx(WorkspaceTabsDemo, {}), "\n", _jsxs(_components.p, {
-      children: ["Workspaces are the tabs in the middle of the menu bar, one per project or context, each with its own sessions and grid. Press ", _jsx(_components.strong, {
+    children: [_jsx(TopbarDemo, {}), "\n", _jsxs(_components.p, {
+      children: ["Your workspaces are tabs in the top bar, one per project or context, each with its own grid. Press ", _jsx(_components.strong, {
         children: "+"
-      }), " at the end of the tabs, or ", _jsx(Kbd, {
+      }), " after the last tab, or ", _jsx(Kbd, {
         children: "⇧⌘N"
       }), ", then name the new workspace and pick its icon and color."]
     }), "\n", _jsxs(_components.p, {
@@ -26,20 +26,20 @@ function _createMdxContent(props) {
         children: "⌥0"
       }), " for ", _jsx(_components.strong, {
         children: "All"
-      }), ", which shows every workspace's sessions at once. A workspace opens on the session that is working there, or the one that worked last, and so does the app when it starts. A count on a tab means sessions there are waiting on you, and ", _jsx(_components.strong, {
-        children: "All"
-      }), " counts every workspace. Drag a tab to reorder your workspaces."]
+      }), ", which shows every workspace's sessions at once. A workspace opens on the session that is working there, or the one that worked last, and so does the app when it starts. A tab counts its sessions that wait on you. Drag a tab to reorder them."]
     }), "\n", _jsxs(_components.p, {
-      children: ["To send a session to another workspace, drag its tile's header onto that tab and confirm ", _jsx(_components.strong, {
+      children: ["To send a session to another workspace, drag its tile's header onto that workspace's tab and confirm ", _jsx(_components.strong, {
         children: "Move"
-      }), ", or use the tile's ", _jsx(_components.strong, {
+      }), ", or choose ", _jsx(_components.strong, {
         children: "Move or hand over"
-      }), " button. A ", _jsx(_components.a, {
+      }), " in the tile's ", _jsx(_components.strong, {
+        children: "…"
+      }), " menu. A ", _jsx(_components.a, {
         href: "/docs/detach",
         children: "detached window"
       }), " goes back the same way: drag it onto a tab."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Click the active tab, or right-click any tab, for its settings: the name, icon and color, its ", _jsx(_components.strong, {
+      children: ["Click the open workspace's tab, or right-click any tab, for its settings: the name, icon and color, its ", _jsx(_components.strong, {
         children: "Layout"
       }), ", its ", _jsx(_components.strong, {
         children: "Sessions"
@@ -54,7 +54,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: [_jsx(_components.strong, {
         children: "Settings > Workspaces"
-      }), " lists every workspace in one place. Click a name or an icon to change it, reorder them with the arrows, and turn one off to hide it. A hidden workspace leaves the tabs and ", _jsx(_components.strong, {
+      }), " lists every workspace in one place. Click a name or an icon to change it, reorder them with the arrows, and turn one off to hide it. A hidden workspace leaves the top bar and ", _jsx(_components.strong, {
         children: "All"
       }), " while its sessions keep running, and ", _jsx(Kbd, {
         children: "⌘K"
