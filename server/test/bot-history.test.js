@@ -87,10 +87,10 @@ test("the bots keep their history: past runs start it, ended ones join, a delete
   const old = { id: "old", botId: "gone", jobId: null, prompt: "Before", state: "done", at: NOW - 90000, startedAt: NOW - 80000, endedAt: NOW - 70000, note: null, tail: ["⏺ Done before."] };
   const sessions = new Map();
   const device = {
-    create: async ({ name }) => { sessions.set(name, true); return { agentStarted: true }; }, close: async () => {}, interrupt: async () => {}, paste: async () => {}, screen: async () => [],
+    create: async ({ name }) => { sessions.set(name, true); return { agentStarted: true }; }, close: async () => {}, interrupt: async () => {}, extensions: async (_host, list) => Object.fromEntries(list.map(bot => [bot.id, "one"])), paste: async () => {}, screen: async () => [],
     activity: async () => [...sessions.keys()].map(session => ({ session, active: true, command: "claude", launch: { status: "busy" } })), output: async () => [...sessions.keys()].map(session => ({ session, window: 0, activity: 1, command: "claude" })),
   };
-  const bots = createBots({ store: { load: () => ({ bots: [], jobs: [], runs: [old] }), save: () => {} }, device, history, now: () => NOW, log: () => {} });
+  const bots = createBots({ store: { load: () => ({ bots: [], jobs: [], runs: [old] }), save: () => {} }, device, around: { folder: async () => null, extensions: async () => ({ keyed: [], failed: [] }), memory: async () => null }, history, now: () => NOW, log: () => {} });
   assert.deepEqual(history.list({}).runs.map(item => item.id), ["old"]);
   const { id } = bots.handle("/bots/save", { name: "Nightwatch", agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep" });
   bots.handle("/bots/ask", { id, prompt: "Go" });

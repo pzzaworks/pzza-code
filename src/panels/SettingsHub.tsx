@@ -239,7 +239,7 @@ export function SettingsHub({ open, section, onSectionChange, onOpen, onClose, s
                     <h2>Project sync</h2>
                     <p>Keep the same repositories in the same folder on every device.</p>
                   </div>
-                  <Segmented<SyncSection> ariaLabel="Project sync view" size="sm" value={syncPage} options={syncSections.map((item) => ({ value: item.id, label: item.label }))} onChange={setSyncPage} />
+                  <Segmented<SyncSection> ariaLabel="Project sync view" value={syncPage} options={syncSections.map((item) => ({ value: item.id, label: item.label }))} onChange={setSyncPage} />
                 </header>
                 <ProjectsMenu active={syncShown} page={syncPage} syncRequest={syncRequest} onSyncingChange={onSyncingChange} />
               </div> : null}

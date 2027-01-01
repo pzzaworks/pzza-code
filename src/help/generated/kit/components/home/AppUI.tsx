@@ -161,17 +161,15 @@ export function Segmented<T extends string>({
   value,
   options,
   ariaLabel,
-  size = "md",
   onChange,
 }: {
   value: T;
   options: readonly { value: T; label: string }[];
   ariaLabel: string;
-  size?: "sm" | "md";
   onChange?: (value: T) => void;
 }) {
   return (
-    <div className={`segmented${size === "sm" ? " segmented-sm" : ""}`} role="radiogroup" aria-label={ariaLabel}>
+    <div className="segmented" role="radiogroup" aria-label={ariaLabel}>
       {options.map((option) => (
         <button
           key={option.value}

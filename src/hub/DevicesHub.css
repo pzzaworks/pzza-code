@@ -20,7 +20,7 @@
   flex: 0 0 232px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--row-gap);
   padding: 10px 8px;
   overflow-y: auto;
   border-right: 1px solid var(--divider);
@@ -138,7 +138,7 @@
 
 .dh-tabs {
   display: flex;
-  gap: 2px;
+  gap: var(--row-gap);
   padding: 0 calc(var(--dh-side) - 12px);
   border-bottom: 1px solid var(--divider);
   overflow-x: auto;
@@ -469,6 +469,7 @@
   text-align: left;
   cursor: pointer;
 }
+.dh-rowmenu-item + .dh-rowmenu-item { margin-top: var(--row-gap); }
 .dh-rowmenu-item:hover:not(:disabled),
 .dh-rowmenu-item:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .modal .dh-rowmenu-item:focus-visible { outline: none; }

@@ -45,6 +45,7 @@
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s;
 }
+.sw-item + .sw-item { margin-top: var(--row-gap); }
 .sw-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .sw-item.is-selected { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .sw-item:focus-visible, .sw-section-title button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }

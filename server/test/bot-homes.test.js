@@ -19,11 +19,12 @@ function agent(clock, sessions, { host = "", request = async () => { throw new E
     output: async () => [...sessions].map(([session, item]) => ({ session, window: 0, activity: item.epoch, command: "claude" })),
     paste: async (_host, name, text) => { world.calls.push(["paste", name, text]); Object.assign(sessions.get(name), { status: "busy", epoch: sessions.get(name).epoch + 1 }); },
     screen: async (_host, name) => sessions.get(name).screen, interrupt: async () => {}, press: async () => {},
+    extensions: async (_host, list) => Object.fromEntries(list.map(bot => [bot.id, "one"])),
     conversation: async () => { throw new Error("no store"); },
   };
   const files = { takeAlong: async (to, _id, list) => { world.copied.push([to, list]); }, bringBack: async () => 0 };
   const links = { value: {} }, tokens = new Map();
-  const bots = createBots({ store: { load: () => world.saved, save: () => {} }, device, files, now: () => clock.now, log: () => {}, browserHere: () => host !== "", pause: async () => {}, settleScreen: async () => {} });
+  const bots = createBots({ store: { load: () => world.saved, save: () => {} }, device, files, around: { folder: async () => null, extensions: async () => ({ keyed: [], failed: [] }), memory: async () => null }, now: () => clock.now, log: () => {}, browserHere: () => host !== "", pause: async () => {}, settleScreen: async () => {} });
   const telegram = createTelegram({
     bots, log: () => {}, wait: () => new Promise(resolve => setTimeout(resolve, 2)),
     store: { load: () => ({ links: structuredClone(links.value), crew: null }), save: (value) => { links.value = structuredClone(value); } },

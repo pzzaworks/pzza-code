@@ -173,7 +173,7 @@ function RepositoriesPage() {
           <h2>Project sync</h2>
           <p>Keep the same repositories in the same folder on every device.</p>
         </div>
-        <Segmented ariaLabel="Project sync view" size="sm" value="repositories" options={SYNC_VIEWS} />
+        <Segmented ariaLabel="Project sync view" value="repositories" options={SYNC_VIEWS} />
       </header>
       <div className="settings-page pj">
         <div>

@@ -202,6 +202,7 @@
   transition: background 0.12s;
   animation: as-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+.as-row + .as-row { margin-top: var(--row-gap); }
 .as-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .as-row.on { background: color-mix(in srgb, var(--text) 9%, transparent); }
 /* The keyboard selection, while focus stays in the search field. */
@@ -255,7 +256,7 @@
 
 /* Row actions take the time's place on hover and on the selected row: the
    title ends before them, so nothing has to be covered. */
-.as-row-actions { display: none; align-items: center; gap: 2px; margin: -2px -4px -2px 0; }
+.as-row-actions { display: none; align-items: center; gap: var(--row-gap); margin: -2px -4px -2px 0; }
 .as-row:is(:hover, .on) .as-row-actions { display: flex; }
 .as-row:is(:hover, .on) .as-row-time { display: none; }
 .as-row-btn {
@@ -284,7 +285,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 1px 0 2px 42px;
+  margin: var(--row-gap) 0 var(--row-gap) 42px;
   padding: 3px 8px;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-md);

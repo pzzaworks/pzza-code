@@ -105,6 +105,7 @@
   animation: cp-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   animation-delay: calc(var(--cp-i, 0) * 18ms);
 }
+.cp-item + .cp-item { margin-top: var(--row-gap); }
 .cp-item:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .cp-item.on { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .cp-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
@@ -120,7 +121,8 @@
   content: "";
   position: absolute;
   top: -8px;
-  bottom: -8px;
+  /* Over the gap to the next one, so the line never breaks. */
+  bottom: calc(-8px - var(--row-gap));
   left: 50%;
   width: 1px;
   transform: translateX(-50%);

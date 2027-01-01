@@ -5,7 +5,9 @@ function _createMdxContent(props) {
     a: "a",
     code: "code",
     h2: "h2",
+    h3: "h3",
     li: "li",
+    ol: "ol",
     p: "p",
     strong: "strong",
     table: "table",
@@ -111,6 +113,25 @@ function _createMdxContent(props) {
         children: "Calendar"
       }), ", above your bots, shows what they did and what comes next, by day, month or year."]
     }), "\n", _jsx(_components.h2, {
+      id: "plugins-skills-and-mcp-servers",
+      children: "Plugins, skills and MCP servers"
+    }), "\n", _jsx(_components.p, {
+      children: "A bot uses the plugins, skills and MCP servers its agent has on the device it works on. They stay current without you:"
+    }), "\n", _jsxs(_components.ul, {
+      children: ["\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Updates."
+        }), " Once an hour the device updates the plugins of Claude Code, Codex, OpenCode, Gemini CLI and Qwen Code with their own commands. It also pulls the Git checkouts that hold skills or a plugin marketplace, unless you changed something in them."]
+      }), "\n", _jsxs(_components.li, {
+        children: [_jsx(_components.strong, {
+          children: "Loading them."
+        }), " When a plugin, a skill or an MCP server is new or different, the bot opens its conversation again within a few minutes, once it has nothing to do. If you ask it something first, it starts with the new ones. Agents that cannot reopen a conversation load them in their next one."]
+      }), "\n"]
+    }), "\n", _jsxs(_components.p, {
+      children: ["A Claude Code marketplace with auto-update turned off in ", _jsx(_components.code, {
+        children: "/plugin"
+      }), " is left alone, and so is anything that needs a sign-in or a confirmation."]
+    }), "\n", _jsx(_components.h2, {
       id: "while-pzzacode-is-closed",
       children: "While PzzaCode is closed"
     }), "\n", _jsxs(_components.p, {
@@ -127,7 +148,30 @@ function _createMdxContent(props) {
         children: "Run by"
       }), " to that device. It then keeps the schedule, the history and Telegram, and uses the sign-ins it finds there. ", _jsx(_components.strong, {
         children: "Takes along"
-      }), " copies the files of this Mac the bot needs."]
+      }), " copies the files of this Mac the bot needs, and the cross next to a suggested file stops it from being offered again."]
+    }), "\n", _jsx(_components.h3, {
+      id: "when-a-bot-changes-device",
+      children: "When a bot changes device"
+    }), "\n", _jsxs(_components.p, {
+      children: ["Pick another device under ", _jsx(_components.strong, {
+        children: "Works in"
+      }), " and save. The bot then brings what it needs by itself, in this order:"]
+    }), "\n", _jsxs(_components.ol, {
+      children: ["\n", _jsxs(_components.li, {
+        children: ["The files in ", _jsx(_components.strong, {
+          children: "Takes along"
+        }), " and those of its system prompt."]
+      }), "\n", _jsx(_components.li, {
+        children: "The folder it works in, if the new device does not have it. A Git checkout arrives with its branch and uncommitted changes. A folder that is already there is never changed."
+      }), "\n", _jsx(_components.li, {
+        children: "The skills, plugins and MCP servers its agent has on the last device and lacks on the new one."
+      }), "\n", _jsx(_components.li, {
+        children: "Its conversation. Claude Code and Codex go on in the same one. Other agents start a new one and first read a summary of what was said and done."
+      }), "\n"]
+    }), "\n", _jsxs(_components.p, {
+      children: ["Three things stay behind, and the bot tells you when one of them matters: sign-ins, ", _jsx(_components.code, {
+        children: ".env"
+      }), " files, and MCP servers with a key in their settings. Its agent has to be installed and signed in on the new device."]
     }), "\n", _jsx(_components.h2, {
       id: "text-it-on-telegram",
       children: "Text it on Telegram"

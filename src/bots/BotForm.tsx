@@ -62,7 +62,7 @@ const sameFolder = (path: string) => path.replace(/^(\/Users\/[^/]+|\/home\/[^/]
 interface Written extends Omit<BotFields, "trusted" | "home"> { away: boolean; prompt: string; plan: ReturnType<typeof planFrom> }
 let unsaved: { of: string; written: Written } | null = null;
 const formOf = (bot?: Bot, draft?: BotDraft): string => JSON.stringify(bot
-  ? [bot.id, bot.name, bot.mascot, bot.color, bot.agent, bot.host, bot.home, bot.cwd, bot.memory, bot.files, bot.reads, bot.brief] : ["new", draft ?? null]);
+  ? [bot.id, bot.name, bot.mascot, bot.color, bot.agent, bot.host, bot.home, bot.cwd, bot.memory, bot.files, bot.declined, bot.reads, bot.brief] : ["new", draft ?? null]);
 
 export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const [of] = useState(() => formOf(bot, draft));
@@ -82,6 +82,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   const [away, setAway] = useState(kept?.away ?? !!bot?.home);
   const [cwd, setCwd] = useState(() => kept?.cwd ?? bot?.cwd ?? likelyFolder());
   const [files, setFiles] = useState<string[]>(kept?.files ?? bot?.files ?? []);
+  const [declined, setDeclined] = useState<string[]>(kept?.declined ?? bot?.declined ?? []);
   const [reads, setReads] = useState<string[]>(kept?.reads ?? bot?.reads ?? []);
   const [memory, setMemory] = useState<BotFields["memory"]>(kept?.memory ?? bot?.memory ?? draft?.memory ?? "keep");
   const [brief, setBrief] = useState(kept?.brief ?? draftText(`bot-form:${of}`) ?? bot?.brief ?? draft?.brief ?? "");
@@ -93,11 +94,11 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
   useEffect(() => { nameInput.current?.focus(); }, []);
   const shown = useRef(false);
   useEffect(() => {
-    if (shown.current) unsaved = { of, written: { name, mascot, color, agent, host, away, cwd, memory, files, reads, brief, prompt, plan } };
+    if (shown.current) unsaved = { of, written: { name, mascot, color, agent, host, away, cwd, memory, files, declined, reads, brief, prompt, plan } };
     // The system prompt is the long one: it also outlives a restart.
     if (shown.current) keepDraftText(`bot-form:${of}`, brief, bot?.brief ?? draft?.brief);
     shown.current = true;
-  }, [of, name, mascot, color, agent, host, away, cwd, memory, files, reads, brief, prompt, plan]);
+  }, [of, name, mascot, color, agent, host, away, cwd, memory, files, declined, reads, brief, prompt, plan]);
 
   const accounts = useDeviceAccounts(host);
   const definition = sessionAgent(agent.id);
@@ -115,7 +116,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
     setSaving(true);
     let id = "";
     const saved = await act(async () => {
-      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, reads, brief: brief.trim(), trusted: true }, bot?.id);
+      id = await saveBot({ name: name.trim(), mascot, color, agent: { id: agent.id, mode: agent.mode, ...(account ? { account } : {}) }, host, home: away ? host : "", cwd, memory, files, declined, reads, brief: brief.trim(), trusted: true }, bot?.id);
     });
     if (!saved) { setSaving(false); return; }
     unsaved = null;
@@ -172,6 +173,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
                 <PathField key={host} value={cwd} label={cwd ? compactPath(cwd) : undefined} mode="folder" host={host} fixedHost start={cwd || undefined} placeholder="Choose a folder" pickerTitle="Choose the folder it works in" className="ns-pill" onChange={(path) => setCwd(path)} />
               </div>
               <p className="bot-note">Its agent starts here without asking whether you trust the folder, so pick one whose code you know.</p>
+              {bot && host !== bot.host ? <p className="bot-note">Its conversation, plugins, skills and MCP servers go along, and so does this folder when {host ? deviceNameFor(devices, host) : "this device"} does not have it. Its agent has to be installed and signed in there.</p> : null}
             </div>
           </div>
           {host ? (
@@ -184,7 +186,7 @@ export function BotForm({ bot, draft }: { bot?: Bot; draft?: BotDraft }) {
               </p>
             </div>
           ) : null}
-          {host ? <BotFiles id={bot?.id} files={files} reads={reads} text={brief} device={deviceNameFor(devices, host)} stay={away} onChange={setFiles} /> : null}
+          {host ? <BotFiles id={bot?.id} files={files} declined={declined} reads={reads} text={brief} device={deviceNameFor(devices, host)} stay={away} onChange={setFiles} onDecline={(path) => setDeclined((all) => [...all, path])} /> : null}
           <div className="bot-field">
             <h3 className="bot-heading">Between jobs</h3>
             <Segmented<BotFields["memory"]> value={memory} options={MEMORY} ariaLabel="Between jobs" onChange={setMemory} />

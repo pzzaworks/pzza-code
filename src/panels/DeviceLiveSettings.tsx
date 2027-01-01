@@ -54,7 +54,7 @@ export function DeviceLiveSettings() {
         <Toggle on={liveStats && menuMeters} disabled={!liveStats} label="Meters in the Devices menu" onToggle={() => update({ menuMeters: !menuMeters })} />
       </Row>
       <Row label="Refresh every" hint="Slower is lighter on your devices.">
-        <Segmented ariaLabel="Refresh every" size="sm" value={interval} options={INTERVAL_OPTIONS} onChange={(value) => update({ interval: value })} />
+        <Segmented ariaLabel="Refresh every" value={interval} options={INTERVAL_OPTIONS} onChange={(value) => update({ interval: value })} />
       </Row>
       <Row label="Docker" hint="Containers, images and volumes in the Devices hub.">
         <Toggle on={docker} label="Docker" onToggle={() => update({ docker: !docker })} />

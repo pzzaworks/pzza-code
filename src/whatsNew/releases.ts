@@ -45,6 +45,29 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.41",
+    stories: [
+      {
+        title: "A bot moves with what it knows", text: "Pick another device for a bot and it brings its conversation, the folder it works in and the plugins, skills and MCP servers missing there. Its agent has to be installed and signed in on that device. What holds a key stays behind, and the bot tells you what.", open: "bots",
+        picture: { kind: "chat", with: { mascot: "slice", color: "#f7768e", name: "Nightwatch", mood: "awake" }, lines: [
+          { from: "me", text: "You are on the other machine now. Where were we?" },
+          { from: "them", text: "Two tests were still failing. I have the branch here and go on with them." },
+        ] },
+      },
+      {
+        title: "Plugins, skills and MCP servers stay current", text: "Once an hour the device of a bot updates what its agent has installed. A bot that rests then opens its conversation again with the new ones, so you never have to restart it.", open: "bots",
+        picture: { kind: "icon", icon: "update" },
+      },
+    ],
+    small: [
+      ["bot", "A file suggested under Takes along can be dismissed for good"],
+      ["text", "The message box of a bot is at the bottom from the first message on"],
+      ["layout", "Rows and buttons that touched each other have a gap between them"],
+      ["palette", "All two-way switches have the same size, and fields no longer glow"],
+      ["bell", "View all notifications stays in place while the list fades out above it"],
+    ],
+  },
+  {
     version: "0.3.40",
     stories: [
       {
@@ -404,6 +427,7 @@ export const WRITTEN: readonly Written[] = [
   },
   {
     version: "0.3.31",
+    date: "2026-12-31",
     stories: [
       {
         title: "Every bot has its own chat on Telegram", text: "Each one gets a Telegram bot with its own name and picture. Write to it directly; its news and questions come back there.", open: "bots",

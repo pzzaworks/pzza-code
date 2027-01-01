@@ -29,7 +29,7 @@
 .settings-hub .modal-head:where(:not(.help-figure *)), :where(.help-figure) .settings-hub .modal-head { padding: 10px 16px; border-bottom: 1px solid var(--divider); }
 .settings-hub .modal-title:where(:not(.help-figure *)), :where(.help-figure) .settings-hub .modal-title { font-size: var(--fs-md); }
 .settings-hub-layout { display: flex; flex: 1; min-height: 0; }
-.settings-hub-nav { display: flex; flex-direction: column; flex: 0 0 auto; width: max-content; min-width: 212px; max-width: 240px; padding: 12px 10px; gap: 3px; overflow-y: auto; border-right: 1px solid var(--divider); background: color-mix(in srgb, var(--surface-alt) 24%, transparent); }
+.settings-hub-nav { display: flex; flex-direction: column; flex: 0 0 auto; width: max-content; min-width: 212px; max-width: 240px; padding: 12px 10px; gap: var(--row-gap); overflow-y: auto; border-right: 1px solid var(--divider); background: color-mix(in srgb, var(--surface-alt) 24%, transparent); }
 .settings-nav-group { flex-shrink: 0; }
 /* The search keeps its place while the navigation scrolls under it. */
 .settings-search { flex: 0 0 auto; margin-bottom: 6px; }
@@ -39,7 +39,7 @@
 .settings-search-field > input[type="search"] { flex: 1; min-width: 0; width: 100px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); outline: none; }
 .settings-search-field > input[type="search"]:focus-visible { outline: none; }
 .settings-search-field > input::placeholder { color: var(--muted); }
-.settings-found { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-top: 8px; }
+.settings-found { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--row-gap); margin-top: 8px; }
 .settings-found > p { margin: 6px 9px; color: var(--muted); font-size: var(--fs-md); }
 .settings-found-item { padding: 6px 9px; border-radius: var(--r-md); cursor: pointer; }
 .settings-found-item.active { background: color-mix(in srgb, var(--text) 10%, transparent); }
@@ -59,13 +59,13 @@
 .settings-hub-link.active:not([aria-expanded]) { background: var(--surface-alt); }
 .settings-nav-chevron { transform: rotate(-90deg); transition: transform 140ms; }
 .settings-hub-link[aria-expanded="true"] .settings-nav-chevron { transform: rotate(0); }
-.settings-nav-children { padding: 2px 0 6px; }
-.settings-hub-sublink { padding: 5px 8px 5px 33px; margin: 1px 0; font-size: var(--fs-md); line-height: 1.4; white-space: nowrap; }
+.settings-nav-children { padding: 0 0 2px; }
+.settings-hub-sublink { padding: 5px 8px 5px 33px; margin: var(--row-gap) 0; font-size: var(--fs-md); line-height: 1.4; white-space: nowrap; }
 .settings-hub-sublink > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-hub-sublink.active { background: var(--surface-alt); color: var(--text); font-weight: 550; }
 /* Pages under a page (each device under All devices): indented one step, on a
    thin guide line so the hierarchy reads without an extra nav level. */
-.settings-nav-grandchildren { position: relative; margin: 1px 0 3px; }
+.settings-nav-grandchildren { position: relative; margin: var(--row-gap) 0; }
 .settings-nav-grandchildren::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 39px; width: 1px; background: var(--divider); }
 .settings-hub-sublink.is-nested { padding-left: 49px; font-size: var(--fs-sm); }
 .settings-hub :is(button, a, summary, input, textarea):focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
@@ -237,7 +237,7 @@
 .help-nav-head.is-current { color: var(--text); font-weight: 550; }
 .help-nav-chevron { flex: 0 0 auto; color: var(--muted); transition: transform 140ms; }
 .help-nav-head[aria-expanded="true"] .help-nav-chevron { transform: rotate(90deg); }
-.help-nav-pages { margin: 1px 0 5px 21px; padding-left: 4px; border-left: 1px solid var(--divider); }
+.help-nav-pages { margin: var(--row-gap) 0 var(--row-gap) 21px; padding-left: 4px; border-left: 1px solid var(--divider); }
 .settings-hub-sublink.help-nav-page { gap: 6px; padding-left: 8px; }
 @media (prefers-reduced-motion: reduce) { .help-nav-chevron { transition: none; } }
 /* Compact rows, steps and tables keep each page within about a screen and a half. */
@@ -436,7 +436,7 @@
 .settings-hub-content .ws-set-row .ws-name-input { width: 100%; padding: 0 4px; }
 .settings-hub-content .ws-set-all-icon { display: inline-flex; flex: 0 0 34px; align-items: center; justify-content: center; height: 34px; color: var(--muted); }
 .settings-hub-content .ws-set-row.is-hidden :is(.ws-chip-avatar, .ws-set-copy) { opacity: 0.55; }
-.settings-hub-content .ws-set-actions { display: flex; flex: 0 0 auto; gap: 2px; }
+.settings-hub-content .ws-set-actions { display: flex; flex: 0 0 auto; gap: var(--row-gap); }
 .settings-hub-content .ws-set-row .switch:disabled { opacity: 0.5; cursor: default; }
 .settings-hub-content .ws-set-row .ws-picker { margin: 12px 0 4px; }
 .settings-hub-content .ws-set-snapshots { display: grid; gap: 10px; }

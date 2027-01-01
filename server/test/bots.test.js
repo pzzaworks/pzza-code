@@ -102,11 +102,15 @@ test("a question on screen is told apart from an answer and the user's own messa
 
 // ------------------------------------------------------------------ the bots
 
-function setup({ time = at(2026, 12, 30, 8), store, onNews, files } = {}) {
+function setup({ time = at(2026, 12, 30, 8), store, onNews, files, around } = {}) {
   const clock = { now: time };
   const saved = { bots: [], jobs: [], runs: [] };
   const world = { sessions: new Map(), calls: [], down: false };
   files ??= { takeAlong: async (...args) => { world.calls.push(["out", ...args.slice(0, 1), args[2]]); }, bringBack: async (...args) => { world.calls.push(["back", ...args.slice(0, 1), args[2]]); return 0; } };
+  around = {
+    folder: async (sides) => { world.brought = [["folder", sides]]; return null; }, extensions: async () => { world.brought.push(["extensions"]); return { keyed: [], failed: [] }; },
+    memory: async ({ from }) => { world.brought.push(["memory"]); return from.conversation ? { conversation: from.conversation } : null; }, ...around,
+  };
   const device = {
     create: async (body, { replace = false } = {}) => {
       world.calls.push([replace ? "replace" : "create", body]);
@@ -119,9 +123,10 @@ function setup({ time = at(2026, 12, 30, 8), store, onNews, files } = {}) {
     paste: async (_host, session, text) => { world.calls.push(["paste", session, text]); Object.assign(world.sessions.get(session), { status: "busy", epoch: world.sessions.get(session).epoch + 1 }); },
     screen: async (_host, session) => world.sessions.get(session).screen,
     interrupt: async (_host, session) => { world.calls.push(["interrupt", session]); },
+    extensions: async (host, list, updateMs = 0) => { if (updateMs) world.looks = (world.looks ?? 0) + 1; return Object.fromEntries(list.map(bot => [bot.id, world.mark ?? "one"])); },
     conversation: async (host, query) => { world.read = [host, query]; if (!world.written) throw new Error("no store"); return world.written; },
   };
-  const bots = createBots({ store: store ?? { load: () => saved, save: () => {} }, device, now: () => clock.now, log: () => {}, onNews, files, browserHere: () => true, pause: async () => {} });
+  const bots = createBots({ store: store ?? { load: () => saved, save: () => {} }, device, now: () => clock.now, log: () => {}, onNews, files, around, browserHere: () => true, pause: async () => {} });
   const step = async (ms = 4000) => { clock.now += ms; await bots.tick(); };
   const runs = () => bots.snapshot().runs;
   const add = (extra = {}) => bots.handle("/bots/save", { name: "Nightwatch", agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep", ...extra }).id;
@@ -707,6 +712,82 @@ test("an agent opened again without its system prompt gets it back while it rest
   assert.equal(world.calls.length, 2, "every time it is lost, but not again and again when it does not show");
 });
 
+test("new plugins, skills or MCP servers are loaded while a bot rests, in the same conversation", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add({ brief: "Never push." });
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick(); await step();
+  const talk = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", pane = () => world.sessions.get("Nightwatch");
+  world.fresh = { system: true, conversation: talk };
+  Object.assign(pane(), { status: "idle", epoch: 9, system: true, conversation: talk, screen: ["⏺ Hi."] });
+  const minutes = async (count) => { for (let look = 0; look < count * 3; look++) await step(20000); };
+  await minutes(6);
+  world.calls.length = 0;
+  await minutes(6);
+  assert.deepEqual(world.calls, [], "nothing new, nothing started");
+  world.mark = "two";
+  Object.assign(pane(), { status: "busy" });
+  await minutes(8);
+  assert.deepEqual(world.calls, [], "not while it works");
+  Object.assign(pane(), { status: "idle", epoch: 10, screen: ["Do you want to proceed?", " ❯ 1. Yes", "   2. No, and tell the agent why"] });
+  await minutes(4);
+  assert.deepEqual(world.calls, [], "nor while it asks something");
+  Object.assign(pane(), { screen: ["⏺ Hi."] });
+  await minutes(4);
+  assert.deepEqual(world.calls.map(([kind, body]) => [kind, body.name, body.agent.session, body.agent.system, body.agent.prompt]), [["replace", "Nightwatch", talk, "Never push.", undefined]]);
+  await minutes(10);
+  assert.equal(world.calls.length, 1, "once");
+  world.mark = "three";
+  await minutes(8);
+  assert.equal(world.calls.length, 1, "and not again right away");
+  await minutes(20);
+  assert.equal(world.calls.length, 2);
+  assert.ok(!("extensions" in bots.snapshot().bots[0]));
+});
+
+test("a file its texts name that is not wanted stays so, until it is chosen", () => {
+  const { bots, add } = setup();
+  const id = add({ declined: ["~/notes/drafts/"] }), kept = () => bots.snapshot().bots[0].declined;
+  assert.deepEqual(kept(), ["~/notes/drafts"]);
+  add({ id, brief: "Look into ~/notes/drafts." });
+  assert.deepEqual(kept(), ["~/notes/drafts"], "left out, it stays");
+  add({ id, declined: [] });
+  assert.deepEqual(kept(), []);
+  assert.throws(() => add({ id, declined: ["/etc"] }), /inside your home folder/);
+});
+
+test("an order given before a bot rested starts its agent with the new extensions", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add();
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick(); await step();
+  const talk = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b", pane = () => world.sessions.get("Nightwatch");
+  Object.assign(pane(), { status: "idle", epoch: 9, conversation: talk, screen: ["⏺ Hi."] });
+  await step(); await step(); await step(120000);
+  world.mark = "two";
+  world.fresh = { conversation: talk };
+  // Something is drawn all the time, so it never counts as resting.
+  for (let look = 0; look < 5; look++) { pane().epoch++; await step(120000); }
+  world.calls.length = 0;
+  bots.handle("/bots/ask", { id, prompt: "Run the tests" });
+  for (let look = 0; look < 5; look++) await step();
+  assert.deepEqual(world.calls.map(([kind, body, text]) => [kind, kind === "paste" ? text : body.agent.session]), [["replace", talk], ["paste", "Run the tests"]]);
+});
+
+test("an agent that cannot go back to its conversation keeps it", async () => {
+  const { bots, world, step, add } = setup();
+  const id = add({ agent: { id: "copilot", mode: "default" } });
+  bots.handle("/bots/ask", { id, prompt: "Hello" });
+  await bots.tick(); await step();
+  Object.assign(world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, screen: ["Done."] });
+  for (let look = 0; look < 6; look++) await step(20000);
+  world.calls.length = 0;
+  world.mark = "two";
+  for (let look = 0; look < 30; look++) await step(20000);
+  assert.deepEqual(world.calls, []);
+  assert.ok(world.looks > 3, "its device still updates them");
+});
+
 test("what an agent planned for itself becomes a job when its bot leaves the conversation", async () => {
   const { bots, clock, world, step, add } = setup();
   const id = add();
@@ -806,7 +887,7 @@ test("a bot that moves takes its files along and is opened there at once", async
   add({ id, brief: `Read ${home}/notes.md first.`, host: "box", files: ["~/drafts"] });
   assert.deepEqual(bots.snapshot().bots[0].setup, { state: "copying", note: null });
   assert.equal("move" in bots.snapshot().bots[0], false);
-  assert.throws(() => bots.handle("/bots/open", { id }), /still being copied/);
+  assert.throws(() => bots.handle("/bots/open", { id }), /still getting ready on its device/);
   await settle(step);
   assert.deepEqual(world.calls[0], ["out", "box", ["~/drafts"]]);
   const [, created] = world.calls.find(([what]) => what === "create");
@@ -955,4 +1036,113 @@ test("a turn under way says what its agent said and does since it was asked", ()
   assert.equal(agentLastWords([...named, ...box], "claude"), "The tests come first.");
   assert.equal(turnSoFar(["❯ Go", "", "⏺ mcp__company__list_leads(limit: 5)", ...box], "claude", "Go").step, "Using company list leads");
   assert.equal(turnSoFar(["> go", "", "● Ran npm test", "  └ 14 passing", ""], "droid", "go").step, "Ran npm test");
+});
+
+// ------------------------------------------------------------------ what goes along on a move
+
+const TALK = "7f3c2a10-4b5d-4e6f-8a9b-0c1d2e3f4a5b";
+/** A bot that did one job here, in a conversation. */
+async function worked(given) {
+  const made = setup(given);
+  const id = made.add({ cwd: `${os.homedir()}/work` });
+  made.bots.handle("/bots/ask", { id, prompt: "Go" });
+  await made.bots.tick();
+  await made.step();
+  Object.assign(made.world.sessions.get("Nightwatch"), { status: "idle", epoch: 9, conversation: TALK, screen: ["⏺ Done."] });
+  await settle(made.step, 4);
+  assert.equal(made.runs()[0].state, "done");
+  made.world.calls.length = 0;
+  return { ...made, id, move: (extra) => made.add({ id, cwd: "~/work", ...extra }), bot: () => made.bots.snapshot().bots[0], opened: () => made.world.calls.find(([what]) => what === "create")?.[1] };
+}
+
+test("a bot goes on in the same conversation on its new device, and on its way back", async () => {
+  const { bots, world, step, move, bot, opened, id } = await worked();
+  move({ host: "box" });
+  await settle(step);
+  assert.deepEqual(world.brought.map(([what]) => what), ["folder", "extensions", "memory"]);
+  const [[, { from, to }]] = world.brought;
+  assert.deepEqual([from.host, from.cwd, from.conversation, from.session, to.host, to.cwd], ["", `${os.homedir()}/work`, TALK, "Nightwatch", "box", "~/work"]);
+  assert.deepEqual([opened().host, opened().agent.session], ["box", TALK]);
+  assert.deepEqual([bot().setup, "handed" in bot(), "remark" in bot()], [null, false, false]);
+
+  move({ host: "" });
+  await settle(step);
+  assert.deepEqual([world.brought[0][1].from.host, world.brought[0][1].from.conversation], ["box", TALK]);
+  world.calls.length = 0;
+  bots.handle("/bots/ask", { id, prompt: "Go on" });
+  await settle(step, 2);
+  assert.deepEqual([opened().host, opened().agent.session], ["", TALK]);
+});
+
+test("an agent that cannot go back to its conversation reads what was said, once and not before a slash command", async () => {
+  const { bots, world, step, move, opened, id } = await worked({ around: { memory: async () => ({ handed: "/home/dev/past.md" }) } });
+  move({ host: "box" });
+  await settle(step);
+  assert.equal(opened().agent.session, undefined);
+  const said = async (prompt) => {
+    world.calls.length = 0;
+    bots.handle("/bots/ask", { id, prompt });
+    await settle(step, 3);
+    const session = world.sessions.get(bots.snapshot().bots[0].session);
+    Object.assign(session, { status: "idle", epoch: session.epoch + 1, screen: ["⏺ Done."] });
+    await settle(step, 4);
+    return world.calls.find(([what]) => what === "paste")[2];
+  };
+  assert.equal(await said("/review"), "/review");
+  assert.match(await said("Run the tests"), /past\.md\. Read it first\.\n\nRun the tests$/);
+  assert.equal(await said("And again"), "And again");
+});
+
+test("what stayed behind is said until the user has seen it, and keeps the bot from nothing", async () => {
+  const { bots, step, move, bot, runs, id } = await worked({ around: {
+    folder: async () => ({ env: true }), extensions: async () => ({ keyed: ["notes"], failed: ["a@shop"] }), memory: async () => { throw new Error("The disk there is full."); },
+  } });
+  move({ host: "box" });
+  await settle(step);
+  assert.equal(bot().setup.state, "remark");
+  for (const part of [/\.env files of ~\/work/, /hold a key, so add them there yourself: notes\./, /could not be added there: a@shop\./, /begins a new one\. The disk there is full\./]) assert.match(bot().setup.note, part);
+  bots.handle("/bots/ask", { id, prompt: "Go" });
+  await settle(step, 3);
+  assert.ok(runs().some(run => run.state === "working"));
+  bots.handle("/bots/setup", { id });
+  assert.equal(bot().setup, null);
+});
+
+test("a folder that cannot be brought along stops the move, and trying again finishes it with the conversation", async () => {
+  let refuse = true;
+  const { bots, world, step, move, bot, opened, id } = await worked({ around: { folder: async () => { if (refuse) throw new Error("No room."); return null; }, extensions: async () => ({ keyed: [], failed: [] }), memory: async ({ from }) => ({ conversation: from.conversation }) } });
+  move({ host: "box" });
+  await settle(step);
+  assert.deepEqual([bot().setup, opened()], [{ state: "failed", note: "No room." }, undefined]);
+  refuse = false;
+  bots.handle("/bots/setup", { id });
+  await settle(step);
+  assert.deepEqual([bot().setup, opened().agent.session, world.sessions.size > 0], [null, TALK, true]);
+});
+
+test("an agent that is not on the new device is said at once", async () => {
+  const { bots, world, step, move, bot, id } = await worked();
+  world.fresh = { command: "zsh", status: undefined };
+  move({ host: "box" });
+  await settle(step);
+  assert.equal(bot().setup.state, "failed");
+  assert.match(bot().setup.note, /^Claude Code did not start there\. Install it/);
+  assert.equal(bot().session, null);
+  world.fresh = {};
+  world.calls.length = 0;
+  bots.handle("/bots/setup", { id });
+  await settle(step);
+  assert.deepEqual([bot().setup, world.calls.find(([what]) => what === "create")[1].agent.session], [null, TALK]);
+});
+
+test("a move survives a restart with what it has to bring", async () => {
+  let kept = null;
+  const store = { load: () => (kept ? JSON.parse(kept) : { bots: [], jobs: [], runs: [] }), save: (state) => { kept = JSON.stringify(state); } };
+  const first = await worked({ store, around: { folder: () => new Promise(() => {}) } });
+  first.move({ host: "box" });
+  await settle(first.step, 2);
+  assert.equal(first.bot().setup.state, "folder");
+  const second = setup({ store });
+  await settle(second.step);
+  assert.deepEqual([second.world.brought[0][1].from.conversation, second.world.calls.find(([what]) => what === "create")[1].agent.session], [TALK, TALK]);
 });

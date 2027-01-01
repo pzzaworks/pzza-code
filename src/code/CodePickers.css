@@ -71,7 +71,7 @@
 .code-picker-line { flex: 0 0 auto; min-width: 2.5em; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* Project search: a quiet heading per file, its matching lines under it. */
-.code-picker-group + .code-picker-group { margin-top: 4px; }
+.code-picker-group + .code-picker-group, .code-picker-file + .cmdk-row { margin-top: var(--row-gap); }
 .code-picker-file {
   display: flex;
   align-items: center;

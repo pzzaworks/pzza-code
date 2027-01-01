@@ -4,12 +4,11 @@ import "./Segmented.css";
 // A compact choice between a few options, shown side by side as a radio group.
 // Like native radios, Tab reaches the chosen option and the arrow keys (Home,
 // End) move the choice.
-export function Segmented<T extends string | number>({ value, options, onChange, ariaLabel, size = "md", className = "" }: {
+export function Segmented<T extends string | number>({ value, options, onChange, ariaLabel, className = "" }: {
   value: T;
   options: readonly { value: T; label: string }[];
   onChange(value: T): void;
   ariaLabel: string;
-  size?: "sm" | "md";
   className?: string;
 }) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -24,7 +23,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
     const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]");
     buttons[next]?.focus();
   };
-  return <div className={`segmented${size === "sm" ? " segmented-sm" : ""}${className ? ` ${className}` : ""}`} role="radiogroup" aria-label={ariaLabel} onKeyDown={onKeyDown}>
+  return <div className={`segmented${className ? ` ${className}` : ""}`} role="radiogroup" aria-label={ariaLabel} onKeyDown={onKeyDown}>
     {options.map((option, index) => <button key={option.value} type="button" role="radio" aria-checked={option.value === value}
       tabIndex={option.value === value || (index === 0 && !options.some((item) => item.value === value)) ? 0 : -1}
       className={`segmented-option${option.value === value ? " segmented-on" : ""}`} onClick={() => onChange(option.value)}>

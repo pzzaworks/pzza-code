@@ -13,6 +13,7 @@ const device = { pressed: [], interrupted: [], rows: [], output: [], screen: [] 
 let ahead = 0;
 const bots = createBots({
   store: { load: () => ({ bots: [], jobs: [], runs: [] }), save() {} }, settleScreen: async () => {}, pause: async () => {}, now: () => Date.now() + ahead,
+  around: { folder: async () => null, extensions: async () => ({ keyed: [], failed: [] }), memory: async () => null },
   device: {
     create: async ({ name }) => {
       device.rows = [{ session: name, active: true, command: "claude", launch: { status: "idle" } }];
@@ -21,6 +22,7 @@ const bots = createBots({
     },
     close: async () => { throw new Error("no session is ever closed from here"); },
     activity: async () => device.rows, output: async () => device.output, paste: async () => {}, screen: async () => device.screen,
+    extensions: async (_host, list) => Object.fromEntries(list.map(bot => [bot.id, "one"])),
     interrupt: async (...args) => { device.interrupted.push(args); }, press: async (_host, _session, keys) => { device.pressed.push(...keys); },
   },
 });

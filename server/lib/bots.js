@@ -26,6 +26,9 @@ import { findConversation, keepsRecords } from "./bot-replies.js";
 import { wakeupSchedule, wakeupsToCome } from "./bot-wakeups.js";
 import { agentForProgram, agentTakesPrompt, agentTakesSystem, sessionAgent, sessionPromptError, validAgentAccount, validAgentSessionId } from "./session-agents.js";
 import { browserOnHere } from "./agent-browser.js";
+import { EXTENSIONS_UPDATE_MS, readExtensions } from "./agent-extensions.js";
+import { carryFolder, carryMemory, underHome } from "./bot-move.js";
+import { carryExtensions } from "./extensions-carry.js";
 import { bringBack, carriedFiles, filesNamedIn, portablePaths, readBotFiles, readBotReads, sizesOf, takeAlong } from "./bot-files.js";
 import { freeLook, isBotMascot, isMascotColor } from "./bot-mascots.js";
 import { isTimeZone, nextBotRun, readBotSchedule } from "./bot-schedule.js";
@@ -55,6 +58,10 @@ const SILENT_MS = 60000;
 const PANE = [100, 100];
 /** How often sessions are looked at for an agent that was opened again without its system prompt, and then for it to rest. */
 const PROMPT_LOOK_MS = 20000, PROMPT_WAIT_MS = 5000;
+/** How often the plugins, skills and MCP servers of the bots' agents are looked at, and how long a session rests before it is opened again for new ones. */
+const EXTENSIONS_LOOK_MS = 2 * 60000, EXTENSIONS_QUIET_MS = 60000, EXTENSIONS_REST_LOOK_MS = 20000;
+/** Once per this long at most, in case something keeps writing to them. */
+const EXTENSIONS_AGAIN_MS = 30 * 60000;
 /** A session a bot left on another device is looked at this often, and closed once it was quiet for a while. */
 const LEFT_LOOK_MS = 30000, LEFT_QUIET_MS = 60000;
 /** One that cannot be closed by then stays, and no longer keeps its bot from moving on. */
@@ -124,7 +131,7 @@ function readFields(value) {
   if (value.memory !== "keep" && value.memory !== "fresh") throw new BotError("Choose whether the bot keeps its conversation.");
   if (value.mascot !== undefined && !isBotMascot(value.mascot)) throw new BotError("Choose one of the mascots.");
   if (value.color !== undefined && !isMascotColor(value.color)) throw new BotError("Choose one of the colors.");
-  return { name, agent: readAgent(value.agent), host, home, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), reads: readBotReads(value.reads), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
+  return { name, agent: readAgent(value.agent), host, home, cwd: host ? portablePaths(cwd) : cwd, brief: readSystem(brief), memory: value.memory, files: readBotFiles(value.files), declined: readBotFiles(value.declined), reads: readBotReads(value.reads), ...(value.mascot !== undefined ? { mascot: value.mascot } : {}), ...(value.color !== undefined ? { color: value.color } : {}) };
 }
 
 function readPrompt(value) {
@@ -190,13 +197,14 @@ function savedBot(value) {
   try {
     if (!isObject(value) || typeof value.id !== "string" || !isTime(value.createdAt)) return null;
     // Looks that no longer exist are no reason to lose the bot; load() gives it another mascot.
-    const fields = readFields({ ...value, home: value.home === value.host ? value.home : "", files: savedFiles(value.files), reads: savedFiles(value.reads, readBotReads), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
+    const fields = readFields({ ...value, home: value.home === value.host ? value.home : "", files: savedFiles(value.files), declined: savedFiles(value.declined), reads: savedFiles(value.reads, readBotReads), mascot: isBotMascot(value.mascot) ? value.mascot : undefined, color: isMascotColor(value.color) ? value.color : null });
     return {
       id: value.id, ...fields, paused: value.paused === true, createdAt: value.createdAt,
       session: typeof value.session === "string" && value.session ? value.session : null,
       conversation: validAgentSessionId(sessionAgent(fields.agent.id), value.conversation) ? value.conversation : null,
       renew: value.renew === true, untold: value.untold === true, retell: value.retell === true, move: savedMove(value.move), left: savedLeft(value.left),
-      away: value.away === true, browser: value.browser === true, trusted: value.trusted === true,
+      away: value.away === true, browser: value.browser === true, trusted: value.trusted === true, extensions: typeof value.extensions === "string" ? value.extensions : null,
+      handed: savedPath(value.handed), remark: typeof value.remark === "string" ? value.remark.slice(0, 2000) : null,
     };
   } catch { return null; }
 }
@@ -204,11 +212,16 @@ function savedBot(value) {
 function savedFiles(value, read = readBotFiles) {
   try { return read(value); } catch { return []; }
 }
+const savedPath = (value) => (typeof value === "string" && /^\/[^\u0000-\u001f\u007f]{1,1000}$/.test(value) ? value : null);
 /** A move to another device that was not finished yet, with the device it left and what it had there. */
 function savedMove(value) {
   if (!isObject(value)) return null;
   const { from } = value;
-  return { from: isObject(from) && typeof from.host === "string" && SSH_TOKEN.test(from.host) ? { host: from.host, files: savedFiles(from.files) } : null };
+  if (!isObject(from) || typeof from.host !== "string" || (from.host !== "" && !SSH_TOKEN.test(from.host)) || typeof from.cwd !== "string") return { from: null };
+  try {
+    const agent = readAgent(from.agent), text = (item) => (typeof item === "string" && item ? item : null);
+    return { from: { host: from.host, files: savedFiles(from.files), cwd: from.cwd, agent, conversation: text(from.conversation), session: text(from.session) } };
+  } catch { return { from: null }; }
 }
 
 /** Sessions it left open on devices it worked on before. */
@@ -282,12 +295,13 @@ export function createBotStore(file = path.join(STATE_DIR, "bots.json")) {
 const DEVICE = {
   create: (body, options) => createDeviceSession(body, undefined, undefined, { size: PANE, ...options }), close: (session, host) => terminateSession(session, undefined, host),
   activity: sessionActivity, output: paneOutputActivity, paste: pasteToSession, screen: readSessionScreen, interrupt: interruptSession, press: pressKeys,
-  conversation: findConversation,
+  conversation: findConversation, extensions: readExtensions,
 };
 const FILES = { takeAlong, bringBack };
+const CARRY = { folder: carryFolder, extensions: carryExtensions, memory: carryMemory };
 
 /** `onNews` hears of a run that ended or stopped to ask, for whoever has no window to show it; `onGone` of a deleted bot. */
-export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, onGone = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random, files = FILES, browserHere = browserOnHere, pause = (ms) => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+export function createBots({ store = createBotStore(), device = DEVICE, now = Date.now, log = console.error, onNews = () => {}, onGone = () => {}, settleScreen = () => new Promise(resolve => setTimeout(resolve, 400)), history = store.history ?? createBotHistory(null, { now }), random = Math.random, files = FILES, around = CARRY, browserHere = browserOnHere, pause = (ms) => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   const state = store.load();
   // Answers carry this, so an unchanged list is not sent (or drawn) again.
   const boot = crypto.randomUUID();
@@ -311,6 +325,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
   /** When sessions were looked at for their system prompts, since when each is quiet, and those on other devices that are done with. */
   let promptsAt = -Infinity;
   const calm = new Map(), prompted = new Set();
+  /**
+   * Plugins, skills and MCP servers: when they were looked at and the look under
+   * way; per bot the new mark seen once, and the one seen twice, which its agent
+   * runs without; since when its session is quiet, and when it was opened again.
+   */
+  let extensionsAt = -Infinity, extensionsRestAt = -Infinity, extensionsLook = null;
+  const arriving = new Map(), behind = new Map(), still = new Map(), reloaded = new Map();
   /** When the sessions bots left were looked at, and since when each is quiet. */
   let leftAt = -Infinity;
   const rests = new Map();
@@ -420,32 +441,80 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     }
   }
 
+  const listed = (names) => `${names.slice(0, 8).join(", ")}${names.length > 8 ? ` and ${names.length - 8} more` : ""}`;
+
+  /**
+   * Brings what is around a bot to its new device: its folder, which it cannot
+   * work without, then its agent's plugins, skills and MCP servers and what it
+   * remembers. Returns what the user should know of those last three.
+   */
+  async function bringAround(bot, from, signal) {
+    const to = { host: bot.host, cwd: bot.cwd, agent: bot.agent }, said = [];
+    const reason = (error) => String(error.message).replace(/[.\s]*$/, ".");
+    setUp(bot, { state: "folder", note: null });
+    const folder = await around.folder({ from, to });
+    if (folder?.env) said.push(`The .env files of ${underHome(bot.cwd)} hold keys, so they stayed on its last device. Sync can copy them.`);
+    if (signal.aborted) return said;
+    setUp(bot, { state: "extensions", note: null });
+    try {
+      const { keyed, failed } = await around.extensions({ from, to });
+      if (keyed.length) said.push(`These MCP servers hold a key, so add them there yourself: ${listed(keyed)}.`);
+      if (failed.length) said.push(`These could not be added there: ${listed(failed)}.`);
+    } catch (error) { said.push(`Its plugins, skills and MCP servers could not be brought along. ${reason(error)}`); }
+    if (signal.aborted || bot.session !== null || bot.memory !== "keep" || !(from.conversation || from.session)) return said;
+    setUp(bot, { state: "memory", note: null });
+    try {
+      const kept = await around.memory({ from, to });
+      if (signal.aborted) return said;
+      bot.conversation = kept?.conversation ?? null;
+      bot.handed = kept?.handed ?? null;
+      if (!kept && from.conversation) said.push("Its conversation was not found on its last device, so it begins a new one.");
+    } catch (error) { said.push(`Its conversation could not be brought along, so it begins a new one. ${reason(error)}`); }
+    return said;
+  }
+
   /**
    * Gets a bot ready on the device it moved to: what it changed on the last
-   * one comes back, its files go along, and its session is opened, so what
-   * its agent asks in a new place is asked now and not at its first job.
+   * one comes back, its files and all it needs around it go along, and its
+   * session is opened, so what its agent asks in a new place is asked now and
+   * not at its first job.
    */
   async function settleIn(bot, signal) {
     const { from } = bot.move;
-    let left = null;
+    const remarks = [];
     try {
       setUp(bot, { state: "copying", note: null });
-      if (from) await files.bringBack(from.host, bot.id, from.files, { signal }).catch(error => { if (signal.aborted) throw error; left = "Its last device did not answer, so what it changed there since its last job stayed there."; });
+      if (from?.host && from.files.length) await files.bringBack(from.host, bot.id, from.files, { signal }).catch(error => { if (signal.aborted) throw error; remarks.push("Its last device did not answer, so what it changed there since its last job stayed there."); });
       if (takesFiles(bot)) await files.takeAlong(bot.host, bot.id, carriedFiles(bot), { signal });
+      if (signal.aborted) return;
+      if (from && from.host !== bot.host) remarks.push(...await bringAround(bot, from, signal));
+      // Back where it was before anything of it had gone.
+      else if (from && bot.session === null && bot.memory === "keep" && from.agent.id === bot.agent.id) bot.conversation = from.conversation;
+      if (signal.aborted) return;
+      const remark = remarks.join(" ") || null;
       if (bot.host && bot.session === null) {
         setUp(bot, { state: "opening", note: null });
         await openSession(bot.id);
       }
+      let agentRuns = !bot.host || !bot.session;
       for (let look = 0; bot.host && bot.session && look < FIRST_LOOKS && !signal.aborted; look++) {
         const [lines, rows] = await Promise.all([device.screen(bot.host, bot.session).catch(() => null), device.activity(bot.host).catch(() => [])]);
-        if (lines && !atDoor(bot, lines) && screenAsks(lines)) { left = null; bot.move = null; return setUp(bot, { state: "asks", note: null }); }
+        if (lines && !atDoor(bot, lines) && screenAsks(lines)) { Object.assign(bot, { move: null, remark }); return setUp(bot, { state: "asks", note: null }); }
         const row = rows.find(item => item.session === bot.session);
+        agentRuns = !row || !atShell(row) || rowAgent(row) === bot.agent.id;
         if (rowAgent(row) === bot.agent.id && row.launch?.status === "idle") break;
         await pause(LOOK_MS);
       }
       if (signal.aborted) return;
-      bot.move = null;
-      if (left) setUp(bot, { state: "failed", note: left }); else { setups.delete(bot.id); changed(); }
+      if (!agentRuns) {
+        // Opened again once the user has seen to it.
+        await device.close(bot.session, bot.host).catch(() => {});
+        bot.session = null;
+        throw new BotError(`${sessionAgent(bot.agent.id).label} did not start there. Install it on that device and sign in, then try again.`, 503);
+      }
+      Object.assign(bot, { move: null, remark });
+      setups.delete(bot.id);
+      changed();
     } catch (error) {
       if (signal.aborted) return;
       setUp(bot, { state: "failed", note: error.message });
@@ -528,6 +597,9 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     try { return await device.conversation(bot.host, about); } catch { return undefined; }
   }
 
+  /** An order with where to read what the bot did before it moved, once. A slash command has to come first, so it waits for the next one. */
+  const withPast = (bot, message, prompt) => (bot.handed && !/^[/$!]/.test(prompt) ? `What you did and were told so far, on the device you worked on before, is in ${bot.handed}. Read it first.\n\n${message}` : message);
+
   /** Types an order into the bot's session. After a slash command its system prompt still waits to be read. */
   async function say(bot, run, opening) {
     const message = botMessage(bot, run.prompt, opening);
@@ -535,8 +607,10 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     // Whatever it says next is the answer to this.
     const before = await inRecords(bot);
     if (before !== undefined) run.before = answerId(before);
-    await device.paste(bot.host, bot.session, thereToo(bot, message));
+    const past = withPast(bot, message, run.prompt);
+    await device.paste(bot.host, bot.session, thereToo(bot, past));
     bot.untold = opening && message === run.prompt;
+    if (past !== message) bot.handed = null;
     changed();
   }
 
@@ -641,11 +715,15 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     const later = !!reopen && SYSTEM_AT_START_ONLY.has(bot.agent.id);
     const system = !later && agentTakesSystem(sessionAgent(bot.agent.id)) ? thereToo(bot, systemOf(bot)) : "";
     const browser = !!sessionAgent(bot.agent.id).browser && (bot.host !== "" ? browserHere() : bot.browser);
+    // What the agent is about to load, read while it starts.
+    const extensions = device.extensions(bot.host, [bot]).then(marks => marks[bot.id] ?? null, () => null);
     const created = await device.create({
       name, host: bot.host, cwd: bot.cwd,
       agent: { ...bot.agent, ...(system ? { system } : {}), ...(browser ? { browser } : {}), ...(reopen ? { session: reopen } : order !== null ? { prompt: order } : {}) },
     }, { replace });
     Object.assign(bot, { session: name, renew: false, untold: false, retell: later && systemOf(bot) !== "", conversation: reopen });
+    bot.extensions = await extensions;
+    for (const known of [arriving, behind, still]) known.delete(bot.id);
     talks.delete(bot.id);
     shut.delete(bot.id);
     if (bot.trusted) void letIn(bot, name);
@@ -711,7 +789,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     }
     watches.delete(run.id);
     const definition = sessionAgent(bot.agent.id);
-    if (exists && running === bot.agent.id && bot.memory === "keep" && !bot.renew && !lostSystem(bot, row)) {
+    if (exists && running === bot.agent.id && bot.memory === "keep" && !bot.renew && !lostSystem(bot, row) && !(behind.has(bot.id) && lastConversation(bot))) {
       // A question left open there would take the message, and its Enter, as the answer.
       const lines = await device.screen(bot.host, bot.session).catch(() => null);
       if (!lines) return mark(run, "queued", "Waiting for the device to answer.");
@@ -733,11 +811,13 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     try {
       const reopen = lastConversation(bot);
       const message = thereToo(bot, botMessage(bot, run.prompt, !reopen));
-      const line = message.replace(/\s*\n\s*/g, " ");
+      const past = withPast(bot, message, run.prompt);
+      const line = past.replace(/\s*\n\s*/g, " ");
       // On the command line when the agent takes it there; otherwise typed once its input is ready.
       // An order of several lines is always typed, since a command line would join them into one.
       const inline = !reopen && !/\n/.test(run.prompt) && (message === run.prompt || !/\n/.test(systemOf(bot))) && agentTakesPrompt(definition) && sessionPromptError(line) === null;
       const created = await begin(bot, view.output ?? [], reopen, inline ? line : null);
+      if (inline && past !== message) bot.handed = null;
       if (created.agentStarted === false) return settle(run, "failed", `${definition.label} could not be started in its session.`);
       // Working only once the agent is seen: until then its command may have failed.
       Object.assign(run, inline ? { sentAt: now(), before: null } : { unsent: true, reopened: !!reopen });
@@ -895,11 +975,70 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     }));
   }
 
+  /**
+   * Looks whether the agents' plugins, skills or MCP servers changed since they
+   * started, which also has each device update them. By itself: no bot waits for it.
+   */
+  function lookAtExtensions() {
+    const time = now();
+    const all = state.bots.filter(bot => !bot.away && !bot.move);
+    if (extensionsLook || time - extensionsAt < EXTENSIONS_LOOK_MS || !all.length) return;
+    extensionsAt = time;
+    extensionsLook = Promise.all([...new Set(all.map(bot => bot.host))].map(async host => {
+      const here = all.filter(bot => bot.host === host);
+      const started = new Map(here.map(bot => [bot.id, bot.extensions]));
+      const marks = await device.extensions(host, here, EXTENSIONS_UPDATE_MS).catch(() => null);
+      if (!marks || stopped) return;
+      let first = false;
+      for (const bot of here) {
+        const mark = marks[bot.id];
+        // Started again meanwhile: the next look tells.
+        if (!mark || !bot.session || bot.extensions !== started.get(bot.id)) continue;
+        if (bot.extensions === null) { bot.extensions = mark; first = true; }
+        if (mark === bot.extensions) { arriving.delete(bot.id); behind.delete(bot.id); }
+        // Seen twice, so an update under way is done.
+        else if (arriving.get(bot.id) === mark) behind.set(bot.id, mark);
+        else { arriving.set(bot.id, mark); behind.delete(bot.id); }
+      }
+      if (first) changed();
+    })).finally(() => { extensionsLook = null; });
+  }
+
+  /**
+   * Opens the conversation of a bot that rests again, so its agent loads the
+   * new ones. One that is asked before that starts again with the order; an
+   * agent that cannot go back to its conversation gets them in its next one.
+   */
+  async function loadExtensions() {
+    const time = now();
+    const all = state.bots.filter(bot => behind.has(bot.id) && bot.session && !bot.away && !bot.renew && !bot.move && !carries.has(bot.id) && lastConversation(bot)
+      && time - (reloaded.get(bot.id) ?? -Infinity) >= EXTENSIONS_AGAIN_MS && !runsOf(bot.id).some(run => run.endedAt === null));
+    if (!all.length || time - extensionsRestAt < EXTENSIONS_REST_LOOK_MS) return;
+    extensionsRestAt = time;
+    await Promise.all([...new Set(all.map(bot => bot.host))].map(async host => {
+      const view = await readDevice(host);
+      for (const bot of all.filter(bot => bot.host === host)) {
+        const { row, epoch, exists } = reading(view, bot.session);
+        if (!exists || rowAgent(row) !== bot.agent.id) continue;
+        const last = still.get(bot.id);
+        if (row.launch?.status === "busy" || last?.epoch !== epoch) { still.set(bot.id, { epoch, at: time }); continue; }
+        if (time - last.at < EXTENSIONS_QUIET_MS) continue;
+        const lines = await device.screen(host, bot.session).catch(() => null);
+        if (!lines || screenAsks(lines)) continue;
+        reloaded.set(bot.id, time);
+        try { await begin(bot, view.output, lastConversation(bot), null); changed(); }
+        catch (error) { log(`PzzaCode agent: could not open a bot's conversation again for its new extensions (${error.message})`); }
+      }
+    }));
+  }
+
   async function advance() {
     collectDue();
     await lookAfterMoves();
     await closeLeft();
     await lookAfterPrompts();
+    lookAtExtensions();
+    await loadExtensions();
     const work = [];
     for (const bot of state.bots) {
       const active = activeRun(bot.id);
@@ -1072,7 +1211,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   // ---------------------------------------------------------------- requests
 
-  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, browser: _browser, trusted: _trusted, move, ...bot }) => ({ ...bot, waits: bot.home && !bot.away ? holdUp(botOf(bot.id)) : null, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : null) });
+  const publicBot = ({ renew: _renew, untold: _untold, retell: _retell, left: _left, browser: _browser, trusted: _trusted, extensions: _extensions, handed: _handed, remark, move, ...bot }) => ({ ...bot, waits: bot.home && !bot.away ? holdUp(botOf(bot.id)) : null, setup: setups.get(bot.id) ?? (move ? { state: "copying", note: null } : remark ? { state: "remark", note: remark } : null) });
   // The list is sent again on every change, so a run's screen is asked for on its own (/bots/output).
   const publicRun = ({ unsent: _unsent, sentAt: _sentAt, sawAgent: _sawAgent, sawBusy: _sawBusy, reopened: _reopened, tail, reply, before: _before, ...run }) => ({ ...run, output: tail.length > 0 || reply !== null });
   const outputOf = (id) => state.runs.find(run => run.id === id)?.tail ?? [];
@@ -1083,18 +1222,18 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
 
   const handlers = {
     "/bots/save": (body) => {
-      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "reads", "home", "trusted"]);
+      onlyKeys(body, ["id", "name", "agent", "host", "cwd", "brief", "memory", "mascot", "color", "files", "declined", "reads", "home", "trusted"]);
       // Said by the app's own form, where the user picks the folder. Anyone else
       // who makes a bot or points it at another folder leaves the question to them.
       if (body.trusted !== undefined && typeof body.trusted !== "boolean") throw new BotError("Invalid bot request.");
       // Left out, the files it takes along and where it lives stay as they are.
       const before = botOf(body.id);
-      const fields = readFields({ ...body, files: body.files ?? before?.files, reads: body.reads ?? before?.reads, home: body.home ?? (before && before.host === body.host ? before.home : "") });
+      const fields = readFields({ ...body, files: body.files ?? before?.files, declined: body.declined ?? before?.declined, reads: body.reads ?? before?.reads, home: body.home ?? (before && before.host === body.host ? before.home : "") });
       const twin = state.bots.find(bot => bot.id !== body.id && bot.name.toLowerCase() === fields.name.toLowerCase());
       if (twin) throw new BotError(`There is already a bot called ${twin.name}.`, 409);
       if (body.id === undefined) {
         if (state.bots.length >= BOT_LIMITS.bots) throw new BotError(`You can have at most ${BOT_LIMITS.bots} bots.`, 409);
-        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, left: [], move: fields.host ? { from: null } : null, away: false, browser: false, trusted: body.trusted === true };
+        const bot = { id: crypto.randomUUID(), ...freeLook(state.bots, random), ...fields, paused: false, createdAt: now(), session: null, conversation: null, renew: false, untold: false, retell: false, handed: null, remark: null, left: [], move: fields.host ? { from: null } : null, away: false, browser: false, trusted: body.trusted === true };
         state.bots.push(bot);
         changed();
         if (bot.move) void tick();
@@ -1108,7 +1247,8 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       if (moved || (others && fields.host)) {
         carries.get(bot.id)?.stop();
         setups.delete(bot.id);
-        bot.move = { from: bot.move?.from ?? (moved && takesFiles(bot) ? { host: bot.host, files: carriedFiles(bot) } : null) };
+        // While it is not ready yet, all it had is still on the device before.
+        bot.move = { from: bot.move?.from ?? (moved ? { host: bot.host, files: takesFiles(bot) ? carriedFiles(bot) : [], cwd: bot.cwd, agent: bot.agent, conversation: bot.memory === "keep" ? talkOf(bot) : null, session: bot.session } : null) };
         if (!fields.host && !bot.move.from) bot.move = null;
       }
       const placed = moved || fields.cwd !== bot.cwd;
@@ -1117,7 +1257,7 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
       // a conversation belongs to its agent, account and folder.
       if (elsewhere || fields.agent.mode !== bot.agent.mode || fields.brief !== bot.brief || fields.reads.join("\n") !== bot.reads.join("\n")) bot.renew = bot.session !== null;
       if (moved && bot.session) bot.left.push({ host: bot.host, session: bot.session, since: now() });
-      Object.assign(bot, fields, elsewhere ? { conversation: null } : {}, moved ? { session: null, renew: false } : {}, { trusted: body.trusted ?? (bot.trusted && !placed) });
+      Object.assign(bot, fields, elsewhere ? { conversation: null, handed: null } : {}, moved ? { session: null, renew: false, remark: null } : {}, { trusted: body.trusted ?? (bot.trusted && !placed) });
       if (body.trusted) { shut.delete(bot.id); goOn(bot); }
       changed();
       if (bot.move) void tick();
@@ -1126,13 +1266,14 @@ export function createBots({ store = createBotStore(), device = DEVICE, now = Da
     "/bots/open": (body) => {
       onlyKeys(body, ["id"]);
       const bot = requireBot(body.id);
-      if (carries.has(bot.id) && setups.get(bot.id)?.state !== "opening") throw new BotError(`The files of ${bot.name} are still being copied. Try again in a moment.`, 409);
+      if (carries.has(bot.id) && setups.get(bot.id)?.state !== "opening") throw new BotError(`${bot.name} is still getting ready on its device. Try again in a moment.`, 409);
       return openSession(bot.id);
     },
     /** Tries a move that failed again. */
     "/bots/setup": (body) => {
       onlyKeys(body, ["id"]);
       const bot = requireBot(body.id);
+      if (bot.remark) { bot.remark = null; changed(); }
       if (setups.get(bot.id)?.state === "failed") setUp(bot, null);
       if (bot.move) void tick();
       else if (takesFiles(bot) && !carries.has(bot.id)) carry(bot, signal => fetchBack(bot, signal));

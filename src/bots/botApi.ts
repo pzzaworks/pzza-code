@@ -23,11 +23,13 @@ export interface BotFields {
   memory: "keep" | "fresh";
   /** What it takes along to another device, as "~/…" on this one. */
   files: string[];
+  /** Files its texts name that the user does not want offered. */
+  declined: string[];
   /** What goes with its system prompt, as "~/…" on this device. */
   reads: string[];
 }
-/** How a bot gets ready on the device it moved to; null once it is. offline: the device it lives on does not answer. */
-export interface BotSetup { state: "copying" | "opening" | "asks" | "failed" | "offline"; note: string | null }
+/** How a bot gets ready on the device it moved to; null once it is. remark: it is, and note says what it left behind. offline: the device it lives on does not answer. */
+export interface BotSetup { state: "copying" | "folder" | "extensions" | "memory" | "opening" | "asks" | "failed" | "remark" | "offline"; note: string | null }
 export interface BotFile { path: string; kb: number | null; folder: boolean; /** It is not there any more. */ gone: boolean }
 export interface Bot extends BotFields {
   id: string;
@@ -62,17 +64,17 @@ const time = (value: unknown): number | null => (typeof value === "number" && Nu
 const list = <T,>(value: unknown, read: (item: Record<string, unknown>) => T | null): T[] =>
   Array.isArray(value) ? value.flatMap((item: unknown) => { const row = isRecord(item) ? read(item) : null; return row ? [row] : []; }) : [];
 
-const SETUPS: readonly BotSetup["state"][] = ["copying", "opening", "asks", "failed", "offline"];
+const SETUPS: readonly BotSetup["state"][] = ["copying", "folder", "extensions", "memory", "opening", "asks", "failed", "remark", "offline"];
 function readSetup(value: unknown): BotSetup | null {
   const state = isRecord(value) ? SETUPS.find((item) => item === value.state) : undefined;
   return isRecord(value) && state ? { state, note: isString(value.note) ? value.note : null } : null;
 }
 function readBot(row: Record<string, unknown>): Bot | null {
-  const { id, name, mascot, color, agent, host, home, cwd, brief, memory, files, reads, paused, createdAt, session, setup, waits } = row;
+  const { id, name, mascot, color, agent, host, home, cwd, brief, memory, files, declined, reads, paused, createdAt, session, setup, waits } = row;
   const definition = isRecord(agent) ? sessionAgent(agent.id) : undefined;
   if (!isString(id) || !isString(name) || !isRecord(agent) || !definition || !isString(agent.mode) || !isString(host) || !isString(cwd) || !isString(brief)) return null;
   return {
-    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, home: isString(home) ? home : "", waits: isString(waits) ? waits : null, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], reads: Array.isArray(reads) ? reads.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
+    id, name, mascot: isBotMascot(mascot) ? mascot : "agent", color: isMascotColor(color) ? color : null, host, home: isString(home) ? home : "", waits: isString(waits) ? waits : null, cwd, brief, memory: memory === "fresh" ? "fresh" : "keep", files: Array.isArray(files) ? files.filter(isString) : [], declined: Array.isArray(declined) ? declined.filter(isString) : [], reads: Array.isArray(reads) ? reads.filter(isString) : [], setup: readSetup(setup), paused: paused === true, createdAt: time(createdAt) ?? 0,
     session: isString(session) ? session : null, agent: { id: definition.id, mode: agent.mode, ...(isString(agent.account) ? { account: agent.account } : {}) },
   };
 }

@@ -11,13 +11,6 @@
 
 /* Turned around: it opens at its end, and stays there while lines are added. */
 .bot-chat { flex: 1; display: flex; flex-direction: column-reverse; min-height: 0; overflow-y: auto; -webkit-mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 20px), transparent); }
-/* Before the first word the two are one thing in the middle: the bot standing on the box you write to it in. */
-.bot-page:has(> .bot-chat .bot-chat-empty) > .bot-chat { flex: 0 1 auto; margin-top: auto; }
-.bot-page:has(> .bot-chat .bot-chat-empty) > .bot-write { margin-bottom: auto; padding-bottom: 44px; }
-.bot-chat .bot-chat-lines:has(> .bot-chat-empty) { padding-bottom: 0; }
-.bot-chat .bot-chat-empty { padding: 0; }
-.bot-chat .bot-chat-empty h3 { margin: 0; letter-spacing: -0.01em; }
-.bot-chat .bot-chat-empty > :first-child { order: 1; margin: 22px 0 -5px; }
 .bot-chat-lines { flex: 1 0 auto; display: flex; flex-direction: column; gap: 22px; box-sizing: border-box; width: min(760px, 100%); margin: 0 auto; padding: 22px 28px calc(var(--write-height, 0px) + 26px); font-size: var(--fs-lg); line-height: 1.6; }
 /* A short conversation stands at the box, as a new message will. */
 .bot-chat-lines > :first-child { margin-top: auto; }
@@ -72,7 +65,7 @@
 
 .bot-write { flex: 0 0 auto; box-sizing: border-box; width: min(760px, 100%); margin: 0 auto; padding: 0 28px 20px; }
 /* It floats over the end of the conversation, which scrolls on behind it: BotPage keeps that much room free. */
-.bot-page:not(:has(> .bot-chat .bot-chat-empty)) > .bot-write { position: absolute; inset: auto 0 0; z-index: 1; pointer-events: none; }
+.bot-page > .bot-write { position: absolute; inset: auto 0 0; z-index: 1; pointer-events: none; }
 .bot-page > .bot-write > * { pointer-events: auto; }
 .bot-write-note { margin: 0 0 8px; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
 .bot-write-box { position: relative; isolation: isolate; display: flex; align-items: flex-end; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); transition: border-color 0.12s; }

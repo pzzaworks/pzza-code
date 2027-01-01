@@ -74,7 +74,7 @@ export function BotPage({ bot, draft, inputRef: input }: { bot: Bot; draft?: Bot
     return () => observer.disconnect();
   }, []);
   // Only a message takes files: a job can run long after the copies on its device are gone.
-  const attaches = !later && !bot.setup && !bot.waits;
+  const attaches = !later && (!bot.setup || bot.setup.state === "remark") && !bot.waits;
   const files = usePromptFiles({ id: bot.id, box, enabled: attaches && !sending, onProblem: (problem) => { if (problem) void act(() => Promise.reject(new Error(problem))); } });
 
   const reset = (mode: "now" | "later") => { setPrompt(""); setPlan({ ...planFrom(undefined), mode }); setEditing(null); };
@@ -142,7 +142,7 @@ export function BotPage({ bot, draft, inputRef: input }: { bot: Bot; draft?: Bot
           <h2>{bot.name}</h2>
           <p role="status" className={active?.state === "waiting" ? "is-waiting" : ""}>{status}</p>
         </div>
-        <Segmented size="sm" value={tab} options={[{ value: "chat", label: "Chat" }, { value: "jobs", label: jobs.length ? `Jobs ${jobs.length}` : "Jobs" }]} onChange={show} ariaLabel="Its chat or its jobs" />
+        <Segmented value={tab} options={[{ value: "chat", label: "Chat" }, { value: "jobs", label: jobs.length ? `Jobs ${jobs.length}` : "Jobs" }]} onChange={show} ariaLabel="Its chat or its jobs" />
         {reachable ? (
           <button type="button" className="icon-btn" aria-label={telegramChat ? `${bot.name} on Telegram` : `Connect ${bot.name} to Telegram`} title={!telegramChat ? `Give ${bot.name} a chat on Telegram` : telegramChat.problem ?? `Open @${telegramChat.username} in Telegram`} onClick={() => void telegram()}><TelegramMark size={16} /></button>
         ) : null}
@@ -156,7 +156,7 @@ export function BotPage({ bot, draft, inputRef: input }: { bot: Bot; draft?: Bot
 
       {tab === "chat" ? (
         <BotChat bot={bot} runs={runs} jobs={jobs} active={active} now={now} scroller={scroller} onOpen={() => void open()}>
-          {bot.waits && !bot.setup ? <MovingIn bot={bot} /> : null}
+          {bot.waits && (!bot.setup || bot.setup.state === "remark") ? <MovingIn bot={bot} /> : null}
           {bot.setup && (!active || bot.setup.state === "offline") ? <Setup bot={bot} onOpen={() => void open()} onRetry={() => void act(() => retryBotSetup(bot.id))} /> : null}
         </BotChat>
       ) : <BotJobs bot={bot} jobs={jobs} now={now} editing={editing} onEdit={edit} onRun={() => show("chat")} onRemoved={(id) => { if (id === editing) reset("later"); }} />}
@@ -208,15 +208,18 @@ function Setup({ bot, onOpen, onRetry }: { bot: Bot; onOpen: () => void; onRetry
   const { state, note } = bot.setup;
   const device = bot.host ? deviceNameFor(devices, bot.host) : "this device";
   const words = state === "copying" ? (bot.host ? `Copying its files to ${device}. Its jobs wait until they are there.` : "Bringing back what it changed on its last device.")
+    : state === "folder" ? `Bringing the folder it works in to ${device}.`
+    : state === "extensions" ? `Bringing its plugins, skills and MCP servers to ${device}.`
+    : state === "memory" ? `Bringing its conversation to ${device}.`
     : state === "opening" ? `Starting it on ${device}.`
     : state === "asks" ? `Its agent has a question on ${device} before it can work there.`
     : state === "offline" ? `${device} does not answer. This is how things were when it last did; the bot goes on there by itself.`
     : note ?? `It could not get ready on ${device}.`;
   return (
     <section className="bot-setup" role="status" aria-label={`${bot.name} on ${device}`}>
-      <StatusDot tone={RUN_TONE[state === "failed" || state === "offline" ? "failed" : state === "asks" ? "waiting" : "working"]} live={state === "copying" || state === "opening"} />
+      <StatusDot tone={RUN_TONE[state === "failed" || state === "offline" ? "failed" : state === "asks" || state === "remark" ? "waiting" : "working"]} live={state !== "asks" && state !== "failed" && state !== "remark" && state !== "offline"} />
       <p>{words}</p>
-      {state === "asks" ? <button type="button" className="btn btn-sm btn-accent" onClick={onOpen}>Answer</button> : state === "failed" || state === "offline" ? <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button> : null}
+      {state === "asks" ? <button type="button" className="btn btn-sm btn-accent" onClick={onOpen}>Answer</button> : state === "failed" || state === "offline" ? <button type="button" className="btn btn-sm" onClick={onRetry}>Try again</button> : state === "remark" ? <button type="button" className="btn btn-sm" onClick={onRetry}>Got it</button> : null}
     </section>
   );
 }

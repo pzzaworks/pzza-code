@@ -173,8 +173,8 @@ const TITLE_ROOM = 104;
 const DEVICE_ICON_WIDTH = 22;
 const DEVICE_FRAME = 31;
 const DEVICE_MAX_WIDTH = 120;
-const ACTION_WIDTH = 25; // a 24px button and the 1px gap after it
-const GROUP_GAP = 9; // the divider margin before each group's first button
+const ACTION_WIDTH = 28; // a 24px button and the 4px gap after it (--row-gap)
+const GROUP_GAP = 6; // the divider margin before each group's first button
 
 // The buttons' width in a row, with the "…" button (in the view group) when some moved into it.
 function actionsWidth(ids: readonly HeaderAction[], more: boolean): number {

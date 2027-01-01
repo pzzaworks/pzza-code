@@ -88,9 +88,9 @@ function world({ screen = CLAUDE, deaf = 0, saved = { bots: [], jobs: [], runs: 
         else throw new Error(`pressed ${key} on the wrong option`);
       }
     },
-    interrupt: async () => {}, conversation: async () => { throw new Error("no store"); },
+    interrupt: async () => {}, extensions: async (_host, list) => Object.fromEntries(list.map(bot => [bot.id, "one"])), conversation: async () => { throw new Error("no store"); },
   };
-  const bots = createBots({ store: { load: () => saved, save: () => {} }, device, now: () => Date.now() + state.skew, log: () => {}, browserHere: () => true, settleScreen: async () => {}, pause: () => new Promise(resolve => setImmediate(resolve)) });
+  const bots = createBots({ store: { load: () => saved, save: () => {} }, device, around: { folder: async () => null, extensions: async () => ({ keyed: [], failed: [] }), memory: async () => null }, now: () => Date.now() + state.skew, log: () => {}, browserHere: () => true, settleScreen: async () => {}, pause: () => new Promise(resolve => setImmediate(resolve)) });
   const add = (extra) => bots.handle("/bots/save", { name: "Nightwatch", agent: { id: "claude", mode: "default" }, cwd: FOLDER, memory: "keep", ...extra }).id;
   const quiet = async () => { for (let turn = 0; turn < 200; turn++) await new Promise(resolve => setImmediate(resolve)); };
   return { bots, state, add, quiet, saved };
@@ -140,6 +140,7 @@ test("another account or agent in the same folder keeps the pick, another device
     const { bots, state, add, quiet } = world();
     const id = add({ trusted: true });
     bots.handle("/bots/save", { id, name: "Nightwatch", agent: { id: "claude", mode: "default" }, host: "", cwd: FOLDER, memory: "keep", ...fields });
+    await quiet();
     await bots.handle("/bots/open", { id });
     await quiet();
     return state.pressed;

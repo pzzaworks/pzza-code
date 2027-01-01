@@ -237,7 +237,7 @@ export function BotsWindow() {
                   <h2>{NAME}</h2>
                   <p className={stage === "asks" ? "is-waiting" : ""}>{now.status}</p>
                 </div>
-                <div className="segmented segmented-sm" role="radiogroup" aria-label="Its chat or its jobs">
+                <div className="segmented" role="radiogroup" aria-label="Its chat or its jobs">
                   <button type="button" role="radio" aria-checked="true" className="segmented-option segmented-on">
                     Chat
                   </button>

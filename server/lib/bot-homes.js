@@ -230,7 +230,7 @@ export function createBotHomes({ bots, telegram, store = createHomeStore(), requ
         if (rows(there, "bots").some(item => item.id === bot.id && !item.host && !item.away)) await drop(bot.id);
         else await keep(bot.id);
         changed();
-      } else if (!bot.waits && !bot.setup && now() - (failed.get(bot.id)?.at ?? -Infinity) > RETRY_MS) await moveOut(bot, bot.home);
+      } else if (!bot.waits && (!bot.setup || bot.setup.state === "remark") && now() - (failed.get(bot.id)?.at ?? -Infinity) > RETRY_MS) await moveOut(bot, bot.home);
     }
     const here = hereById();
     for (const [host, home] of [...homes]) {
@@ -263,10 +263,11 @@ export function createBotHomes({ bots, telegram, store = createHomeStore(), requ
       return bots.handle("/bots/save", { ...body, home: body.home ?? "" });
     }
     const before = homes.get(lives).list.bots.find(bot => bot.id === body.id);
-    const { home: _home, reads: _reads, ...fields } = body;
+    const { home: _home, reads: _reads, declined: _declined, ...fields } = body;
     // Under "~" before they are sent: that device's home folder has another name.
     if (body.files !== undefined) fields.files = readBotFiles(body.files);
     // Left out when there never were any, which a device not updated yet takes too.
+    if (body.declined?.length || before?.declined?.length) fields.declined = readBotFiles(body.declined ?? before.declined);
     if (body.reads?.length || before?.reads?.length) fields.reads = readBotReads(body.reads ?? before.reads);
     const saved = await pass(lives, "/bots/save", { ...fields, host: "", cwd: portable(body.cwd), brief: portable(body.brief) });
     const there = before ? carriedFiles(before) : [];

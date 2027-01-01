@@ -4,7 +4,8 @@ import { pendingForNotice, usePermissionPrompts } from "../state/permissionPromp
 import { requestDesktopAlerts } from "../desktopNotifications";
 import { Select } from "../ui/Select";
 import { ScrollMore } from "../ui/ScrollMore";
-import { useEffect, useRef, useState } from "react";
+import { useMoreBelow } from "../ui/useScrollEdges";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useNotifications, NOTIFICATION_EVENTS, NOTIFICATION_EVENT_CATEGORIES, type NotificationEvent, type Notice, type NotificationCategory } from "../state/notifications";
 import { Dropdown } from "../ui/Dropdown";
 import { NoticeRow } from "./NoticeRow";
@@ -21,9 +22,9 @@ function latestOfTile(items: readonly Notice[]): ReadonlySet<string> {
   return latest;
 }
 
-function Rows({ items, readOnly = false, openDetails, onOpened }: { items: readonly Notice[]; readOnly?: boolean; openDetails?: () => void; onOpened?: () => void }) {
+function Rows({ list, items, readOnly = false, openDetails, onOpened }: { list?: RefObject<HTMLDivElement>; items: readonly Notice[]; readOnly?: boolean; openDetails?: () => void; onOpened?: () => void }) {
   const latest = latestOfTile(useNotifications(state => state.items));
-  return <div className="notification-list">{items.length
+  return <div ref={list} className="notification-list">{items.length
     ? items.map(item => <NoticeRow key={item.id} item={item} readOnly={readOnly} latest={latest.has(item.id)} openDetails={openDetails} onOpened={onOpened} />)
     : <p className="set-note">You’re all caught up. New activity will appear here.</p>}</div>;
 }
@@ -31,13 +32,15 @@ function Rows({ items, readOnly = false, openDetails, onOpened }: { items: reado
 export function LatestNotifications({ viewAll, close }: { viewAll(): void; close?: () => void }) {
   const items = useNotifications(state => state.items);
   const pending = usePermissionPrompts(state => state.pending);
+  const list = useRef<HTMLDivElement>(null);
+  useMoreBelow(list);
   // Prompts still waiting stay on top, however much activity came after them.
   const waiting = items.filter(item => item.action?.kind === "permission" && pendingForNotice({ pending }, item.target?.tileId, item.action.promptId));
   const shown = [...waiting, ...items.filter(item => !waiting.includes(item))].slice(0, Math.max(5, waiting.length));
   return <div className="menu-body latest-notifications"><div className="notification-actions menu-head"><span className="menu-head-title">Notifications</span>
     {waiting.length ? <span className="perm-waiting-count" role="status"><ShieldQuestion size={12} aria-hidden="true" />{waiting.length} waiting for you</span> : null}
     <button className="btn btn-sm" disabled={!items.some(item => !item.read)} onClick={() => useNotifications.getState().read()}>Mark all read</button></div>
-    <Rows items={shown} openDetails={viewAll} onOpened={close} /><button className="btn" onClick={viewAll}>View all notifications</button></div>;
+    <Rows list={list} items={shown} openDetails={viewAll} onOpened={close} /><button className="btn" onClick={viewAll}>View all notifications</button></div>;
 }
 // Compact count for badges: exact up to nine, then "9+" so the chip keeps its width.
 export function countLabel(count: number): string {

@@ -51,12 +51,12 @@ function setup({ on = ["Nightwatch"], crew = null, ...options } = {}) {
     output: async () => [...world.sessions].map(([session, item]) => ({ session, window: 0, activity: item.epoch, command: "claude" })),
     paste: async (_host, name, text) => { world.pasted.push([name, text]); },
     screen: async (_host, name) => { if (world.unreadableAfter !== undefined && world.unreadableAfter-- <= 0) throw new Error("Could not reach the bot's session on this device."); return world.sessions.get(name).screen; },
-    interrupt: async () => {},
+    interrupt: async () => {}, extensions: async (_host, list) => Object.fromEntries(list.map(bot => [bot.id, "one"])),
     press: async (_host, name, keys) => { world.pressed.push(...keys); world.onPress(world.sessions.get(name), keys); },
   };
   const clock = { now: Date.now() };
   let telegram;
-  const bots = createBots({ store: { load: () => ({ bots: [], jobs: [], runs: [] }), save: () => {} }, device, now: () => clock.now, log: () => {}, onNews: (item) => telegram.news(item), onGone: (bot) => void telegram.disconnect({ bot }), settleScreen: async () => {} });
+  const bots = createBots({ store: { load: () => ({ bots: [], jobs: [], runs: [] }), save: () => {} }, device, around: { folder: async () => null, extensions: async () => ({ keyed: [], failed: [] }), memory: async () => null }, now: () => clock.now, log: () => {}, onNews: (item) => telegram.news(item), onGone: (bot) => void telegram.disconnect({ bot }), settleScreen: async () => {} });
   const phone = fakeTelegram(), second = fakeTelegram(OTHER, "scribe_bot");
   const ids = {};
   const add = (name) => (ids[name] = bots.handle("/bots/save", { name, agent: { id: "claude", mode: "default" }, cwd: "/work", memory: "keep" }).id);

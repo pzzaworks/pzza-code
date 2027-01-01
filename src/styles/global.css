@@ -57,7 +57,7 @@
   /* Type scale, the only sizes text of the app takes: badges and counts, meta text, body and controls, section and
      dialog titles, page titles, and one display size for hero headings. */
   /* The edge of a field while it is typed in. */
-  --field-focus: color-mix(in srgb, var(--text) 45%, transparent);
+  --field-focus: color-mix(in srgb, var(--text) 24%, transparent);
   --fs-xs: 11px;
   --fs-sm: 12px;
   --fs-md: 13px;
@@ -66,6 +66,8 @@
   --fs-display: 20px;
   /* Corner radii. Hairline marks (meters, swatches, dividers) keep 1-3px. */
   --r-xs: 4px;
+  /* Between two rows or buttons that light up, in every list, menu and toolbar. */
+  --row-gap: 4px;
   --r-md: 10px;
   --r-pill: 999px;
   color-scheme: dark;
@@ -167,12 +169,12 @@ button {
 .topbar-tools-wrap {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--row-gap);
 }
 .topbar-tools {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--row-gap);
 }
 .topbar-tools > .menu-wrap:has(> .dropdown-label-btn) {
   margin-left: 6px;
@@ -297,7 +299,7 @@ button {
   bottom: 0;
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--row-gap);
 }
 /* Only the tabs scroll; the + button sits after this wrapper so it never
    scrolls out of reach when there are many workspaces. */
@@ -308,7 +310,7 @@ button {
   min-width: 0;
   display: flex;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--row-gap);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -418,7 +420,6 @@ button {
 }
 .icon-search:focus-within {
   border-color: var(--field-focus);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 .icon-search-glyph {
   color: var(--muted);
@@ -613,7 +614,7 @@ button {
   font-size: var(--fs-md);
 }
 .cselect-search input::placeholder { color: var(--muted); }
-.cselect-group + .cselect-group, .cselect-item + .cselect-group, .cselect-group + .cselect-item { margin-top: 4px; }
+:is(.cselect-group, .cselect-item) + :is(.cselect-group, .cselect-item) { margin-top: var(--row-gap); }
 .cselect-group-label {
   position: sticky;
   top: 0;
@@ -774,7 +775,7 @@ button {
   opacity: 0.6;
 }
 .menu-item + .menu-item {
-  margin-top: 2px;
+  margin-top: var(--row-gap);
 }
 .menu-item:hover {
   background: var(--surface-alt);
@@ -925,7 +926,7 @@ button {
   gap: 8px;
   width: 100%;
   padding: 8px 10px 8px 12px;
-  margin-bottom: 2px;
+  margin-bottom: var(--row-gap);
   border: none;
   border-radius: var(--r-md);
   background: transparent;
@@ -1231,7 +1232,8 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
   align-items: center;
   gap: 7px;
   width: 100%;
-  padding: 5px 8px;
+  margin-bottom: var(--row-gap);
+  padding: 4px 8px;
   border: none;
   background: transparent;
   color: var(--text);
@@ -1294,7 +1296,7 @@ html.is-resizing-y, html.is-resizing-y * { cursor: row-resize !important; user-s
 }
 .code-changes-switch {
   display: flex;
-  gap: 2px;
+  gap: var(--row-gap);
   flex: 0 0 auto;
   padding: 6px 6px 0;
 }
@@ -2324,7 +2326,7 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
 .broadcast-head .tile-btn { flex: 0 0 auto; width: 26px; height: 26px; }
 .broadcast-head .tile-btn.broadcast-agents { width: auto; gap: 5px; padding: 0 8px; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
 .broadcast-agents-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.broadcast-compose { display: flex; align-items: flex-end; gap: 2px; padding: 6px 6px 6px 8px; }
+.broadcast-compose { display: flex; align-items: flex-end; gap: var(--row-gap); padding: 6px 6px 6px 8px; }
 .broadcast-compose .tile-btn { flex: 0 0 auto; width: 30px; height: 30px; }
 .broadcast-compose .tile-btn svg { width: 15px; height: 15px; }
 /* A live mic shows its level bars beside the stop square, as in a tile header. */
@@ -2462,35 +2464,33 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
   align-items: center;
   gap: 6px;
 }
-/* A choice between a few options side by side: one button cut into parts, so it
-   has a button's height, edge and corner and the chosen part is filled. */
+/* A choice between a few options side by side: one button cut into parts, with
+   its edge and corner, and the chosen part is filled. Every one has this size. */
 :is(.segmented, .usage-seg, .settings-segment, .cp-segment, .code-diff-mode, .pj-filter) {
   display: inline-flex;
   box-sizing: border-box;
-  height: 30px;
+  height: 26px;
   overflow: hidden;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-md);
   background: transparent;
 }
-:is(.segmented-sm, .code-diff-mode, .pj-filter) { height: 26px; }
 :is(.segmented, .usage-seg, .settings-segment, .cp-segment, .code-diff-mode, .pj-filter) > * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: 550;
   white-space: nowrap;
   cursor: pointer;
 }
-:is(.segmented-sm, .code-diff-mode, .pj-filter) > * { padding: 0 9px; font-size: var(--fs-sm); }
 :is(.segmented, .usage-seg, .settings-segment, .cp-segment, .code-diff-mode, .pj-filter) > * + * { border-left: 1px solid var(--hairline-strong); }
 :is(.segmented, .usage-seg, .settings-segment, .cp-segment, .code-diff-mode, .pj-filter) > :hover { color: var(--text); }
 :is(.segmented, .usage-seg, .settings-segment, .cp-segment, .code-diff-mode, .pj-filter) > :is(.on, .segmented-on, [aria-pressed="true"]) { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text); }
@@ -3231,7 +3231,6 @@ button.tile-strip-shared:disabled { cursor: default; opacity: 0.7; }
 }
 .sw-field input:focus {
   border-color: var(--field-focus);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 .sw-field-row {
   display: flex;
@@ -3691,7 +3690,7 @@ html.is-tile-detaching body::after {
 .tile-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: var(--row-gap);
   flex: 0 0 auto;
   margin-left: 6px;
 }
@@ -3702,7 +3701,7 @@ html.is-tile-detaching body::after {
    split by a short divider before each group's first shown button. */
 .tile-action-group-start {
   position: relative;
-  margin-left: 9px;
+  margin-left: 6px;
 }
 .tile-action-group-start::before {
   content: "";
@@ -3737,9 +3736,7 @@ html.is-tile-detaching body::after {
 }
 @container tile (max-width: 400px) {
   .tile-head { gap: 5px; padding: 0 5px 0 9px; }
-  .tile-actions { gap: 0; margin-left: 2px; }
-  .tile-action-group-start { margin-left: 7px; }
-  .tile-action-group-start::before { left: -4px; }
+  .tile-actions { margin-left: 2px; }
 }
 /* Only the very narrowest tiles, where even the buttons that stay do not fit beside the title, move the row under it. */
 @container tile (max-width: 240px) {
@@ -4017,7 +4014,7 @@ html.is-tile-detaching body::after {
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--row-gap);
   padding: 5px 6px 5px 10px;
   /* Fully opaque: terminal text must never ghost through the bar. */
   background: #141821;
@@ -4872,7 +4869,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .ws-sess-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--row-gap);
   max-height: 220px;
   overflow-y: auto;
 }
@@ -5017,7 +5014,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
    prompt when an agent is chosen), then compact pills for where and how. */
 .new-session-form { gap: 10px; padding-block: 0; }
 .ns-composer { display: flex; flex-direction: column; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--bg); transition: border-color 0.12s, box-shadow 0.12s; }
-.ns-composer:focus-within { border-color: var(--field-focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+.ns-composer:focus-within { border-color: var(--field-focus); }
 .ns-composer-line { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; }
 .new-session-form .ns-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text); font-size: var(--fs-md); }
 .new-session-form .ns-input:focus, .new-session-form .ns-input:focus-visible { outline: none; }
@@ -5133,7 +5130,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--row-gap);
 }
 .session-pick {
   display: flex;
@@ -5770,7 +5767,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 .fp-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--row-gap);
   height: min(48vh, 420px);
   overflow-y: auto;
   padding: 4px;
@@ -6078,7 +6075,7 @@ button.update-button-pending:hover { background: color-mix(in srgb, var(--text) 
 /* Reachable from other devices: kept first on the line, in the same quiet tone. */
 .port-meta > .port-net { flex-shrink: 0; }
 .port-meta > .port-meta-session { color: var(--text); opacity: 0.8; }
-.ports-box .port-actions { gap: 2px; }
+.ports-box .port-actions { gap: var(--row-gap); }
 .ports-filter { display: flex; align-items: center; gap: 7px; margin: 0 10px 8px; padding: 0 9px; height: 28px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); color: var(--muted); }
 .ports-filter:focus-within { border-color: var(--field-focus); }
 .ports-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); }
@@ -6594,7 +6591,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .cmdk-input::placeholder { color: var(--muted); }
 /* Ten 32px rows plus their group titles before the list scrolls. */
 .cmdk-list { flex: 1 1 auto; min-height: 0; max-height: 380px; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
-.cmdk-group + .cmdk-group { margin-top: 4px; }
+.cmdk-group + .cmdk-group, .cmdk-row + .cmdk-row { margin-top: var(--row-gap); }
 .cmdk-group-title { padding: 8px 10px 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .cmdk-row {
   display: flex;
@@ -6649,7 +6646,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .prompt-row-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .prompt-row-name { font-size: var(--fs-md); font-weight: 500; overflow-wrap: anywhere; }
 .prompt-row-text { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.prompt-row-actions { flex: 0 0 auto; display: flex; gap: 2px; }
+.prompt-row-actions { flex: 0 0 auto; display: flex; gap: var(--row-gap); }
 .prompt-row .prompt-form { flex: 1 1 auto; }
 .settings-hub-content .prompt-form { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .settings-hub-content .prompt-form .settings-actions { margin-top: 0; }

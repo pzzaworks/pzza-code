@@ -367,7 +367,7 @@ async function buildBrief(request, options, read = sourceConversation) {
     sourceLabel: label, conversationId, folder: request.folder, git: source.git,
     conversation, screen: source.screen, writtenAt: new Date().toISOString(),
   });
-  return { text, label, turns: conversation?.turns.filter((turn) => turn.role !== "gap").length ?? 0, transcript: !!conversation };
+  return { text, label, turns: conversation?.turns.filter((turn) => turn.role !== "gap").length ?? 0, transcript: !!conversation, screen: source.screen.trim() !== "" };
 }
 
 async function writeBrief(host, id, brief, { spawnImpl } = {}) {
@@ -380,6 +380,16 @@ async function writeBrief(host, id, brief, { spawnImpl } = {}) {
 }
 
 // ------------------------------------------------------------------ handoff
+
+/**
+ * Writes the handoff file of a session on another device and returns its path,
+ * null when nothing of the session could be read. Its work stays where it is.
+ */
+export async function carryBrief(body, { exec, spawnImpl, conversations = sourceConversation, id = randomBytes(8).toString("hex") } = {}) {
+  const request = validateHandoffRequest({ ...body, carry: "brief" });
+  const brief = await buildBrief(request, { exec, spawnImpl }, conversations);
+  return brief.transcript || brief.screen ? (await writeBrief(request.to, id, brief, { spawnImpl })).path : null;
+}
 
 const defaultAccount = (agent, home) => `${home}/${CARRY_AGENTS[agent].folder}`;
 

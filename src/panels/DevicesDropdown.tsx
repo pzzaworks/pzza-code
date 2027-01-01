@@ -78,7 +78,7 @@ export function DevicesDropdown({ settingsOpen, syncing, onSync, onOpenSettings,
         return <div className="devices-menu">
           <div className="devices-menu-head">
             <span className="devices-menu-title" id="devices-menu-title">{view === "ports" ? "Port manager" : "Devices"}</span>
-            <Segmented<View> ariaLabel="Devices menu view" size="sm" value={view} options={forwarded ? [VIEW_OPTIONS[0], { value: "ports", label: `Ports ${countLabel(forwarded)}` }] : VIEW_OPTIONS} onChange={setView} />
+            <Segmented<View> ariaLabel="Devices menu view" value={view} options={forwarded ? [VIEW_OPTIONS[0], { value: "ports", label: `Ports ${countLabel(forwarded)}` }] : VIEW_OPTIONS} onChange={setView} />
           </div>
           {view === "ports" ? <ErrorBoundary label="Port manager">
             <PortsMenu heading={false} active={isOpen && !settingsOpen} onLoadingChange={setPortsLoading} onOpenSettings={() => { leave(); onOpenSettings("ports"); }} />

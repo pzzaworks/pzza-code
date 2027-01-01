@@ -30,6 +30,7 @@
 .wn-list nav { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
 .wn-list button { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); text-align: left; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 48px; }
 .wn-list button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.wn-list button + button { margin-top: var(--row-gap); }
 .wn-list button[aria-current] { --muted: var(--selected-muted); background: color-mix(in srgb, var(--text) 10%, transparent); }
 .wn-list strong { font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.4; }
 .wn-list time { color: var(--muted); font-size: var(--fs-xs); line-height: 1.7; }

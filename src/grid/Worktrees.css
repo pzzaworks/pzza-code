@@ -115,6 +115,7 @@
   transition: background 0.12s;
   animation: as-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+.wtm-row + .wtm-row { margin-top: var(--row-gap); }
 .wtm-row:hover, .wtm-row:focus-within { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .wtm-row.is-current { box-shadow: inset 2px 0 0 var(--accent); }
 .wtm-row-icon { display: inline-flex; justify-content: center; color: var(--muted); }

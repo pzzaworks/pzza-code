@@ -47,7 +47,7 @@ export function BotsCalendar({ now }: { now: number }) {
         <button type="button" className="icon-btn" aria-label={`Previous ${span}`} title={`Previous ${span}`} disabled={!reachable(step(-1))} onClick={() => show(step(-1))}><ChevronLeft size={16} aria-hidden="true" /></button>
         <button type="button" className="icon-btn" aria-label={`Next ${span}`} title={`Next ${span}`} disabled={!reachable(step(1))} onClick={() => show(step(1))}><ChevronRight size={16} aria-hidden="true" /></button>
         {here ? null : <button type="button" className="bot-quick" onClick={() => setPicked(null)}>Today</button>}
-        <Segmented<Span> size="sm" value={span} options={SPANS} onChange={setSpan} ariaLabel="Show a day, a month or a year" />
+        <Segmented<Span> value={span} options={SPANS} onChange={setSpan} ariaLabel="Show a day, a month or a year" />
       </header>
       {span === "day" ? <Day key={day} day={day} today={today} now={now} />
         : span === "month" ? <Month day={day} today={today} onDay={(next) => { show(next); setSpan("day"); }} />

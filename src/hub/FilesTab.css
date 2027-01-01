@@ -2,7 +2,7 @@
 .fm { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; box-sizing: border-box; padding: 18px var(--dh-side, 18px) 18px; container-type: inline-size; font-size: var(--fs-md); }
 
 .fm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fm-roots { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.fm-roots { display: inline-flex; padding: 3px; gap: var(--row-gap); border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .fm-roots > button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); padding: 4px 9px; font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
 .fm-roots > button:hover { color: var(--text); }
 .fm-roots > button[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); }

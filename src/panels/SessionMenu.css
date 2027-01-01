@@ -15,7 +15,7 @@
 /* Where and how share one quiet shape: a label you can press, no frame until
    you do. A light theme fills its selects, which these are not meant to be. */
 :root .new-session-form :is(.ns-where, .ns-how) .cselect:not(:hover, .cselect-open) { background: transparent; }
-.ns-where, .ns-how { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.ns-where, .ns-how { display: flex; flex-wrap: wrap; align-items: center; gap: var(--row-gap); min-width: 0; }
 .ns-where { padding: 6px 8px 8px; }
 @media (min-width: 561px) { .new-session-form .ns-where { flex-wrap: nowrap; } .new-session-form .ns-where > :is(.cselect, .ns-pill-path) { flex: 0 1 auto; min-width: 48px; } }
 .ns-where .ns-agent { color: var(--text); font-weight: 550; }

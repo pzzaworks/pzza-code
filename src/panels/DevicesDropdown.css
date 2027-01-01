@@ -32,7 +32,7 @@
 .devices-meters .chart-meter-row { gap: 4px; }
 .devices-meters.is-stale { opacity: 0.45; }
 
-.devices-card-actions { display: flex; align-items: center; gap: 2px; margin: 0 -4px; }
+.devices-card-actions { display: flex; align-items: center; gap: var(--row-gap); margin: 0 -4px; }
 .devices-card-actions .icon-btn { width: 26px; height: 26px; }
 .devices-card-spacer { flex: 1 1 auto; }
 
@@ -46,7 +46,7 @@
 .devices-menu-tool:disabled { color: var(--muted); cursor: default; opacity: 0.6; }
 .devices-menu-tool > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.devices-menu-footer { display: flex; gap: 2px; padding-top: 6px; border-top: 1px solid var(--divider); }
+.devices-menu-footer { display: flex; gap: var(--row-gap); padding-top: 6px; border-top: 1px solid var(--divider); }
 .devices-menu-footer > .menu-item.menu-item { flex: 1 1 0; min-width: 0; padding: 0 6px; justify-content: center; gap: 7px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .devices-menu-footer > .menu-item:hover { color: var(--text); }
 

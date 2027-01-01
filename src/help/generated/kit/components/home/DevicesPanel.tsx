@@ -269,7 +269,7 @@ export function DevicesPanel({ initialView = "devices" }: { initialView?: Device
       <div className="devices-menu">
         <div className="devices-menu-head">
           <span className="devices-menu-title">{view === "ports" ? "Port manager" : "Devices"}</span>
-          <Segmented ariaLabel="Devices menu view" size="sm" value={view} options={options} onChange={setView} />
+          <Segmented ariaLabel="Devices menu view" value={view} options={options} onChange={setView} />
         </div>
         {view === "ports" ? <PortsMenu onForwardedChange={setForwarded} /> : <DeviceCards />}
       </div>

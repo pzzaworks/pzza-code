@@ -34,3 +34,24 @@ export function useScrollEdges(ref: RefObject<HTMLElement | null>, active = true
     };
   }, [ref, active]);
 }
+
+// A list that scrolls down carries data-more-below while there is more under
+// its lower edge, so CSS can let the last row fade out there.
+export function useMoreBelow(ref: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const list = ref.current;
+    if (!list) return;
+    const mark = () => list.toggleAttribute("data-more-below", list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+    mark();
+    list.addEventListener("scroll", mark, { passive: true });
+    const resize = new ResizeObserver(mark);
+    resize.observe(list);
+    const content = new MutationObserver(mark);
+    content.observe(list, { childList: true, subtree: true, characterData: true });
+    return () => {
+      resize.disconnect();
+      content.disconnect();
+      list.removeEventListener("scroll", mark);
+    };
+  }, [ref]);
+}

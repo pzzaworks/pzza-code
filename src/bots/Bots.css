@@ -36,7 +36,7 @@
 .bots-welcome .sw-stage p { max-width: 52ch; margin: 10px 0 20px; color: var(--text); font-size: var(--fs-lg); line-height: 1.5; text-wrap: pretty; }
 .bots-welcome > .bot-heading { margin: 16px 0 4px; padding: 0 24px; }
 .bot-recipes { margin: 0; padding: 0 12px 20px; list-style: none; }
-.bot-recipes li + li { border-top: 1px solid var(--divider); }
+.bot-recipes li + li { margin-top: var(--row-gap); padding-top: var(--row-gap); border-top: 1px solid var(--divider); }
 .bot-recipes button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .bot-recipes button:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .bot-recipes button > span:nth-child(2) { display: grid; flex: 1; gap: 2px; min-width: 0; font-size: var(--fs-md); }
@@ -136,7 +136,7 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 
 /* -------------------------------------------------------------- mascots */
 /* The whole crew in one row, and every color in one under it. */
-.mascot-picks { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; }
+.mascot-picks { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--row-gap); }
 .mascot-pick { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 46px; padding: 0; border: 1px solid transparent; border-radius: var(--r-md); background: transparent; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
 .mascot-choice { display: grid; gap: 14px; }
 .mascot-colors { display: grid; grid-template-columns: repeat(17, minmax(0, 24px)); justify-content: space-between; gap: 6px; }
@@ -149,6 +149,7 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 /* What it takes along, and how it gets ready on another device. */
 .bot-files { margin-bottom: 10px; }
 .bot-files > li { padding: 7px 0; }
+.bot-files-offered { margin: 16px 0 6px; }
 .bot-files .bot-line > :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-file-size { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .bot-setup { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); line-height: 1.45; }
@@ -193,7 +194,7 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-system:is(:focus, :focus-visible) { outline: none; }
 .bot-system-box .prompt-files { padding: 4px 12px; }
 .bot-system-box .is-gone { border-color: var(--warning); }
-.bot-system-foot { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px 6px; }
+.bot-system-foot { display: flex; flex-wrap: wrap; gap: var(--row-gap); padding: 4px 6px 6px; }
 .bot-system-foot .path-field { width: auto; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font-size: var(--fs-sm); }
 .bot-system-foot .path-field:hover { background: var(--hover); color: var(--text); }
 :is(.bot-lane, .bot-more, .bot-date, .bot-year-month, .bot-recipes button, button.bot-line, .bots-cast button, .mascot-pick, .bot-when, .bot-when-panel button:not([class]), .bot-note button):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
