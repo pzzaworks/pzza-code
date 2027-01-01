@@ -65,7 +65,7 @@ function _createMdxContent(props) {
       id: "sounds",
       children: "Sounds"
     }), "\n", _jsx(_components.p, {
-      children: "PzzaCode can be heard too: small, dull switches with a little depth under them, and a voice that says what happened. Both are on from the start."
+      children: "PzzaCode can be heard too: small, dull switches with a little depth under them. A voice can say what happened as well; it is off until you choose one."
     }), "\n", _jsxs(_components.table, {
       children: [_jsx(_components.thead, {
         children: _jsxs(_components.tr, {
@@ -133,7 +133,7 @@ function _createMdxContent(props) {
     }), "\n", _jsxs(_components.p, {
       children: ["In ", _jsx(_components.strong, {
         children: "Settings → Sounds"
-      }), " you can choose a woman's or a man's voice or turn it off, pick the language it speaks (English at first, or any other that dictation knows), listen to each sound, set the volume, and turn off single sounds or all of them. It is silent while you dictate and while alerts are paused."]
+      }), " you can listen to the voice, turn it on as a woman's or a man's, pick the language it speaks (English at first, or any other that dictation knows), listen to each sound, set the volume, and turn off single sounds or all of them. It is silent while you dictate and while alerts are paused."]
     }), "\n", _jsxs(_components.p, {
       children: ["For Claude Code's own modes and allow rules, see ", _jsx(_components.a, {
         href: "/docs/claude-code-permission-prompts",

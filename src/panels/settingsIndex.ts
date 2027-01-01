@@ -39,7 +39,7 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   ...general("dictation", "Dictation", [["Enable dictation", "voice speech microphone"], ["Push to talk", "voice key hold"], ["Stop after silence", "voice pause"]]),
   ...generalSections.map((item): SettingsEntry => ({ section: "general", page: item.id, label: item.label, where: "General", words: PAGE_WORDS[item.id] ?? "", row: false })),
   ...rows({ section: "notifications", page: "preferences" }, "Notifications", [["Enable notifications", "alerts history"], ["System alerts", "desktop banner"], ["Pause alerts", "mute silence do not disturb"], ["Include in activity", "categories events"]]),
-  ...rows({ section: "sounds" }, "Sounds", [["Play sounds", "audio effects volume mute silence agents working notifications"], ["PzzaCode opens", "sound launch startup"], ["While it works", "sound steps hooks edits commands"]]),
+  ...rows({ section: "sounds" }, "Sounds", [["Play sounds", "audio effects volume mute silence agents working notifications"], ["Voice", "spoken speech talk woman man listen language announce"], ["PzzaCode opens", "sound launch startup"], ["While it works", "sound steps hooks edits commands"]]),
   { section: "quick-chat", label: "Quick Chat", where: "Settings", words: "agent account device conversation", row: false },
   { section: "devices", label: "All devices", where: "Devices", words: "ssh server remote machine add host", row: false },
   { section: "sync", label: "Project sync", where: "Devices", words: "repositories git clone pull", row: false },

@@ -33,7 +33,7 @@ export type Picture =
   /** A real picture from src/whatsNew/images, by file name. */
   | { kind: "image"; file: string; alt: string };
 
-export interface Story { picture: Picture; title: string; text: string; open?: "bots" | "tasks" }
+export interface Story { picture: Picture; title: string; text: string; open?: "bots" | "tasks" | "voice" }
 export interface Written {
   version: string;
   /** Known from its commit for the newest releases. */
@@ -44,6 +44,22 @@ export interface Written {
 }
 
 export const WRITTEN: readonly Written[] = [
+  {
+    version: "0.3.39",
+    stories: [
+      {
+        title: "The voice waits for you", text: "Your agents keep their small sounds, but the voice that says what happened is off until you want it. Listen to it and turn it on in Settings, Sounds. Sound settings you already changed stay as they are.", open: "voice",
+        picture: { kind: "chat", with: { agent: "claude", name: "search", mood: "awake" }, lines: [
+          { from: "them", text: "All done. It's ready for you." },
+          { from: "them", text: "I need you for a second." },
+        ] },
+      },
+    ],
+    small: [
+      ["bot", "Help has a page about bots: making one, schedules, Telegram, and work that goes on while PzzaCode is closed"],
+      ["sparkle", "The pictures in Help show Tasks, Bots, Devices and Settings as they look now"],
+    ],
+  },
   {
     version: "0.3.38",
     stories: [
@@ -423,7 +439,7 @@ export const WRITTEN: readonly Written[] = [
     ],
   },
   {
-    version: "0.3.29",
+    version: "0.3.29", date: "2026-12-30",
     stories: [],
     small: [
       ["sparkle", "See what is new in pictures when PzzaCode opens after an update"],

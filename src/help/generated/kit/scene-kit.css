@@ -23,9 +23,18 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: 12px;
+  contain: layout;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(255 255 255 / 9%), 0 30px 80px -12px rgb(0 0 0 / 60%);
+}
+.pz-window::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(255 255 255 / 9%), 0 30px 80px -12px rgb(0 0 0 / 60%);
+  pointer-events: none;
 }
 .pz-lights {
   position: absolute;
@@ -116,6 +125,8 @@
   background: color-mix(in srgb, var(--accent) 86%, var(--text));
 }
 .pz .tile-btn.broadcast-send.is-pressed { background: color-mix(in srgb, var(--primary) 70%, transparent); }
+.pz .bot-question-options .btn.is-pressed { border-color: var(--muted); background: var(--surface-alt); }
+.pz .bot-send.is-pressed { opacity: 0.7; }
 
 /* New session: the loop types without taking the page's focus, so the
    composer shows the app's .ns-composer:focus-within ring from a class. */

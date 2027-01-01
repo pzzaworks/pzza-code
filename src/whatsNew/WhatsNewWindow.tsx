@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { useBotsUi } from "../bots/botStore";
+import { VOICES } from "../sound/soundRules";
+import { previewVoice } from "../sound/sounds";
 import { useTasksUi } from "../tasks/taskStore";
 import { Modal } from "../ui/Modal";
 import { Select } from "../ui/Select";
@@ -10,9 +12,11 @@ import { headlineOf, lineFor, pagesOf, wordsOf, type Release } from "./releaseLo
 import { useWhatsNew } from "./whatsNew";
 import "./WhatsNew.css";
 
+/** What a story leads to; one that `stays` is tried right here. */
 const TARGETS = {
-  bots: { label: "Open Bots", open: () => useBotsUi.getState().show() },
-  tasks: { label: "Open Tasks", open: () => useTasksUi.getState().show() },
+  bots: { label: "Open Bots", stays: false, open: () => useBotsUi.getState().show() },
+  tasks: { label: "Open Tasks", stays: false, open: () => useTasksUi.getState().show() },
+  voice: { label: "Hear the voice", stays: true, open: () => void previewVoice(VOICES[0]).catch(() => { /* No audio device. */ }) },
 };
 const dateOf = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -95,7 +99,7 @@ export function WhatsNewWindow({ releases, browse }: { releases: readonly Releas
             <button key={item.title} type="button" title={item.title} aria-label={item.title} aria-current={first + index === at ? "step" : undefined} onClick={() => setAt(first + index)} />
           ))}</nav> : null}
           <span className="wn-gap" />
-          {target ? <button type="button" className="btn btn-sm" onClick={() => { close(); target.open(); }}>{target.label}</button> : null}
+          {target ? <button type="button" className="btn btn-sm" onClick={() => { if (!target.stays) close(); target.open(); }}>{target.label}</button> : null}
           {at > 0 ? <button type="button" className="btn btn-sm" onClick={() => setAt(at - 1)}>Back</button> : null}
           <button type="button" ref={next} className="btn btn-sm btn-accent" onClick={() => (last ? close() : setAt(at + 1))}>{last ? "Done" : "Next"}</button>
         </footer>

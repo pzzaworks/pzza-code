@@ -107,6 +107,14 @@ function _createMdxContent(props) {
       }), _jsxs("tr", {
         children: [_jsx("td", {
           children: _jsx(Kbd, {
+            children: "⇧⌘B"
+          })
+        }), _jsx("td", {
+          children: "Show or hide Bots"
+        })]
+      }), _jsxs("tr", {
+        children: [_jsx("td", {
+          children: _jsx(Kbd, {
             children: "⌃⌥ ← → ↑ ↓"
           })
         }), _jsx("td", {

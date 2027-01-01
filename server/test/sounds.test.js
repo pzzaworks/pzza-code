@@ -25,9 +25,9 @@ function gate() {
 }
 
 test("sounds are on until someone turns them off, and broken settings fall back", () => {
-  assert.deepEqual(savedSoundPrefs(null), { on: true, volume: 80, off: [], voice: "woman", language: "en" });
-  assert.deepEqual(savedSoundPrefs("{nonsense"), { on: true, volume: 80, off: [], voice: "woman", language: "en" });
-  assert.deepEqual(savedSoundPrefs(JSON.stringify({ on: false, volume: 900, off: ["step", "piano"] })), { on: false, volume: 80, off: ["step"], voice: "woman", language: "en" });
+  assert.deepEqual(savedSoundPrefs(null), { on: true, volume: 80, off: [], voice: "off", language: "en" });
+  assert.deepEqual(savedSoundPrefs("{nonsense"), { on: true, volume: 80, off: [], voice: "off", language: "en" });
+  assert.deepEqual(savedSoundPrefs(JSON.stringify({ on: false, volume: 900, off: ["step", "piano"] })), { on: false, volume: 80, off: ["step"], voice: "off", language: "en" });
   assert.equal(soundOn({ on: true, volume: 80, off: ["step"] }, "step"), false);
   assert.equal(soundOn({ on: true, volume: 0, off: [] }, "done"), false);
   assert.equal(soundOn({ on: true, volume: 1, off: [] }, "done"), true);
@@ -141,7 +141,8 @@ test("every line is recorded by every voice in every language dictation knows", 
 test("a saved voice is kept, and an unknown one is the default", () => {
   assert.equal(savedSoundPrefs(JSON.stringify({ voice: "off" })).voice, "off");
   assert.equal(savedSoundPrefs(JSON.stringify({ voice: "man" })).voice, "man");
-  assert.equal(savedSoundPrefs(JSON.stringify({ voice: "robot" })).voice, "woman");
+  assert.equal(savedSoundPrefs(JSON.stringify({ voice: "woman" })).voice, "woman", "a voice chosen before it was off by default stays");
+  assert.equal(savedSoundPrefs(JSON.stringify({ voice: "robot" })).voice, "off");
   assert.equal(savedSoundPrefs(JSON.stringify({ language: "hi" })).language, "hi");
   assert.equal(savedSoundPrefs(JSON.stringify({ language: "xx" })).language, "en");
 });

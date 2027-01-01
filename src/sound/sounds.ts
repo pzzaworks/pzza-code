@@ -10,7 +10,7 @@ export interface SoundPrefs {
   volume: number;
   /** The kinds turned off one by one. */
   off: readonly SoundKind[];
-  /** Who says what happened, or nobody. */
+  /** Who says what happened, or nobody until someone wants to hear it. */
   voice: Voice | "off";
   /** The language it is said in. */
   language: SupportedLanguage;
@@ -19,7 +19,7 @@ const STORE_KEY = "pzza.sounds.v1";
 export const SOUND_VOLUME = 80;
 
 export function savedSoundPrefs(text: string | null): SoundPrefs {
-  const defaults: SoundPrefs = { on: true, volume: SOUND_VOLUME, off: [], voice: "woman", language: "en" };
+  const defaults: SoundPrefs = { on: true, volume: SOUND_VOLUME, off: [], voice: "off", language: "en" };
   try {
     const saved: unknown = JSON.parse(text ?? "null");
     if (!saved || typeof saved !== "object") return defaults;
@@ -79,9 +79,9 @@ const lastLine = new Map<SpokenKind, number>();
 let talking = false;
 let spokeAt = -Infinity;
 /** The recording for a kind, or nothing when it is not said: a sound never waits for, or fails with, its words. */
-async function words(kind: SoundKind): Promise<AudioBuffer | null> {
-  const { voice, language } = useSounds.getState();
-  if (voice === "off" || !isSpoken(kind)) return null;
+async function words(kind: SoundKind, voice: Voice): Promise<AudioBuffer | null> {
+  if (!isSpoken(kind)) return null;
+  const { language } = useSounds.getState();
   const line = nextLine(kind, lastLine.get(kind), Math.random());
   try {
     const clip = await recorded(`${voice}:${language}:${kind}:${line}`, () => import("./voiceClips").then(({ voiceClip }) => voiceClip(voice, language, kind, line)));
@@ -108,15 +108,15 @@ function openDevice(): { context: AudioContext; out: AudioNode } {
   return (device = { context, out: ceiling });
 }
 
-/** Plays one sound to its end, and says what it is about when `spoken`. */
-async function sound({ name, agent }: SoundRequest, spoken: boolean): Promise<void> {
+/** Plays one sound to its end, and has `voice` say what it is about. */
+async function sound({ name, agent }: SoundRequest, voice: Voice | "off"): Promise<void> {
   if (typeof AudioContext === "undefined") return;
-  const pitch = agentPitch(agent), kind = soundKind(name);
+  const pitch = agentPitch(agent), kind = soundKind(name), spoken = voice !== "off";
   if (spoken) talking = true;
   playing++;
   clearTimeout(resting);
   try {
-    const [buffer, clip] = await Promise.all([rendered(`${name}:${pitch}`, () => import("./synth").then(({ renderSound }) => renderSound(name, pitch))), spoken ? words(kind) : null]);
+    const [buffer, clip] = await Promise.all([rendered(`${name}:${pitch}`, () => import("./synth").then(({ renderSound }) => renderSound(name, pitch))), spoken ? words(kind, voice) : null]);
     const { context, out } = openDevice();
     if (context.state !== "running") await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, OPEN_MS))]);
     if (context.state !== "running") return;
@@ -142,7 +142,7 @@ async function sound({ name, agent }: SoundRequest, spoken: boolean): Promise<vo
 const play = (request: SoundRequest): void => {
   const kind = soundKind(request.name);
   if (!soundOn(useSounds.getState(), kind) || hushed()) return;
-  void sound(request, speaksNow(kind, talking, Date.now() - spokeAt)).catch(() => { /* No audio device: what it was about is still on screen. */ });
+  void sound(request, speaksNow(kind, talking, Date.now() - spokeAt) ? useSounds.getState().voice : "off").catch(() => { /* No audio device: what it was about is still on screen. */ });
 };
 const gate = createSoundGate({ play });
 
@@ -156,5 +156,7 @@ export const playOpening = (): void => play({ name: "open" });
 /** Plays a kind right away, as Settings lets people hear it; the steps follow each other. */
 export async function previewSound(kind: SoundKind): Promise<void> {
   const names: readonly SoundName[] = kind === "step" ? STEP_KINDS : [kind];
-  for (const name of names) await sound({ name }, !talking);
+  for (const name of names) await sound({ name }, talking ? "off" : useSounds.getState().voice);
 }
+/** Lets people hear a voice before, or right as, they choose it. */
+export const previewVoice = (voice: Voice): Promise<void> => sound({ name: "done" }, talking ? "off" : voice);

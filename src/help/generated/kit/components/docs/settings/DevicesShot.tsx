@@ -14,6 +14,8 @@ import { SettingsWindow } from "./SettingsWindow";
 /** The latest live stats sample the tile's meters show, in percent. */
 interface Stats {
   cpu: number;
+  /** The busiest GPU; a device without one shows no meter for it. */
+  gpu?: number;
   memory: number;
   disk: number;
 }
@@ -26,6 +28,8 @@ interface TileDevice {
   /** DEVICE_OS_LABELS for the detected system. */
   system: string;
   local: boolean;
+  /** The GPU's name, as its meter's label reads it. */
+  gpuName?: string;
   /** The main disk (mainDisk in the app) as the meter's accessible name reads it. */
   diskName: string;
   stats: Stats;
@@ -33,7 +37,7 @@ interface TileDevice {
 
 // The same two machines and readings as the Devices menu scene (home/DevicesPanel).
 const DEVICES: TileDevice[] = [
-  { name: "This Device", os: "mac", address: "Local", system: "macOS", local: true, diskName: "Macintosh HD", stats: { cpu: 18, memory: 63, disk: 48 } },
+  { name: "This Device", os: "mac", address: "Local", system: "macOS", local: true, gpuName: "Apple M4 Pro", diskName: "Macintosh HD", stats: { cpu: 18, gpu: 12, memory: 63, disk: 48 } },
   { name: "Devbox", os: "linux", address: "dev@devbox", system: "Linux", local: false, diskName: "/", stats: { cpu: 41, memory: 37, disk: 71 } },
 ];
 
@@ -96,8 +100,9 @@ function DeviceTile({ device }: { device: TileDevice }) {
         <i aria-hidden="true" />
         Online
       </span>
-      <div className="dv-meters ">
+      <div className={`dv-meters ${stats.gpu === undefined ? "" : "has-gpu"} `}>
         <Meter value={stats.cpu} label="CPU" title="CPU" />
+        {stats.gpu === undefined ? null : <Meter value={stats.gpu} label={device.gpuName ?? "GPU"} title="GPU" />}
         <Meter value={stats.memory} label="Memory" title="RAM" />
         <Meter value={stats.disk} label={`Disk ${device.diskName}`} title="Disk" />
       </div>

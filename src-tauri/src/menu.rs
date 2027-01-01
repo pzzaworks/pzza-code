@@ -192,6 +192,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                     &[
                         ("tasks", "Tasks"),
                         ("best-of-n", "Task modes"),
+                        ("bots", "Bots"),
                         ("quick-chat", "Quick Chat"),
                         ("agent-tools", "Agent automation"),
                         ("notifications", "Notifications"),

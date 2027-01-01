@@ -45,7 +45,7 @@ const MAX_MY_LANGUAGES = 6;
 // The demo's languages, main first.
 const MINE = ["en", "es"];
 /** Tall enough for the open list under its button. */
-const WINDOW = { width: SETTINGS_SIZE.width, height: 680 };
+const WINDOW = { width: SETTINGS_SIZE.width, height: 760 };
 /* What the visitor typed in the list's search. The open list is 320px tall,
    which leaves room for nine and a half of its 28px rows: unfiltered, the
    tenth would show cut in half. The query keeps the -ish languages, the

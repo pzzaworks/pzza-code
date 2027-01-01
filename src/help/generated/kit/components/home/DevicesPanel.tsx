@@ -27,6 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { DeviceIcon } from "../docs/settings/DeviceIcon";
+import { TerminalIcon } from "./TerminalIcon";
 import { Segmented } from "./AppUI";
 import { DEVBOX, PANEL, THIS_MAC } from "./Chrome";
 import { FORWARDED_COUNT, PortsMenu } from "./Panels";
@@ -41,6 +42,8 @@ const countLabel = (count: number) => (count > 9 ? "9+" : String(count));
 interface Sample {
   cpu: number;
   memory: number;
+  /** The busiest GPU (busiestGpu in the app); a device without one shows no meter for it. */
+  gpu?: number;
 }
 
 interface MenuDevice {
@@ -48,6 +51,8 @@ interface MenuDevice {
   os: "mac" | "linux";
   /** The card's second line: "This Mac" for this device, else user@host. */
   address: string;
+  /** The GPU's name, as its meter's label reads it. */
+  gpuName?: string;
   /** The main disk (mainDisk in the app): its label and how full it is. */
   disk: { label: string; percent: number };
   /** The hottest temperature sensor, with no high mark of its own (so 90 °C fills the bar). */
@@ -65,14 +70,15 @@ const DEVICES: MenuDevice[] = [
     name: THIS_MAC.name,
     os: THIS_MAC.os,
     address: "This Mac",
+    gpuName: "Apple M4 Pro",
     disk: { label: "Macintosh HD", percent: 48 },
     sensor: { label: "CPU", celsius: 52 },
     remoteDesktop: false,
     samples: [
-      { cpu: 18, memory: 63 },
-      { cpu: 27, memory: 64 },
-      { cpu: 22, memory: 64 },
-      { cpu: 15, memory: 63 },
+      { cpu: 18, memory: 63, gpu: 12 },
+      { cpu: 27, memory: 64, gpu: 21 },
+      { cpu: 22, memory: 64, gpu: 17 },
+      { cpu: 15, memory: 63, gpu: 9 },
     ],
   },
   {
@@ -110,12 +116,13 @@ interface MeterValue {
   danger?: number;
 }
 
-/** DevicesDropdown's meters(): CPU, RAM, Disk and Temp, in that order. */
+/** DevicesDropdown's meters(): CPU, GPU where there is one, RAM, Disk and Temp, in that order. */
 function meters(device: MenuDevice, sample: Sample): MeterValue[] {
   const limit = 90;
   const temp = Math.min(100, (device.sensor.celsius / limit) * 100);
   return [
     { label: "CPU", title: `CPU: ${sample.cpu}%`, percent: sample.cpu, text: `${sample.cpu}%` },
+    ...(sample.gpu === undefined ? [] : [{ label: "GPU", title: `${device.gpuName ?? "GPU"}: ${sample.gpu}%`, percent: sample.gpu, text: `${sample.gpu}%` }]),
     { label: "RAM", title: `Memory: ${sample.memory}% used`, percent: sample.memory, text: `${sample.memory}%` },
     { label: "Disk", title: `Disk ${device.disk.label}: ${device.disk.percent}% used`, percent: device.disk.percent, text: `${device.disk.percent}%` },
     {
@@ -188,6 +195,7 @@ function DeviceCard({ device, sample }: { device: MenuDevice; sample: Sample }) 
         ))}
       </div>
       <div className="devices-card-actions">
+        <CardButton icon={TerminalIcon} title={`Sessions on ${name}`} />
         <CardButton icon={Activity} title={`Monitor ${name}`} />
         <CardButton icon={ListTree} title={`Processes on ${name}`} />
         <CardButton icon={Container} title={`Docker on ${name}`} />

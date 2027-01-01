@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 import { scene } from "./kit/components/docs/scene";
 import { AgentsShot, BroadcastShot, DropdownShot, HeroShot, NotificationsShot, TasksShot } from "./kit/components/home/Scenes";
 import { PaletteShot, QuickChatShot, UsageShot, WorkspacesShot } from "./kit/components/home/Panels";
+import { BotsShot } from "./kit/components/home/BotsShot";
 import { settingsScenes } from "./kit/components/docs/settingsScenes";
 import { workspaceScenes } from "./kit/components/docs/workspaceScenes";
 import { gitScenes } from "./kit/components/docs/gitScenes";
@@ -35,6 +36,7 @@ export const DOCS_SCENES: Record<string, ComponentType> = {
   WorkspaceTabsDemo: scene(WorkspacesShot),
   BroadcastDemo: scene(BroadcastShot),
   TasksDemo: scene(TasksShot),
+  BotsDemo: scene(BotsShot),
   QuickChatDemo: scene(QuickChatShot),
   NotificationsDemo: scene(NotificationsShot),
   UsageDemo: scene(UsageShot),

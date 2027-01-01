@@ -25,7 +25,8 @@ import {
 import { HubModal } from "../docs/git/Modal";
 import { UnifiedDiff, type DiffSource } from "../docs/git/ChangesPanel";
 import { AgentMark, SessionIcon } from "./AppUI";
-import { useScenePlayback, useVisitorTakeover, type Wait } from "./playback";
+import { usePanelLoop } from "./panel-loops";
+import type { Wait } from "./playback";
 
 /** The page's frame; `children` are its rail and its main side. */
 export function TaskWindow({ children }: { children: ReactNode }) {
@@ -138,8 +139,7 @@ export function RaceWindow() {
   const [tick, setTick] = useState<number | null>(null);
   const [picked, setPicked] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  const handedOver = useVisitorTakeover(root);
-  useScenePlayback(
+  usePanelLoop(
     root,
     async (wait: Wait) => {
       await wait(HOLD_SETTLED_MS);
@@ -149,7 +149,7 @@ export function RaceWindow() {
       }
       setTick(null);
     },
-    { stopped: handedOver, onStop: () => setTick(null) },
+    () => setTick(null),
   );
 
   const attempts = ATTEMPTS.map((item, index) => {

@@ -17,7 +17,7 @@ import { AppWindow } from "../../home/Scenes";
 import { TaskLanes } from "../../home/TaskLanes";
 import { TaskWindow } from "../../home/TaskWindow";
 import { WorkGlyph } from "../../home/WorkGlyph";
-import { windowViewport } from "../git/Modal";
+import { hubViewport } from "../git/Modal";
 import { MacIcon, SelectButton, useAutoGrow } from "./parts";
 
 type TaskMode = "one" | "parallel" | "chain" | "race";
@@ -328,14 +328,14 @@ function TaskComposer({ panelRef }: { panelRef: RefObject<HTMLDivElement> }) {
 }
 
 /* The window is narrow enough to read in a column of text; Tasks then shows one side at a time, as in the app. */
-const SCENE = { width: 736, height: 640 };
+const SCENE = { width: 776, height: 720 };
 const BOX = { left: 10, top: 10, width: SCENE.width - 20, height: SCENE.height - 20 };
 
 export function TaskModesShot() {
   const panel = useRef<HTMLDivElement>(null);
   return (
     <Shot id="tasks" width={SCENE.width} height={SCENE.height}>
-      <div ref={panel} style={{ display: "contents", ...windowViewport(BOX.width, BOX.height) }}>
+      <div ref={panel} style={{ display: "contents", ...hubViewport(BOX.width, BOX.height) }}>
         <AppWindow hub="tasks" box={BOX}>
           <TaskWindow>
             <section className="sw-main" aria-label="New task">

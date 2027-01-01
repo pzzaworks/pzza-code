@@ -50,24 +50,25 @@ import page44 from "./pages/editor.js";
 import page45 from "./pages/page.js";
 import page46 from "./pages/tasks.js";
 import page47 from "./pages/best-of-n.js";
-import page48 from "./pages/quickchat.js";
-import page49 from "./pages/agent-tools.js";
-import page50 from "./pages/notifications.js";
-import page51 from "./pages/usage.js";
-import page52 from "./pages/session-usage.js";
-import page53 from "./pages/multiaccount.js";
-import page54 from "./pages/handoff.js";
-import page55 from "./pages/dictation.js";
-import page56 from "./pages/languages.js";
-import page57 from "./pages/devices.js";
-import page58 from "./pages/devices-hub.js";
-import page59 from "./pages/sync.js";
-import page60 from "./pages/ports.js";
-import page61 from "./pages/rdp.js";
-import page62 from "./pages/mcp.js";
-import page63 from "./pages/shortcuts.js";
-import page64 from "./pages/terminal-keys.js";
-import page65 from "./pages/tips.js";
+import page48 from "./pages/bots.js";
+import page49 from "./pages/quickchat.js";
+import page50 from "./pages/agent-tools.js";
+import page51 from "./pages/notifications.js";
+import page52 from "./pages/usage.js";
+import page53 from "./pages/session-usage.js";
+import page54 from "./pages/multiaccount.js";
+import page55 from "./pages/handoff.js";
+import page56 from "./pages/dictation.js";
+import page57 from "./pages/languages.js";
+import page58 from "./pages/devices.js";
+import page59 from "./pages/devices-hub.js";
+import page60 from "./pages/sync.js";
+import page61 from "./pages/ports.js";
+import page62 from "./pages/rdp.js";
+import page63 from "./pages/mcp.js";
+import page64 from "./pages/shortcuts.js";
+import page65 from "./pages/terminal-keys.js";
+import page66 from "./pages/tips.js";
 
 /** Every page's compiled content, by its docs slug. */
 export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
@@ -119,22 +120,23 @@ export const DOCS_CONTENT: Record<DocSlug, MdxContent> = {
   "page": page45,
   "tasks": page46,
   "best-of-n": page47,
-  "quickchat": page48,
-  "agent-tools": page49,
-  "notifications": page50,
-  "usage": page51,
-  "session-usage": page52,
-  "multiaccount": page53,
-  "handoff": page54,
-  "dictation": page55,
-  "languages": page56,
-  "devices": page57,
-  "devices-hub": page58,
-  "sync": page59,
-  "ports": page60,
-  "rdp": page61,
-  "mcp": page62,
-  "shortcuts": page63,
-  "terminal-keys": page64,
-  "tips": page65,
+  "bots": page48,
+  "quickchat": page49,
+  "agent-tools": page50,
+  "notifications": page51,
+  "usage": page52,
+  "session-usage": page53,
+  "multiaccount": page54,
+  "handoff": page55,
+  "dictation": page56,
+  "languages": page57,
+  "devices": page58,
+  "devices-hub": page59,
+  "sync": page60,
+  "ports": page61,
+  "rdp": page62,
+  "mcp": page63,
+  "shortcuts": page64,
+  "terminal-keys": page65,
+  "tips": page66,
 };

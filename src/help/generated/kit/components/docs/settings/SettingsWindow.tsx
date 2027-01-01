@@ -11,7 +11,7 @@ import { DeviceIcon } from "./DeviceIcon";
 import { Shot } from "../../home/Chrome";
 import type { BackdropScene } from "../../home/Backdrop";
 import { AppWindow } from "../../home/Scenes";
-import { HubModal, windowViewport } from "../git/Modal";
+import { HubModal, hubViewport } from "../git/Modal";
 
 /** SettingsHub's sections, in its order, with their icons. */
 const SECTIONS = [
@@ -95,7 +95,7 @@ const HAS_CHILDREN: readonly SettingsSectionId[] = ["general", "security", "noti
 export const SETTINGS_FRAME = { width: 860, height: 580 };
 
 /** The window Settings fills, shown whole with a margin around it. */
-export const SETTINGS_SIZE = { width: 880, height: 620 };
+export const SETTINGS_SIZE = { width: 920, height: 700 };
 const MARGIN = 8;
 
 /** .settings-hub-content's padding, which a scrolled page keeps above its target. */
@@ -301,7 +301,7 @@ export function SettingsWindow({
 }) {
   return (
     <Shot id={backdrop} width={SETTINGS_SIZE.width + MARGIN * 2} height={height + MARGIN * 2}>
-      <div style={{ display: "contents", ...windowViewport(SETTINGS_SIZE.width, height) }}>
+      <div style={{ display: "contents", ...hubViewport(SETTINGS_SIZE.width, height) }}>
       <AppWindow hub="settings" box={{ left: MARGIN, top: MARGIN, width: SETTINGS_SIZE.width, height }}>
         <SettingsPage section={section} page={page} helpNav={helpNav} scrollTo={scrollTo} folded={folded}>
           {children}

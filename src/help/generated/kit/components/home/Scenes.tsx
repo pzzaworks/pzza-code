@@ -22,7 +22,7 @@ import { Shot, THIS_MAC } from "./Chrome";
 import type { DevicesView } from "./DevicesPanel";
 import { windowPanels } from "./Dropdowns";
 import { RaceWindow } from "./TaskWindow";
-import { windowViewport } from "../docs/git/Modal";
+import { hubViewport, windowViewport } from "../docs/git/Modal";
 import { ActiveCanvas, ToolsBar, WorkspaceTabs, type ToolId } from "./Interactive";
 import type { Edits } from "../docs/git/TileFooter";
 
@@ -314,7 +314,7 @@ export function HeroShot({ version }: { version?: string }) {
 
 export const TASK_SLUG = "add-search-to-the-notes-page";
 
-const RACE = { width: 920, height: 690 };
+const RACE = { width: 984, height: 738 };
 const RACE_BOX = { left: 12, top: 12, width: RACE.width - 24, height: RACE.height - 24 };
 
 export function TasksShot() {
@@ -322,7 +322,7 @@ export function TasksShot() {
   // list and the picked task side by side.
   return (
     <Shot id="tasks" width={RACE.width} height={RACE.height} className="git-code-scene">
-      <div style={{ display: "contents", ...windowViewport(RACE_BOX.width, RACE_BOX.height) }}>
+      <div style={{ display: "contents", ...hubViewport(RACE_BOX.width, RACE_BOX.height) }}>
       <AppWindow hub="tasks" box={RACE_BOX}>
         <RaceWindow />
       </AppWindow>

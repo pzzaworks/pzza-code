@@ -32,8 +32,11 @@ function _createMdxContent(props) {
         children: "Search"
       }), " finds any session, action or setting. ", _jsx(_components.strong, {
         children: "Tasks"
-      }), " holds prompts you handed to agents on their own worktrees, and its badge counts the ones that need you. ", _jsx(_components.strong, {
-        children: "Bots"
+      }), " holds prompts you handed to agents on their own worktrees, and its badge counts the ones that need you. ", _jsx(_components.a, {
+        href: "/docs/bots",
+        children: _jsx(_components.strong, {
+          children: "Bots"
+        })
       }), " are agents with a name that work when you ask and on a schedule. ", _jsx(_components.strong, {
         children: "Agent sessions"
       }), " lists past agent conversations from every session so you can resume one, and ", _jsx(_components.strong, {

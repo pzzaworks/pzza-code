@@ -76,3 +76,13 @@ export function Confirmation({ title, message, confirmLabel = "Confirm", danger 
 export function windowViewport(width: number, height: number): CSSProperties {
   return { "--pz-vh": `${height / 100}px`, "--pz-vw": `${width / 100}px` } as CSSProperties;
 }
+
+/**
+ * The viewport for a scene window that shows a hub window (HubModal). On a
+ * real screen that window stands clear of the top bar with the sessions around
+ * it; a scene's window is too small for that, so it sizes to one that is
+ * smaller by this room.
+ */
+export function hubViewport(width: number, height: number): CSSProperties {
+  return windowViewport(width - 40, height - 80);
+}
