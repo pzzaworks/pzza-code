@@ -252,7 +252,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px 16px;
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   background: var(--glass-well, var(--surface-alt));
 }
 .dh-card-wide { grid-column: span 2; }
@@ -347,7 +347,7 @@
   color: var(--muted);
   transition: border-color 0.12s;
 }
-.dh-search:focus-within { border-color: var(--accent); }
+.dh-search:focus-within { border-color: var(--field-focus); }
 .dh-search > input {
   flex: 1;
   min-width: 0;
@@ -432,7 +432,7 @@
   width: 26px;
   height: 24px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -449,7 +449,7 @@
   min-width: 168px;
   padding: 5px;
   border: 1px solid var(--surface-edge);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   background: var(--opaque-surface, var(--surface));
   box-shadow: var(--surface-shadow);
   animation: dh-fade 0.12s ease-out;
@@ -462,7 +462,7 @@
   height: 30px;
   padding: 0 9px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text);
   font-size: var(--fs-md);
@@ -612,9 +612,6 @@
 
 /* ---------- Overview ---------- */
 .dh-overview { gap: 24px; }
-/* What you came for is a button, the ways elsewhere are words. */
-.dh-overview .dh-actions > .btn:not(:first-child) { border-color: transparent; background: transparent; }
-.dh-overview .dh-actions > .btn:not(:first-child):hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 :root[data-transparency="on"] .dh-table th { background: var(--glass-bg-strong); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 :root[data-transparency="on"] :is(.dh-drawer, .dh-rowmenu) { background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
 /* The live values: one band, a line between them. */

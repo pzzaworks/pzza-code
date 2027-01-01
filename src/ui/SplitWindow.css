@@ -11,11 +11,7 @@
   background: color-mix(in srgb, var(--surface-alt) 30%, transparent);
 }
 .sw-rail-head { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 8px; }
-/* The first line of the list rather than a button over it. */
-.sw-rail-head > .btn { justify-content: flex-start; gap: 10px; width: 100%; height: 38px; padding-inline: 11px; border-color: transparent; background: transparent; }
-:root[data-appearance="light"] .sw-rail-head > .btn:not(:disabled) { border-color: transparent; background: transparent; }
-:root .sw-rail-head > .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 5%, transparent); }
-:root .sw-rail-head > .btn.btn-on:not(:disabled) { border-color: transparent; color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.sw-rail-head > .btn { width: 100%; }
 .sw-rail-list { flex: 1; min-height: 0; padding: 0 8px 12px; overflow-y: auto; }
 .sw-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .sw-main > .cp { min-height: 0; }
@@ -73,7 +69,7 @@
 /* In a hub its field stays behind the words, as the other hubs' fields do (.page-field.is-quiet). */
 .hub-modal .sw-stage > .ascii-backdrop { opacity: 0.42; -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / 22%) 25%, #000 75%); mask-image: linear-gradient(to right, rgb(0 0 0 / 22%) 25%, #000 75%); }
 .sw-stage > :not(.ascii-backdrop) { position: relative; z-index: 1; }
-.sw-stage > .sw-back { position: absolute; top: 12px; left: 12px; border: 0; background: color-mix(in srgb, var(--opaque-surface, var(--surface)) 72%, transparent); }
+.sw-stage > .sw-back { position: absolute; top: 12px; left: 12px; border: 1px solid var(--hairline-strong); background: color-mix(in srgb, var(--opaque-surface, var(--surface)) 72%, transparent); }
 .sw-stage-who { flex: 1; min-width: 0; }
 .sw-stage-who h2 { overflow: hidden; margin: 0; font-size: var(--fs-display); font-weight: 650; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
 .sw-stage-who p { margin: 4px 0 0; color: var(--text); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
@@ -84,11 +80,11 @@
 /* Options that need a sentence each (ChoiceCards): a strip of names, and the chosen one's sentence. */
 .sw-choices { display: grid; gap: 8px; }
 .sw-choices > p { margin: 0; color: var(--muted); font-size: var(--fs-md); }
-.sw-choice-names { display: flex; flex-wrap: wrap; gap: 4px; }
-.sw-choice { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-md); cursor: pointer; }
+.sw-choice-names { display: flex; flex-wrap: wrap; gap: 6px; }
+.sw-choice { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-md); cursor: pointer; }
 .sw-choice strong { font-weight: 500; }
 .sw-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
-.sw-choice.on { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.sw-choice.on { border-color: var(--muted); background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
 .sw-choice.on strong { font-weight: 600; }
 .sw-choice:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 .sw-choice .work-glyph { flex: 0 0 auto; width: 33px; height: 20px; }

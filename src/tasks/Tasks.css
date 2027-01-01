@@ -101,10 +101,11 @@
 .usage-seg.task-mode-seg { width: 100%; }
 .usage-seg.task-mode-seg > button { flex: 1 1 0; min-width: 0; padding-inline: 6px; }
 .ns-seg.ns-seg-extra.task-agent-seg { width: 100%; height: 34px; }
-/* In the form an agent's row is one quiet line; its parts show their edges under the pointer. */
-.task-form .ns-seg.task-agent-seg { align-items: center; gap: 2px; padding: 0 2px; border-color: transparent; background: transparent; }
+/* In the form an agent's row is a line of separate buttons. */
+.task-form .ns-seg.task-agent-seg { align-items: center; gap: 6px; padding: 0 2px; border-color: transparent; background: transparent; }
 .task-form .ns-seg.task-agent-seg > * { box-shadow: none; }
-:root .task-form .task-agent-seg > .cselect.ns-pill { height: 28px; border-radius: var(--r-sm); }
+:root .task-form .task-agent-seg > .cselect.ns-pill { height: 30px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); }
+:root .task-form .task-agent-seg > .cselect.ns-pill:is(:hover, .cselect-open) { border-color: var(--muted); }
 :root .task-form .task-agent-seg > .cselect.ns-pill:not(:hover, .cselect-open) { background: transparent; }
 .task-agent-seg > .cselect.ns-pill.task-agent-pick { flex: 1 1 auto; min-width: 0; justify-content: flex-start; }
 .task-agent-seg > .cselect.ns-pill.task-agent-pick .cselect-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -132,7 +133,7 @@
 .task-steps .ns-seg > .cselect + .ns-clear.task-agent-remove { margin-left: 4px; }
 .task-steps .ns-seg > .ns-clear.task-agent-remove:last-child { margin-right: 4px; }
 .ns-seg.ns-seg-extra.task-step-custom { height: auto; padding: 0 10px; transition: border-color 0.12s; }
-.ns-seg.task-step-custom:focus-within { border-color: var(--accent); }
+.ns-seg.task-step-custom:focus-within { border-color: var(--field-focus); }
 .task-form .task-step-custom > .ns-input { padding: 5px 0; font-family: inherit; font-size: var(--fs-md); line-height: 1.45; resize: none; }
 .task-form .task-many-note { margin: 0; }
 
@@ -160,7 +161,7 @@
 .task-gates-line > .btn { flex: 0 0 auto; }
 .task-gates-more, .task-output-toggle { flex: 0 0 auto; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .task-gates-more:hover, .task-output-toggle:hover { color: var(--text); }
-.task-gates-more:focus-visible, .task-output-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; border-radius: var(--r-sm); }
+.task-gates-more:focus-visible, .task-output-toggle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; border-radius: var(--r-md); }
 .task-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .usage-footer.task-actions { margin-top: 10px; }
 .task-actions > :first-child { flex: 1; min-width: 0; }
@@ -197,7 +198,7 @@
 .task-check-box { display: flex; flex-direction: column; gap: 6px; }
 .task-check-commands { color: var(--text); font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
 .task-output-toggle { margin: 0; align-self: flex-start; }
-.task-check-output { max-height: 160px; margin: 0; padding: 8px; overflow: auto; border-radius: var(--r-sm); background: var(--glass-well, var(--surface-alt)); font-size: var(--fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-check-output { max-height: 160px; margin: 0; padding: 8px; overflow: auto; border-radius: var(--r-md); background: var(--glass-well, var(--surface-alt)); font-size: var(--fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-commits { margin: 3px 3px 0; padding: 4px 8px; font-size: var(--fs-sm); }
 .task-commits summary { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
 .task-commits ul { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; padding: 0; list-style: none; }
@@ -221,7 +222,7 @@
 
 /* ------------------------------------------------------------ Tasks window */
 .tw-filter { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); color: var(--muted); }
-.tw-filter:focus-within { border-color: var(--accent); }
+.tw-filter:focus-within { border-color: var(--field-focus); }
 .tw-filter input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); outline: none; }
 .tw-row-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-md); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .tw-row-state, .tw-row-meta { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--fs-sm); line-height: 1.3; }
@@ -235,8 +236,8 @@
 
 .tw-form { display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; width: 100%; margin: 0 auto; padding: 24px 24px 28px; }
 /* The prompt is a filled field, as the search of Agent sessions is. */
-.tw-form .tw-prompt { border-color: var(--hairline-strong); border-radius: var(--r-lg); background: color-mix(in srgb, var(--text) 6%, transparent); }
-.tw-form .tw-prompt:focus-within { border-color: var(--accent); }
+.tw-form .tw-prompt { border-color: var(--hairline-strong); border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tw-form .tw-prompt:focus-within { border-color: var(--field-focus); }
 .tw-form .task-prompt-input { min-height: 132px; }
 .tw-form-who { display: flex; align-items: center; gap: 12px; min-height: 28px; margin-top: 10px; }
 .tw-form-who > .ns-seg.task-agent-seg { width: auto; height: 28px; margin-left: auto; }
@@ -245,8 +246,6 @@
 .task-lanes { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: -6px; }
 .task-form .task-agent-seg > .cselect.ns-pill.task-agent-pick { flex: 0 1 auto; }
 :root .task-lanes-rows .task-agent-seg > .cselect + .task-agent-remove { margin-left: auto; }
-.task-form > .sw-scroll .task-add-agent { border-color: transparent; background: transparent; }
-.task-form > .sw-scroll .task-add-agent:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .task-lanes.has-steps { align-items: flex-start; }
 .task-lanes-art { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; color: var(--muted); }
 .task-lanes-from { display: inline-flex; align-items: center; gap: 6px; max-width: 128px; color: var(--text); font-size: var(--fs-md); }
@@ -276,8 +275,6 @@
 .task-window .cp-day-label, .task-window .cp-rail::before { display: none; }
 .task-window .cp-item { flex: 0 1 260px; min-width: 176px; }
 .task-window .cp-item.on .cp-node.usage-dot { background-color: var(--tone); border-color: var(--tone); }
-:root .task-action-quiet:not(.btn-danger) { border-color: transparent; background: transparent; }
-:root .task-action-quiet:not(.btn-danger):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .tw-cast { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
 .task-window-prompt > .cp-compare-note { white-space: pre-line; -webkit-line-clamp: 4; }
 .task-window-prompt { flex: 0 0 auto; padding: 12px 18px; border-bottom: 1px solid var(--divider); }

@@ -32,12 +32,12 @@
   height: 40px;
   padding: 0 12px 0 14px;
   border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--muted);
   transition: border-color 0.12s;
 }
-.as-search:focus-within { border-color: var(--accent); }
+.as-search:focus-within { border-color: var(--field-focus); }
 .as-search > input {
   flex: 1;
   min-width: 0;
@@ -55,9 +55,9 @@
 .as-search > input::placeholder { color: var(--muted); }
 .as-search-busy { flex: 0 0 auto; }
 
-.as-filters { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px 0; }
-:root .as-filters > .cselect.as-pick { width: auto; max-width: 220px; min-height: 28px; height: 28px; padding: 0 8px; gap: 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--fs-md); }
-:root .as-filters > .cselect.as-pick:is(:hover, .cselect-open) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+.as-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+:root .as-filters > .cselect.as-pick { width: auto; max-width: 220px; min-height: 28px; height: 28px; padding: 0 8px; gap: 5px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--muted); font-size: var(--fs-md); }
+:root .as-filters > .cselect.as-pick:is(:hover, .cselect-open) { border-color: var(--muted); background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
 .as-filters > .as-pick-end { margin-left: auto; }
 .as-pick-icon { display: inline-flex; }
 
@@ -74,8 +74,8 @@
   gap: 6px;
   height: 26px;
   padding: 0 4px 0 10px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -85,7 +85,7 @@
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
-.as-chip:hover { border-color: var(--hairline-strong); color: var(--text); }
+.as-chip:hover { border-color: var(--muted); color: var(--text); }
 .as-chip.on { border-color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .as-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .as-chip-icon { display: inline-flex; margin-left: -3px; color: var(--text); }
@@ -267,7 +267,7 @@
   height: 26px;
   padding: 0 7px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -286,15 +286,15 @@
   gap: 6px;
   margin: 1px 0 2px 42px;
   padding: 3px 8px;
-  border: 0;
-  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.as-more-rows:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.as-more-rows:hover { border-color: var(--muted); background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
 .as-more-rows:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .as-loading-more { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; color: var(--muted); font-size: var(--fs-md); }
 .as-window {

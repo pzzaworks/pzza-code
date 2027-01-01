@@ -62,7 +62,7 @@
   gap: 2px;
   max-width: min(420px, calc(100vw - 16px));
   padding: 3px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
 }
 /* A little air between the bar and the selection it sits beside. */
 .code-editor-pane .cm-tooltip-below.cm-pz-selbar { margin-top: 4px; }
@@ -74,7 +74,7 @@
   height: 22px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text);
   font: inherit;

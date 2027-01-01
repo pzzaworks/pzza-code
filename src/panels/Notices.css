@@ -15,7 +15,7 @@
   height: 26px;
   padding: 0 10px;
   border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text);
   font-size: var(--fs-sm);
@@ -39,7 +39,7 @@
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: none;
   color: var(--text);
   font: inherit;
@@ -74,9 +74,17 @@
    text color, and the age at the end of the title, where Dismiss takes its
    place while a notice is pointed at or focused. */
 .notification-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.notification-row .notification-title > strong { flex: 1; color: var(--muted); font-weight: 500; }
-.notification-row.unread .notification-title > strong { color: var(--text); font-weight: 600; }
-.notification-title > time { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* Each part has its own brightness, by how much it matters: what happened, which
+   session, what was said, then where and when. A read notice is a step dimmer. */
+.notification-row { --notice-title: color-mix(in srgb, var(--text) 88%, var(--muted)); --notice-source: color-mix(in srgb, var(--text) 35%, var(--muted)); --notice-body: color-mix(in srgb, var(--muted) 90%, transparent); --notice-quiet: color-mix(in srgb, var(--muted) 78%, transparent); }
+.notification-row.unread { --notice-title: var(--text); --notice-source: color-mix(in srgb, var(--text) 75%, var(--muted)); --notice-body: color-mix(in srgb, var(--text) 30%, var(--muted)); }
+.notification-row .notification-title > strong { flex: 1; color: var(--notice-title); font-weight: 500; }
+.notification-row .notification-origin { color: var(--notice-quiet); }
+.notification-row .notification-origin > .notification-source { color: var(--notice-source); }
+.notification-row .notification-origin > :not(.notification-source) { color: inherit; }
+.notification-row .notification-content .notification-body { color: var(--notice-body); }
+.notification-row.unread .notification-title > strong { font-weight: 600; }
+.notification-row .notification-title > time { flex: 0 0 auto; color: var(--notice-quiet); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .notification-row > .notification-row-actions { opacity: 0; }
 .notification-row:is(:hover, :focus-within) > .notification-row-actions { opacity: 1; }
 .notification-row:is(:hover, :focus-within) .notification-title > time { visibility: hidden; }
@@ -84,6 +92,5 @@
   .notification-row > .notification-row-actions { opacity: 1; }
   .notification-row .notification-title > time { margin-right: 30px; visibility: visible; }
 }
-.latest-notifications > .btn { justify-content: center; width: 100%; height: 38px; border: 0; border-top: 1px solid var(--divider); border-radius: 0; background: transparent; }
-.latest-notifications > .btn:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.latest-notifications > .btn { width: calc(100% - 16px); margin: 8px; }
 .latest-notifications .notification-list > .set-note { margin: 0; padding: 22px 14px; }

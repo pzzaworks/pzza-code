@@ -323,6 +323,5 @@ export function RefreshSessionsDialog() {
         {picked.length ? `Refresh ${picked.length}` : "Refresh selected"}
       </button>
     </div>}
-    <p className="rs-note">{needed ? "" : "Refresh all also restarts the terminal server, so newly granted permissions reach every terminal. Refresh idle leaves working agents and running programs alone. "}Variables set only for a command (PORT=3001 npm run dev) are not typed again.</p>
   </Modal>;
 }

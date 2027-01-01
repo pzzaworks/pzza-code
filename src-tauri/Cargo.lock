@@ -3162,7 +3162,7 @@ dependencies = [
 
 [[package]]
 name = "pzzacode"
-version = "0.3.39"
+version = "0.3.40"
 dependencies = [
  "block2",
  "coreaudio-rs",

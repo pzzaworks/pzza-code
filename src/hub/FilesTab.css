@@ -3,18 +3,18 @@
 
 .fm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fm-roots { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 6%, transparent); }
-.fm-roots > button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); padding: 4px 9px; font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
+.fm-roots > button { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); padding: 4px 9px; font: inherit; font-size: var(--fs-sm); cursor: pointer; white-space: nowrap; }
 .fm-roots > button:hover { color: var(--text); }
 .fm-roots > button[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); }
 .fm-go { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; }
-.fm-go .field-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-sm); font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
+.fm-go .field-input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: var(--r-md); font-family: ui-monospace, monospace; font-size: var(--fs-sm); }
 .fm-icon-btn { width: 30px; padding: 0; }
 .fm :is(button, input):focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
 
 .fm-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .fm-crumb { display: inline-flex; align-items: center; min-width: 0; }
 .fm-crumb-sep { flex: 0 0 auto; opacity: 0.6; }
-.fm-crumbs button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--r-xs); background: transparent; color: inherit; padding: 2px 5px; font: inherit; cursor: pointer; }
+.fm-crumbs button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; padding: 2px 5px; font: inherit; cursor: pointer; }
 .fm-crumbs button:hover { background: var(--surface-alt); color: var(--text); }
 .fm-crumbs button[aria-current] { color: var(--text); font-weight: 550; }
 
@@ -37,14 +37,14 @@
 .fm-row dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 
 .fm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.fm-actions .btn { height: 28px; padding: 0 10px; border-radius: var(--r-sm); font-weight: 500; }
+.fm-actions .btn { height: 28px; padding: 0 10px; border-radius: var(--r-md); font-weight: 500; }
 .fm-status { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .fm-status[role="alert"] { color: var(--danger-foreground, var(--danger)); }
 
 .fm-dialog { display: flex; flex-direction: column; gap: 8px; }
 .fm-field { display: flex; flex-direction: column; gap: 6px; }
 .fm-field > span { font-weight: 500; }
-.fm-field .field-input { width: 100%; font-family: ui-monospace, monospace; font-size: var(--fs-sm); border-radius: var(--r-sm); }
+.fm-field .field-input { width: 100%; font-family: ui-monospace, monospace; font-size: var(--fs-sm); border-radius: var(--r-md); }
 .fm-dialog-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .fm-dialog-error { margin: 0; color: var(--danger-foreground, var(--danger)); font-size: var(--fs-sm); }
 

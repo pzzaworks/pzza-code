@@ -139,9 +139,9 @@ function headerActionClasses<T extends { id: string; group: string }>(shown: rea
   }));
 }
 type HeaderAction = typeof HEADER_ACTIONS[number]["id"];
-// What you do to a tile now and then lives in its "…" menu at every width, so
-// the header keeps to the editor, the page, Git, maximize and close.
-const MENU_ACTIONS: readonly HeaderAction[] = ["duplicate", "detach", "move", "hide"];
+// What you do to a tile now and then: the first to go into its "…" menu when
+// the header runs out of room, even before the device pill drops its name.
+const RARE_ACTIONS: readonly HeaderAction[] = ["duplicate", "detach", "move", "hide"];
 
 // What differs between a terminal tile and a file tile: its icon, device
 // badge, own header actions, body and footer. Move, maximize and hide are
@@ -161,8 +161,8 @@ interface TileParts {
   footer?: ReactNode;
 }
 
-// What a narrowing header gives up, after the ones that are always in its "…"
-// menu: these buttons move there too, least used first. Dictation, a file tile's Terminal, Worktrees and
+// What a narrowing header gives up: these buttons move into its "…" menu,
+// least used first. Dictation, a file tile's Terminal, Worktrees and
 // Checkpoints (whose panels open at their own button) and Close stay.
 const OVERFLOW_ORDER = ["duplicate", "detach", "move", "hide", "fullscreen", "page", "code"] as const satisfies readonly HeaderAction[];
 // Room the title keeps before anything else gives way: about a dozen
@@ -196,21 +196,27 @@ interface HeaderRoom {
 interface HeaderFit { inline: HeaderAction[]; moved: HeaderAction[]; compactDevice: boolean; showShortcut: boolean }
 
 /**
- * What the header shows at its width, in the order things give way: the title
- * keeps a readable TITLE_ROOM first, then the device pill drops its name, then
- * buttons move into the "…" menu (OVERFLOW_ORDER), and last the shortcut
- * badge goes. Close always stays, so a tile can always be closed.
+ * What the header shows at its width: every button when there is room. Then, in
+ * the order things give way: the title shrinks to a readable TITLE_ROOM, the
+ * rare buttons move into the "…" menu, the device pill drops its name, the
+ * other buttons follow (OVERFLOW_ORDER), and last the shortcut badge goes. Close always stays, so a tile can always be closed.
  */
 function fitHeader(shown: readonly HeaderAction[], movable: readonly HeaderAction[], { room, shortcut, device }: HeaderRoom): HeaderFit {
   const free = room - TITLE_ROOM;
-  const moved: HeaderAction[] = MENU_ACTIONS.filter((id) => movable.includes(id) && shown.includes(id));
+  const moved: HeaderAction[] = [];
+  const canMove = (id: HeaderAction) => movable.includes(id) && shown.includes(id) && !moved.includes(id);
   const inline = () => shown.filter((action) => !moved.includes(action));
   const fits = (badges: number) => actionsWidth(inline(), moved.length > 0) + badges <= free;
-  if (fits(shortcut + (device?.full ?? 0))) return { inline: inline(), moved, compactDevice: false, showShortcut: true };
+  const all = shortcut + (device?.full ?? 0);
+  for (const id of RARE_ACTIONS) {
+    if (fits(all)) break;
+    if (canMove(id)) moved.push(id);
+  }
+  if (fits(all)) return { inline: inline(), moved, compactDevice: false, showShortcut: true };
   const badges = shortcut + (device?.icon ?? 0);
   for (const id of OVERFLOW_ORDER) {
     if (fits(badges)) break;
-    if (movable.includes(id) && shown.includes(id) && !moved.includes(id)) moved.push(id);
+    if (canMove(id)) moved.push(id);
   }
   return { inline: inline(), moved: OVERFLOW_ORDER.filter((id) => moved.includes(id)), compactDevice: !!device, showShortcut: fits(badges) || !shortcut };
 }
@@ -286,7 +292,7 @@ function SessionHeader({ status, waiting, icon, title, shortcut, device, actions
   const present = HEADER_ACTIONS.filter(({ id }) => shown(id) && actions[id] !== undefined).map(({ id }) => id);
   // Only buttons with a menu entry can move (a detached window's own buttons cannot).
   const movable = HEADER_ACTIONS.filter(({ id }) => menu?.[id] !== undefined).map(({ id }) => id);
-  const { inline, moved, compactDevice, showShortcut } = room ? fitHeader(present, movable, room) : { inline: present.filter((id) => !MENU_ACTIONS.includes(id)), moved: [], compactDevice: false, showShortcut: true };
+  const { inline, moved, compactDevice, showShortcut } = room ? fitHeader(present, movable, room) : { inline: present, moved: [], compactDevice: false, showShortcut: true };
   const entries = moved.flatMap((id) => (menu?.[id] ? [menu[id]] : []));
   return <div className="tile-head" ref={head} {...events} {...drag}>
     <span className={`stat stat-${waiting?.kind ?? status}`} title={waiting ? undefined : status} />
@@ -1443,7 +1449,7 @@ export function Canvas({ windowTile }: { windowTile?: CanvasWindowTile }) {
     const codeOpen = editorOpen(tileCode[t.id]);
     const sideOpen = tileCode[t.id]?.open ?? false;
     const pageOpen = sideOpen && !codeOpen;
-    const pageLabel = pageOpen ? "Close page" : "Show page";
+    const pageLabel = pageOpen ? "Close browser" : "Browser";
     const togglePage = () => { if (pageOpen) useStore.getState().closeTilePage(t.id); else void showTilePage(t.id); };
     // Header actions, shared by the inline buttons and the narrow-tile More menu.
     const toggleCode = () => {

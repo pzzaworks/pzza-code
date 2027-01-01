@@ -254,15 +254,15 @@ export function RaceWindow() {
                         </button>
                       </span>
                     )}
-                    <button type="button" className="btn btn-sm cp-action task-action-quiet">
+                    <button type="button" className="btn btn-sm cp-action">
                       <Crosshair size={13} aria-hidden="true" />
                       Focus tile
                     </button>
-                    <button type="button" className="btn btn-sm cp-action task-action-quiet">
+                    <button type="button" className="btn btn-sm cp-action">
                       <GitCompareArrows size={13} aria-hidden="true" />
                       Review in tile
                     </button>
-                    <button type="button" className="btn btn-sm cp-action task-action-quiet" aria-label="More actions" title="More actions">
+                    <button type="button" className="btn btn-sm cp-action" aria-label="More actions" title="More actions">
                       <Ellipsis size={14} aria-hidden="true" />
                     </button>
                   </div>

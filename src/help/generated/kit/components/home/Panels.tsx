@@ -816,7 +816,7 @@ const PALETTE_ITEMS: PaletteItem[] = [
   action(FolderSync, "Sync projects", { detail: "Asks first", keywords: "git repositories clone pull env devices" }),
   action(Maximize2, "Maximize tile", { detail: "api", keywords: "full screen focus mode" }),
   action(CodeXml, "Open code editor", { detail: "api", keywords: "files code panel" }),
-  action(Globe, "Show page", { detail: "api", keywords: "web browser preview localhost port dev server site" }),
+  action(Globe, "Open browser", { detail: "api", keywords: "web page preview localhost port dev server site" }),
   action(GitCompare, "Show changes", { detail: "api", keywords: "git diff review" }),
   action(History, "Show checkpoints", { detail: "api", keywords: "undo restore revert turn snapshot git timeline" }),
   action(Mic, "Start dictation", { detail: "api", keywords: "voice speech microphone" }),

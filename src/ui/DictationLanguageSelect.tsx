@@ -87,7 +87,7 @@ function LanguageMenu({ options, label, buttonLabel, icon, selected, onPick, dis
         <input ref={search} type="search" role="combobox" aria-label={`Search ${label.toLowerCase()}`} aria-autocomplete="list" aria-expanded="true" aria-controls={id}
           aria-activedescendant={filtered[active] ? `${id}-${filtered[active].code}` : undefined}
           placeholder="Search languages..." value={query}
-          style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", marginBottom: 5, background: "var(--surface-alt)", color: "var(--text)", border: "1px solid var(--hairline-strong)", borderRadius: "var(--r-sm)" }}
+          style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", marginBottom: 5, background: "var(--surface-alt)", color: "var(--text)", border: "1px solid var(--hairline-strong)", borderRadius: "var(--r-md)" }}
           onChange={(event) => { setQuery(event.target.value); setActive(0); }}
           onKeyDown={(event) => {
             if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }

@@ -50,7 +50,7 @@
 .page-field.is-quiet { opacity: 0.42; mask-image: linear-gradient(to right, rgb(0 0 0 / 22%) 25%, #000 75%); }
 :has(> .page-field), .settings-hub-content:has(.page-field) { position: relative; isolation: isolate; }
 /* What is written in a field never stands on the pattern itself: it is frosted there. */
-:has(> .page-field) :is(.as-search, .dh-search, .tw-prompt, .field-input, .input, .cselect:not(.as-pick)) {
+:has(> .page-field) :is(.as-search, .dh-search, .tw-prompt, .field-input, .input, .cselect:not(.as-pick, .tw-prompt *)) {
   --refresh-blur: 12px;
   --refresh-saturate: 100%;
   -webkit-backdrop-filter: blur(12px);
@@ -58,7 +58,7 @@
   animation: glass-refresh 1s linear infinite;
 }
 @media (prefers-reduced-transparency: reduce) {
-  :has(> .page-field) :is(.as-search, .dh-search, .tw-prompt, .field-input, .input, .cselect:not(.as-pick)) { background: var(--opaque-surface-alt); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :has(> .page-field) :is(.as-search, .dh-search, .tw-prompt, .field-input, .input, .cselect:not(.as-pick, .tw-prompt *)) { background: var(--opaque-surface-alt); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* Above everything, setup included, for its 1.4s; it never takes the pointer. */

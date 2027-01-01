@@ -11,11 +11,13 @@ function _createMdxContent(props) {
   if (!Kbd) _missingMdxReference("Kbd", true);
   return _jsxs(_Fragment, {
     children: [_jsxs(_components.p, {
-      children: ["When a session starts a dev server, its port appears in the tile's status bar, or how many there are. Click it for the list: a click on a port opens its page beside the terminal, in the place of the editor, and the buttons on the row open it in the browser or stop the server. ", _jsx(_components.strong, {
-        children: "Show page"
+      children: ["When a session starts a dev server, its port appears in the tile's status bar, or how many there are. Click it for the list: a click on a port opens its page beside the terminal, in the place of the editor, and the buttons on the row open it in your browser or stop the server. ", _jsx(_components.strong, {
+        children: "Browser"
       }), ", next to ", _jsx(_components.strong, {
         children: "Code editor"
-      }), " in the tile's header and in ", _jsx(Kbd, {
+      }), " in the tile's header and ", _jsx(_components.strong, {
+        children: "Open browser"
+      }), " in ", _jsx(Kbd, {
         children: "⌘K"
       }), ", opens the same panel before anything runs: it waits, and the page opens once the session serves one."]
     }), "\n", _jsxs(_components.p, {
@@ -28,7 +30,7 @@ function _createMdxContent(props) {
       }), ", ", _jsx(_components.strong, {
         children: "Phone width"
       }), " and ", _jsx(_components.strong, {
-        children: "Open in the browser"
+        children: "Open in your browser"
       }), ", then the same buttons as in the ", _jsx(_components.a, {
         href: "/docs/editor",
         children: "editor"
@@ -42,13 +44,13 @@ function _createMdxContent(props) {
       }), ": turn on forwarding for that device and its pages open here too."]
     }), "\n", _jsxs(_components.p, {
       children: ["Pages open in a tile without popups and without access to the app. Many large sites do not allow being shown inside another window, and signing in often needs a popup. Use ", _jsx(_components.strong, {
-        children: "Open in the browser"
+        children: "Open in your browser"
       }), " for those."]
     }), "\n", _jsxs(_components.p, {
       children: ["Don't need it? Turn off ", _jsx(_components.strong, {
         children: "Served ports"
       }), " and ", _jsx(_components.strong, {
-        children: "Page"
+        children: "Browser"
       }), " in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"
       }), "."]

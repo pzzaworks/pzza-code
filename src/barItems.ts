@@ -20,7 +20,7 @@ export const SESSION_HEADER_ITEMS = [
   { id: "header:shortcut", label: "Shortcut" },
   { id: "header:mic", label: "Dictation" },
   { id: "header:code", label: "Code" },
-  { id: "header:page", label: "Page" },
+  { id: "header:page", label: "Browser" },
   { id: "header:worktrees", label: "Worktrees" },
   { id: "header:checkpoints", label: "Checkpoints" },
   { id: "header:move", label: "Move" },

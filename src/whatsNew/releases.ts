@@ -45,6 +45,25 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.40",
+    stories: [
+      {
+        title: "Pick the agent where you write", text: "New session is one box now. Terminal or an agent is a list inside it that you can search, next to the folder, the device and the workspace, and the big title is gone.",
+        picture: { kind: "scene", scene: "NewSessionDemo" },
+      },
+      {
+        title: "Every button is there when it fits", text: "A wide tile shows all its buttons again. Only when it gets narrow do Duplicate, Detach, Move and Hide go into the … menu, and the rest follow one by one.",
+        picture: { kind: "scene", scene: "ControlsDemo" },
+      },
+    ],
+    small: [
+      ["palette", "Buttons, fields, lists, cards and windows have the same corner and the same edge everywhere"],
+      ["bell", "In a notification the title, the session, the text and the time stand apart, and unread ones are brighter"],
+      ["globe", "The page beside a terminal is called Browser now, in the tile, in ⌘K and in Settings"],
+      ["text", "The Refresh sessions window says less"],
+    ],
+  },
+  {
     version: "0.3.39",
     stories: [
       {
@@ -410,7 +429,7 @@ export const WRITTEN: readonly Written[] = [
     ],
   },
   {
-    version: "0.3.30",
+    version: "0.3.30", date: "2026-12-30",
     stories: [
       {
         title: "A whole year of your bots", text: "The calendar shows a day, a month or the year: what each bot did, what went wrong and what is planned.", open: "bots",

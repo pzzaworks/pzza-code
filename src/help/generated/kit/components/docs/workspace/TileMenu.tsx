@@ -10,7 +10,7 @@ import { Copy, EyeOff, FolderInput, PictureInPicture2 } from "lucide-react";
 import { useBoxIn, WindowLayer } from "./parts";
 
 const WIDTH = 232;
-// What the app always keeps in the menu, in its order (MENU_ACTIONS in src/grid/Canvas.tsx).
+// What the app moves into the menu first, in its order (RARE_ACTIONS in src/grid/Canvas.tsx).
 const ENTRIES = [
   { label: "Duplicate session", icon: Copy },
   { label: "Detach into its own window", icon: PictureInPicture2 },

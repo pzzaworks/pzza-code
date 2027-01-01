@@ -123,7 +123,7 @@ function DictationTile() {
   const actions: { id: string; group: string; button: ReactNode }[] = [
     { id: "mic", group: "input", button: <DictationButton phase={phase} level={level} voice={level > 0.1} onClick={click} /> },
     { id: "code", group: "input", button: <HeadButton title="Code editor"><FileCode size={13} /></HeadButton> },
-    { id: "page", group: "input", button: <HeadButton title="Show page"><Globe size={13} /></HeadButton> },
+    { id: "page", group: "input", button: <HeadButton title="Browser"><Globe size={13} /></HeadButton> },
     {
       id: "worktrees",
       group: "git",

@@ -74,7 +74,7 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--focus-ring, var(--accent));
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   /* The grid dims under it (no blur), so the label reads over the tiles. */
   background: color-mix(in srgb, var(--focus-ring, var(--accent)) 10%, color-mix(in srgb, var(--opaque-bg, var(--bg)) 72%, transparent));
   animation: window-drop-in 120ms ease-out both;

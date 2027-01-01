@@ -213,7 +213,7 @@ export function LanguagesShot() {
               background: "var(--surface-alt)",
               color: "var(--text)",
               border: "1px solid var(--hairline-strong)",
-              borderRadius: "var(--r-sm)",
+              borderRadius: "var(--r-md)",
             }}
           />
           <div id={listId} role="listbox" aria-label="My languages" aria-multiselectable="true" style={{ overflowY: "auto", minHeight: 0 }}>

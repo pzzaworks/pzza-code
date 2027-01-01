@@ -18,11 +18,11 @@ function _createMdxContent(props) {
       }), " lets you speak into that terminal (Mac only), ", _jsx(_components.strong, {
         children: "Code editor"
       }), " opens the editor beside it, and ", _jsx(_components.strong, {
-        children: "Show page"
+        children: "Browser"
       }), " opens ", _jsx(_components.a, {
         href: "/docs/page",
         children: "the page the session serves"
-      }), " there. The Git group follows once the session's folder is known: ", _jsx(_components.strong, {
+      }), ", or any other, there. The Git group follows once the session's folder is known: ", _jsx(_components.strong, {
         children: "Worktrees"
       }), " opens the Git worktrees of the session's repository, or of every repository in its folder, and ", _jsx(_components.strong, {
         children: "Checkpoints"
@@ -39,9 +39,9 @@ function _createMdxContent(props) {
       id: "the--menu",
       children: "The … menu"
     }), "\n", _jsxs(_components.p, {
-      children: ["What you do now and then is in the ", _jsx(_components.strong, {
+      children: ["In a wide tile every button is in the row. When they no longer fit, the ones you need now and then move into a ", _jsx(_components.strong, {
         children: "…"
-      }), " menu beside them. ", _jsx(_components.strong, {
+      }), " menu beside the rest. ", _jsx(_components.strong, {
         children: "Duplicate session"
       }), " opens a fresh terminal in the same folder on the same device, and ", _jsx(_components.strong, {
         children: "Detach into its own window"
@@ -60,7 +60,7 @@ function _createMdxContent(props) {
         children: "Hide"
       }), " puts the tile out of sight while its session keeps running."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Tiles you are not working in show their buttons a little quieter, and a narrow tile keeps its buttons full size: when they no longer fit, Maximize, then Page and Code move into the ", _jsx(_components.strong, {
+      children: ["Tiles you are not working in show their buttons a little quieter, and a narrow tile keeps its buttons full size: after those, Maximize, then Browser and Code move into the ", _jsx(_components.strong, {
         children: "…"
       }), " menu too, so none is ever dropped. You can turn any button except Terminate off in ", _jsx(_components.strong, {
         children: "Settings → General → Menu buttons"

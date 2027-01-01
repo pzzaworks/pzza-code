@@ -83,7 +83,7 @@ function SessionPortList({ tileId, host, session, close }: { tileId: string; hos
         const show = () => { close(); void showTilePage(tileId, portPage(entry.port)); };
         return <PortRow key={entry.port} entry={entry} session={session} onPick={show} actions={<>
           <button type="button" className="tile-btn" title="Show beside the terminal" aria-label={`Show localhost:${entry.port} beside the terminal`} onClick={show}><PanelRight size={13} aria-hidden="true" /></button>
-          <button type="button" className="tile-btn" title={reachable ? "Open in the browser" : `Forward ${deviceName}'s ports to open this one in the browser`} aria-label={`Open localhost:${entry.port} in the browser`} disabled={!reachable}
+          <button type="button" className="tile-btn" title={reachable ? "Open in your browser" : `Forward ${deviceName}'s ports to open this one in your browser`} aria-label={`Open localhost:${entry.port} in the browser`} disabled={!reachable}
             onClick={() => { close(); openWebPage(portPage(entry.port)); }}><ExternalLink size={13} aria-hidden="true" /></button>
           <StopServiceButton port={entry.port} host={host} hostName={deviceName} containers={entry.containers ?? []} processes={entry.processes} onError={setError}
             onStopped={() => { setRound((count) => count + 1); refreshSessionPorts(host); }} />

@@ -243,7 +243,7 @@ function usePaletteItems(open: boolean): PaletteItem[] {
       action("editor", Code2, codeShown ? "Close code editor" : "Open code editor", codeShown
         ? async () => { if (await confirmEditorDiscard([active.id])) useStore.getState().toggleTileCode(active.id); }
         : command("open_editor", { tileId: active.id }), { detail: name, keywords: "files code panel" });
-      action("page", Globe, pageShown ? "Close page" : "Show page", pageShown ? () => useStore.getState().closeTilePage(active.id) : () => showTilePage(active.id), { detail: name, keywords: "web browser preview localhost port dev server site" });
+      action("page", Globe, pageShown ? "Close browser" : "Open browser", pageShown ? () => useStore.getState().closeTilePage(active.id) : () => showTilePage(active.id), { detail: name, keywords: "web page preview localhost port dev server site" });
       if (folder?.startsWith("/")) action("changes", GitCompare, "Show changes", async () => {
         await runLocalAppCommand("focus_tile", { tileId: active.id });
         useStore.getState().openTileChanges(active.id, folder);

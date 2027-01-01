@@ -74,7 +74,7 @@ export const DOCS_PAGES: Record<DocSlug, DocMeta> = {
   "search": { title: "Search terminals", description: "Find that one error in any terminal at once, then jump right to the line." },
   "prompts": { title: "Saved prompts", description: "Keep the instructions you send every day one click away, for one tile or many." },
   "editor": { title: "Code editor", description: "Read and edit files beside the terminal or in their own tile, local or remote, with a file tree, search and go-to-definition." },
-  "page": { title: "Page beside the terminal", description: "See the site your agent is working on next to the session that serves it." },
+  "page": { title: "Browser beside the terminal", description: "See the site your agent is working on next to the session that serves it." },
   "tasks": { title: "Tasks", description: "Hand a prompt to an agent in its own worktree and follow it from start to merge, in one window." },
   "best-of-n": { title: "Task modes", description: "Start one task, several at once, a chain of agents on one branch, or a race where you keep the best." },
   "bots": { title: "Bots", description: "Give an agent a name, a folder and standing orders. It works when you write to it or on a schedule, even while the app is closed." },

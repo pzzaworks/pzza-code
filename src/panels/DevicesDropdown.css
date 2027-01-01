@@ -39,7 +39,7 @@
 .devices-menu-tools { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
 .devices-menu-tool {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 8px;
-  border: 1px solid var(--hairline); border-radius: var(--r-md); background: transparent; color: var(--text);
+  border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--text);
   font: inherit; font-size: var(--fs-sm); cursor: pointer;
 }
 .devices-menu-tool:hover:not(:disabled) { background: var(--surface-alt); }

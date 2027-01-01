@@ -18,11 +18,11 @@ function _createMdxContent(props) {
         children: "⌘N"
       }), ". An empty workspace shows the same form, ready to type in."]
     }), "\n", _jsxs(_components.p, {
-      children: ["Pick ", _jsx(_components.strong, {
+      children: ["Pick what runs under the text: ", _jsx(_components.strong, {
         children: "Terminal"
-      }), " or an agent on top. For an agent the box takes your ", _jsx(_components.strong, {
+      }), ", or one of the agents. For an agent the box takes your ", _jsx(_components.strong, {
         children: "first prompt"
-      }), ", and you can leave it empty to just open the agent. For a terminal it takes a name of up to 128 characters, and an empty one is named after its folder. Under the text, in the same box, choose the ", _jsx(_components.strong, {
+      }), ", and you can leave it empty to just open the agent. For a terminal it takes a name of up to 128 characters, and an empty one is named after its folder. Beside it, choose the ", _jsx(_components.strong, {
         children: "folder"
       }), " (your home folder when you leave it empty), the ", _jsx(_components.strong, {
         children: "device"

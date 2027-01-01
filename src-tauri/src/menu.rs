@@ -184,7 +184,7 @@ pub fn install(app: &tauri::AppHandle) -> tauri::Result<()> {
                         ("search", "Search terminals"),
                         ("prompts", "Saved prompts"),
                         ("code", "Code editor"),
-                        ("page", "Page beside the terminal"),
+                        ("page", "Browser beside the terminal"),
                     ],
                 ),
                 (

@@ -16,7 +16,6 @@
 .bot-note button { padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 /* ------------------------------------------------------------------ rail */
-.bots-window .sw-rail-head > .btn { gap: 16px; padding-left: 17px; }
 .bot-row { grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 0; align-items: center; padding-block: 7px; }
 .bot-row-place { min-height: 40px; margin-bottom: 6px; }
 .bot-row-place .bot-row-face { grid-row: 1; }
@@ -27,8 +26,8 @@
 .bot-row-doing { grid-column: 2 / -1; overflow: hidden; line-height: 1.4; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 .bot-row.is-waiting .bot-row-doing { color: var(--warning); }
 
-.bot-name-title input { width: 100%; padding: 0 0 3px; border: 0; border-bottom: 1px solid var(--hairline-strong); background: transparent; color: var(--text); font: inherit; outline: none; }
-.bot-name-title input:focus { border-bottom-color: var(--accent); }
+.bot-name-title input { box-sizing: border-box; width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; outline: none; }
+.bot-name-title input:focus { border-color: var(--field-focus); }
 .bot-name-title input::placeholder { color: var(--muted); }
 
 .bots-welcome > .sw-stage { flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; min-height: 268px; padding-bottom: 20px; text-align: center; }
@@ -132,13 +131,13 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-next { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .bot-asks { border-color: color-mix(in srgb, var(--warning) 40%, transparent); }
 .bot-line .usage-dot { flex: 0 0 auto; }
-.bot-more { margin-top: 8px; padding: 4px 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.bot-more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.bot-more { margin-top: 8px; padding: 4px 12px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.bot-more:hover { border-color: var(--muted); background: var(--surface-alt); color: var(--text); }
 
 /* -------------------------------------------------------------- mascots */
 /* The whole crew in one row, and every color in one under it. */
 .mascot-picks { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; }
-.mascot-pick { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 46px; padding: 0; border: 1px solid transparent; border-radius: var(--r-lg); background: transparent; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+.mascot-pick { display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 46px; padding: 0; border: 1px solid transparent; border-radius: var(--r-md); background: transparent; cursor: pointer; transition: background 0.12s, border-color 0.12s; }
 .mascot-choice { display: grid; gap: 14px; }
 .mascot-colors { display: grid; grid-template-columns: repeat(17, minmax(0, 24px)); justify-content: space-between; gap: 6px; }
 .mascot-colors .color-choice { width: 100%; height: auto; aspect-ratio: 1; }
@@ -155,18 +154,18 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-setup { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--fs-md); line-height: 1.45; }
 .bot-setup p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 
-.bot-composer { border-radius: var(--r-lg); }
+.bot-composer { border-radius: var(--r-md); }
 .bot-prompt { width: 100%; padding: 13px 15px 8px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-lg); line-height: 1.5; resize: none; }
 .bot-composer .bot-prompt:is(:focus, :focus-visible), .bot-name-title input:is(:focus, :focus-visible) { outline: none; }
 .bot-prompt::placeholder, .bot-system::placeholder { color: var(--muted); }
 .bot-prompt::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-composer-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 8px 10px 10px; }
 /* When it runs, said on the button; what there is to pick is in its panel. */
-.bot-when { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font: inherit; font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.bot-when { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 30px; padding: 0 12px 0 10px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .bot-when > svg { flex: 0 0 auto; color: var(--muted); }
-.bot-when:is(:hover, .is-open) { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.bot-when:is(:hover, .is-open) { border-color: var(--muted); background: var(--surface-alt); }
 .bot-when.is-wrong { color: var(--warning); }
-.cselect-menu.bot-when-panel { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; width: 312px; max-width: calc(100vw - 16px); max-height: none; padding: 10px; border-radius: 16px; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.cselect-menu.bot-when-panel { display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; width: 312px; max-width: calc(100vw - 16px); max-height: none; padding: 10px; border-radius: var(--r-md); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
 .bot-when-panel > .segmented { display: flex; }
 .bot-when-panel > .segmented .segmented-option { flex: 1; min-width: 0; padding-inline: 4px; }
 .bot-when-note { margin: 0; padding: 4px 10px 6px; color: var(--muted); }
@@ -177,25 +176,25 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bot-when-row > span:first-child { display: grid; min-width: 0; }
 .bot-when-row small { color: var(--muted); font-size: var(--fs-sm); }
 .bot-when-sets, .bot-when-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-:is(.bot-when-sets, .bot-when-steps) button { height: 32px; padding: 0 4px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+:is(.bot-when-sets, .bot-when-steps) button { height: 32px; padding: 0 4px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .bot-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-.bot-days button { height: 34px; padding: 0; border: 0; border-radius: var(--r-md); background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.bot-days button { height: 32px; padding: 0; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 :is(.bot-when-quick, .bot-when-sets, .bot-when-steps, .bot-days) button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
-:is(.bot-when-quick, .bot-when-sets, .bot-when-steps, .bot-days) button[aria-pressed="true"] { border-color: transparent; background: var(--text); color: var(--opaque-bg, var(--bg)); font-weight: 600; }
+:is(.bot-when-quick, .bot-when-sets, .bot-when-steps, .bot-days) button[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); font-weight: 600; }
 .bot-when-quick button[aria-pressed="true"] > span { color: inherit; }
 .bot-when-more { display: grid; gap: 8px; margin: 0 -10px -10px; padding: 10px; border-top: 1px solid var(--divider); }
 .bot-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 32px; }
 .bot-picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .bot-picks .path-field.ns-pill .path-field-value { max-width: none; }
 .bot-system-box { border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--input, var(--surface-alt)); }
-.bot-system-box:focus-within { border-color: var(--focus-ring, var(--accent)); }
+.bot-system-box:focus-within { border-color: var(--field-focus); }
 .bot-system-box.takes-files { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--input, var(--surface-alt))); }
 .bot-system { display: block; width: 100%; height: auto; padding: 11px 13px 6px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-md); line-height: 1.5; resize: none; }
 .bot-system:is(:focus, :focus-visible) { outline: none; }
 .bot-system-box .prompt-files { padding: 4px 12px; }
 .bot-system-box .is-gone { border-color: var(--warning); }
 .bot-system-foot { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px 6px; }
-.bot-system-foot .path-field { width: auto; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: var(--fs-sm); }
+.bot-system-foot .path-field { width: auto; height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font-size: var(--fs-sm); }
 .bot-system-foot .path-field:hover { background: var(--hover); color: var(--text); }
 :is(.bot-lane, .bot-more, .bot-date, .bot-year-month, .bot-recipes button, button.bot-line, .bots-cast button, .mascot-pick, .bot-when, .bot-when-panel button:not([class]), .bot-note button):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
 
@@ -219,7 +218,7 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .bots-waking { margin: 0; padding: 26px 28px; }
 
 /* ------------------------------------------------------------- telegram */
-.sw-stage.tg-stage { align-items: center; justify-content: center; min-height: 212px; border-radius: var(--r-lg); }
+.sw-stage.tg-stage { align-items: center; justify-content: center; min-height: 212px; border-radius: var(--r-md); }
 .tg-chat { display: flex; flex-direction: column; gap: 14px; width: min(400px, 100%); font-size: var(--fs-md); line-height: 1.45; }
 .tg-chat p { margin: 0; padding: 9px 13px; border: 1px solid var(--surface-edge); border-radius: 14px; background: color-mix(in srgb, var(--opaque-surface, var(--surface)) 82%, transparent); }
 .tg-chat .tg-mine { align-self: flex-end; max-width: 82%; border-color: transparent; border-bottom-right-radius: 4px; background: var(--text); color: var(--opaque-bg, var(--bg)); }
@@ -245,7 +244,7 @@ button.bot-line:not(:disabled):hover strong { text-decoration: underline; text-d
 .tg-pair { display: flex; align-items: flex-start; gap: 28px; }
 .tg-pair > div { display: grid; gap: 16px; max-width: 46ch; }
 .tg-pair p { margin: 0; font-size: var(--fs-md); line-height: 1.5; }
-.bot-qr { flex: 0 0 auto; width: 208px; height: 208px; border-radius: var(--r-lg); }
+.bot-qr { flex: 0 0 auto; width: 208px; height: 208px; border-radius: var(--r-md); }
 .tg-check { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; letter-spacing: 0.08em; white-space: nowrap; }
 .tg-commands { margin: 0; border-top: 1px solid var(--divider); font-size: var(--fs-md); line-height: 1.45; }
 .tg-commands > div { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--divider); }

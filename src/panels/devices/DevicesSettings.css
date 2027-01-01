@@ -9,7 +9,7 @@
 
 .settings-hub-content .dv-card {
   display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 14px 16px;
-  border: 1px solid var(--hairline); border-radius: var(--r-lg);
+  border: 1px solid var(--hairline); border-radius: var(--r-md);
   background: color-mix(in srgb, var(--surface-alt) 22%, transparent);
 }
 .settings-hub-content .dv-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; }
@@ -43,7 +43,7 @@
 .settings-hub-content .dv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .settings-hub-content .dv-tile {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px;
-  border: 1px solid var(--hairline); border-radius: var(--r-lg);
+  border: 1px solid var(--hairline); border-radius: var(--r-md);
   background: color-mix(in srgb, var(--surface-alt) 22%, transparent);
   transition: border-color 140ms ease, opacity 140ms ease;
 }
@@ -74,7 +74,7 @@
 .settings-hub-content .dv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings-hub-content .dv-chip {
   display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px;
-  border: 1px solid var(--hairline-strong); border-radius: var(--r-pill); background: transparent;
+  border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent;
   color: var(--text); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer;
 }
 .settings-hub-content .dv-chip:hover, .settings-hub-content .dv-chip.on { background: var(--surface-alt); }
@@ -88,11 +88,11 @@
 .settings-hub-content .dv-hero-name .icon-btn { width: 24px; height: 24px; opacity: 0.6; }
 .settings-hub-content .dv-hero-name .icon-btn:hover, .settings-hub-content .dv-hero-name .icon-btn:focus-visible { opacity: 1; }
 .settings-hub-content .dv-hero-sub { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
-.settings-hub-content .dv-rename { width: 100%; max-width: 260px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--hairline-strong); border-radius: var(--r-sm); background: var(--input, var(--surface)); color: var(--text); font: inherit; font-size: var(--fs-lg); font-weight: 600; }
+.settings-hub-content .dv-rename { width: 100%; max-width: 260px; min-height: 28px; padding: 3px 8px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: var(--input, var(--surface)); color: var(--text); font: inherit; font-size: var(--fs-lg); font-weight: 600; }
 .settings-hub-content .dv-hero-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 55%; }
 .settings-hub-content .dv-hero-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
-.settings-hub-content .dv-quiet-danger { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.settings-hub-content .dv-quiet-danger:hover, .settings-hub-content .dv-quiet-danger:focus-visible { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-foreground, var(--danger)); }
+.settings-hub-content .dv-quiet-danger { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 12px; border: 1px solid var(--hairline-strong); border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.settings-hub-content .dv-quiet-danger:hover, .settings-hub-content .dv-quiet-danger:focus-visible { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-foreground, var(--danger)); }
 
 /* About: a two-column fact grid. */
 .settings-hub-content .dv-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 0; }

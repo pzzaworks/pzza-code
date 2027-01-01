@@ -29,15 +29,12 @@ export function NewSessionShot() {
             <section className="tile empty-session-window">
               <h2>What should run in <b>fieldnotes</b>?</h2>
               <div className="new-session-form">
-                <div className="ns-agents" role="radiogroup" aria-label="What to start">
-                  {STARTS.map((id) => <button key={id} type="button" role="radio" aria-checked={agent === id} className="ns-agent" onClick={() => setAgent(id)}><AgentMark agent={id} size={15} /><span>{agentLabel(id)}</span></button>)}
-                  <span className="ns-agent">More<ChevronDown size={13} /></span>
-                </div>
                 <div className="ns-box">
                   {asks ? <textarea className="ns-ask" rows={3} aria-label="Starting prompt" placeholder={`What should ${agentLabel(agent)} do? Leave it empty to just open it.`} value={text} onChange={(event) => setText(event.target.value)} />
                     : <div className="ns-name-line"><input className="ns-input" aria-label="Session name" placeholder={'Name it, or leave empty for "web"'} /></div>}
                   {asks ? <ul className="prompt-files"><li><FileText size={14} /><span>export-format.md</span><button type="button" tabIndex={-1} aria-label="Remove export-format.md"><X size={11} /></button></li></ul> : null}
                   <div className="ns-where">
+                    <button type="button" className="cselect ns-pill ns-agent" aria-label="What to start" onClick={() => setAgent(STARTS[(STARTS.indexOf(agent) + 1) % STARTS.length])}><AgentMark agent={agent} size={14} /><span className="cselect-value">{agentLabel(agent)}</span><ChevronDown size={13} /></button>
                     {asks ? <span className="icon-btn prompt-attach"><Paperclip size={14} /></span> : null}
                     {pill(<FolderOpen size={14} />, "~/fieldnotes/web", false)}
                     {pill(<LayoutGrid size={13} />, "fieldnotes")}

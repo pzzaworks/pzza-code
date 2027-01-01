@@ -2,10 +2,10 @@
 .tile-page-address { display: flex; flex: 1 1 auto; min-width: 60px; }
 .tile-page-address input {
   width: 100%; min-width: 0; height: 27px; padding: 0 9px;
-  border: 1px solid var(--hairline); border-radius: var(--r-sm);
+  border: 1px solid var(--hairline-strong); border-radius: var(--r-md);
   background: var(--surface-alt); color: var(--text); font-size: var(--fs-sm);
 }
-.tile-page-address input:focus { border-color: var(--focus-ring); outline: none; }
+.tile-page-address input:focus { border-color: var(--field-focus); outline: none; }
 .tile-page-address input[aria-invalid="true"] { border-color: var(--danger); }
 .tile-page-body { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
 .tile-page-view { display: flex; flex: 1 1 auto; justify-content: center; min-width: 0; overflow: auto; }

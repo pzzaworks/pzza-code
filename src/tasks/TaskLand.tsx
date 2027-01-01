@@ -202,11 +202,11 @@ export function LandPanel({ task, candidate, live, host }: { task: Task; candida
       <div className="cp-detail-actions task-detail-actions" role="group" aria-label="Actions">
         {working ? null : land.primary}
         {shown.map((action) => (
-          <button key={action.id} type="button" className={`btn btn-sm cp-action task-action-quiet ${action.danger ? "btn-danger" : ""}`} disabled={land.busy !== null} onClick={() => void action.run()}>
+          <button key={action.id} type="button" className={`btn btn-sm cp-action ${action.danger ? "btn-danger" : ""}`} disabled={land.busy !== null} onClick={() => void action.run()}>
             <action.icon size={13} aria-hidden="true" />{action.label}
           </button>
         ))}
-        {rest.length ? <TaskMenu label="More actions" title="More actions" className="btn btn-sm cp-action task-action-quiet" disabled={land.busy !== null} actions={rest}><Ellipsis size={14} aria-hidden="true" /></TaskMenu> : null}
+        {rest.length ? <TaskMenu label="More actions" title="More actions" className="btn btn-sm cp-action" disabled={land.busy !== null} actions={rest}><Ellipsis size={14} aria-hidden="true" /></TaskMenu> : null}
       </div>
       {land.option && !working ? (
         <label className="task-discard-others" title="After landing, close the other attempts and delete their worktrees (you confirm what is lost first)">

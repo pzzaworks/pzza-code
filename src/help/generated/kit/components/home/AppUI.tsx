@@ -300,8 +300,9 @@ const REATTACH: HeaderButton = {
 /**
  * A terminal tile's header buttons in the app's order and groups (HEADER_ACTIONS
  * and Canvas's sessionParts in src/grid/Canvas.tsx), for a session whose folder
- * is known, with no checkpoints saved yet, not maximized. Move, detach,
- * duplicate and hide are in the "…" menu (MENU_ACTIONS). In a
+ * is known, with no checkpoints saved yet, not maximized. The scenes'
+ * tiles are too narrow for move, detach, duplicate and hide, which are in the
+ * "…" menu then (RARE_ACTIONS). In a
  * detached session window (`detached`, Canvas's windowTile) Reattach takes the
  * detach slot and the window has no maximize.
  */
@@ -316,7 +317,7 @@ function gridHeaderButtons(codeOpen: boolean): HeaderButton[] {
   return [
     { id: "mic", group: "input", icon: Mic, title: "Start dictation" },
     { id: "code", group: "input", icon: FileCode, title: code, pressed: codeOpen },
-    { id: "page", group: "input", icon: Globe, title: "Show page" },
+    { id: "page", group: "input", icon: Globe, title: "Browser" },
     {
       id: "worktrees",
       group: "git",

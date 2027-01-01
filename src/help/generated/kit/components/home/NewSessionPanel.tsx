@@ -106,9 +106,6 @@ function continueHint(agent: AgentId): string {
 }
 
 const FOLDERS = ["~/fieldnotes/api", "~/fieldnotes/web", "~/fieldnotes/docs"];
-// The agents a click away; the list under More has every one.
-const QUICK: readonly Agent[] = ["terminal", "claude", "codex", "opencode", "gemini"];
-
 /* The loop: sessions the form starts in turn, every agent one that takes a
    first prompt. The first is the page's own frame; each round walks the list
    from one to the next, picks it and types its prompt. */
@@ -364,7 +361,7 @@ export function NewSessionPanel({ initialMenu = false }: { initialMenu?: boolean
     },
   );
 
-  // The list opens at the More button's bottom-left corner, as Select does
+  // The list opens at the agent button's bottom-left corner, as Select does
   // from the trigger's rect, measured once the form has its height.
   useLayoutEffect(() => {
     const panel = root.current;
@@ -458,8 +455,6 @@ export function NewSessionPanel({ initialMenu = false }: { initialMenu?: boolean
   );
   const Mode = start ? modeIcon(start) : ShieldCheck;
 
-  const listed = !QUICK.includes(agent);
-
   return (
     // Clicks beside the window reach the scene, which closes it.
     <div className="modal-backdrop pzza-portal" style={{ zIndex: 401, pointerEvents: "none" }}>
@@ -471,26 +466,7 @@ export function NewSessionPanel({ initialMenu = false }: { initialMenu?: boolean
           </div>
           <div className="modal-body">
             <div className="new-session-form">
-              {/* What runs in it comes first. */}
-              <div className="ns-agents" role="radiogroup" aria-label="What to start">
-                {QUICK.map((id) => (
-                  <button key={id} type="button" role="radio" aria-checked={agent === id} className="ns-agent" onClick={() => choose(id)}>
-                    {id === "terminal" ? <TerminalIcon size={15} /> : <AgentMark agent={id} size={15} />}
-                    <span>{agentLabel(id)}</span>
-                  </button>
-                ))}
-                <SelectButton
-                  buttonRef={trigger}
-                  icon={listed ? agentIcon(agent) : null}
-                  label={listed ? agentLabel(agent) : "More"}
-                  ariaLabel="Another agent"
-                  className="ns-agent ns-agent-more"
-                  open={menu}
-                  onClick={() => (menu ? closeMenu() : setMenu(true))}
-                />
-              </div>
-
-              {/* One box: what to do (or the name of a plain terminal), and where. */}
+              {/* One box: what to do (or the name of a plain terminal), what runs, and where. */}
               <div className="ns-box">
                 {takesPrompt ? (
                   <textarea
@@ -507,7 +483,16 @@ export function NewSessionPanel({ initialMenu = false }: { initialMenu?: boolean
                     <input className="ns-input" aria-label="New session name" maxLength={128} placeholder={`Name it, or leave empty for "${folder.split("/").pop() || "session"}"`} />
                   </div>
                 )}
-                <div className="ns-where" role="group" aria-label="Where the session runs">
+                <div className="ns-where" role="group" aria-label="What runs, and where">
+                  <SelectButton
+                    buttonRef={trigger}
+                    icon={agentIcon(agent)}
+                    label={agentLabel(agent)}
+                    ariaLabel="What to start"
+                    className="ns-pill ns-agent"
+                    open={menu}
+                    onClick={() => (menu ? closeMenu() : setMenu(true))}
+                  />
                   {takesPrompt ? <span className="icon-btn prompt-attach"><Paperclip size={14} /></span> : null}
                   <span className={`ns-pill-path ${folder ? "has-value" : ""}`}>
                     <button type="button" className={`path-field ${folder ? "" : "path-field-empty"} ns-pill`} title={folder || "Choose a folder"}>
@@ -603,7 +588,7 @@ export function NewSessionPanel({ initialMenu = false }: { initialMenu?: boolean
           <div
             ref={menuRef}
             className="cselect-menu cselect-menu-list cselect-menu-search"
-            style={{ position: "absolute", ...(listed ? { left: place.left } : { right: 12 }), top: place.top, minWidth: place.minWidth, width: "max-content", ...(room === null ? {} : { "--cselect-room": `${room}px` }) } as CSSProperties}
+            style={{ position: "absolute", left: place.left, top: place.top, minWidth: place.minWidth, width: "max-content", ...(room === null ? {} : { "--cselect-room": `${room}px` }) } as CSSProperties}
           >
             <label className="cselect-search">
               <Search size={13} aria-hidden="true" />

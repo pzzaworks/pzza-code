@@ -95,7 +95,7 @@ export function TilePage({ tileId, host, session, deviceName, active }: { tileId
     field.current?.blur();
   };
   const name = page ? shortAddress(page) : "";
-  const external = page ? <button type="button" className="btn btn-sm" onClick={() => openWebPage(page)}><ExternalLink size={13} aria-hidden="true" />Open in the browser</button> : null;
+  const external = page ? <button type="button" className="btn btn-sm" onClick={() => openWebPage(page)}><ExternalLink size={13} aria-hidden="true" />Open in your browser</button> : null;
 
   // What stands in the page's place; over a page that loads, until it is drawn.
   const framed = !!page && !away && (up !== false || shown) && !(shown && !framable);
@@ -111,7 +111,7 @@ export function TilePage({ tileId, host, session, deviceName, active }: { tileId
     <h3>{name} does not answer</h3>
     <p>{own ? "The page opens here as soon as its server runs." : "Check the address and your connection. The page opens here once it answers."}</p>
   </> : <>
-    <h3>{name} can only open in a browser</h3>
+    <h3>{name} can only open in your browser</h3>
     <p>The page does not allow being shown inside another window.</p>
     {external}
   </>;
@@ -126,7 +126,7 @@ export function TilePage({ tileId, host, session, deviceName, active }: { tileId
           onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(null); setBad(false); } }} />
       </form>
       <button type="button" className={`tile-btn tile-page-width ${phone ? "tile-btn-on" : ""}`} title={phone ? "Full width" : "Phone width"} aria-label="Phone width" aria-pressed={phone} onMouseDown={(event) => event.stopPropagation()} onClick={() => setPhone(!phone)}><Smartphone size={13} /></button>
-      <button type="button" className="tile-btn" title="Open in the browser" aria-label="Open in the browser" disabled={!page} onMouseDown={(event) => event.stopPropagation()} onClick={() => openWebPage(page)}><ExternalLink size={13} /></button>
+      <button type="button" className="tile-btn" title="Open in your browser" aria-label="Open in your browser" disabled={!page} onMouseDown={(event) => event.stopPropagation()} onClick={() => openWebPage(page)}><ExternalLink size={13} /></button>
       <CodeLayoutButtons tileId={tileId} />
     </div>
     {framed && up === false ? <p className="tile-page-note" role="status">The server stopped. The page loads again once it is back.</p> : null}

@@ -1,6 +1,6 @@
 import { LiveSessionIcon } from "../ui/LiveSessionIcon";
 import { DeviceIcon } from "../ui/DeviceIcon";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight, CornerDownLeft, Eye, FilePen, Folder, GitBranch, History, LayoutGrid, ListChecks, ShieldCheck, ShieldOff, Sparkles, X, type LucideIcon } from "lucide-react";
 import { TerminalIcon } from "../icons/TerminalIcon";
 import { useDraftText } from "../state/draftText";
@@ -9,7 +9,7 @@ import { useRunningWindows } from "../state/runningWindows";
 import { useSessionFolders } from "../state/sessionFolders";
 import type { RemoteWindow } from "../serverApi";
 import { tileTitle, sessionDisplayName } from "../sessionMeta";
-import { Select } from "../ui/Select";
+import { Select, type Option } from "../ui/Select";
 import { useAutoGrow } from "../ui/useAutoGrow";
 import { usePromptFiles } from "../ui/PromptFiles";
 import { createSessionInApp, sessionNamesInUse, useSessionCreation } from "../sessionActions";
@@ -42,8 +42,6 @@ export const modeIcon = (mode: SessionAgentMode): LucideIcon => MODE_ICONS[mode.
 
 // Quick folders under the form: this tile's folder and recent ones.
 const RECENT_SHORTCUTS = 4;
-// Agents with a button of their own; the rest are one list away.
-const QUICK_AGENTS = 4;
 
 const FOLDER_AGENTS_KEY = "pzza.session.folderAgents.v1";
 const FOLDER_AGENTS_MAX = 100;
@@ -86,12 +84,17 @@ function rememberFolderAgent(deviceId: string, folder: string, agent: SessionAge
 }
 
 
-/** The agents used last in any folder, newest first, then the catalog's own order. */
-function quickAgentOptions(): ReturnType<typeof agentSelectOptions> {
-  const options = agentSelectOptions();
+/** A plain terminal, then every agent: in each group the ones used last in any folder come first. */
+function startOptions(): Option[] {
   const used = Object.values(readFolderAgents()).reverse().flatMap((choice) => (choice ? [choice.id] : []));
-  const rank = (id: string) => { const at = used.indexOf(id as SessionAgentChoice["id"]); return at < 0 ? used.length : at; };
-  return [...options].sort((a, b) => rank(a.value) - rank(b.value)).slice(0, QUICK_AGENTS);
+  const rank = (id: SessionAgentChoice["id"]) => { const at = used.indexOf(id); return at < 0 ? used.length : at; };
+  const agents = agentSelectOptions();
+  const groups = [...new Set(agents.map((option) => option.group))];
+  return [
+    { value: "", label: "Terminal", icon: <TerminalIcon size={14} />, keywords: ["shell"] },
+    ...groups.flatMap((group) => agents.filter((option) => option.group === group).sort((a, b) => rank(a.value) - rank(b.value)))
+      .map((option) => ({ ...option, icon: <AgentIcon id={option.value} size={14} /> })),
+  ];
 }
 
 /** A first prompt that was written and not sent, for when the form or an agent that takes one comes back. */
@@ -158,7 +161,7 @@ export function SessionMenu({ close, embedded = false }: {
   const takesPrompt = agentTakesPrompt(agentDefinition);
   // An agent is asked what to do; a plain terminal only has a name.
   const asks = !!agent && takesPrompt;
-  const quickAgents = useMemo(quickAgentOptions, []);
+  const starts = useMemo(startOptions, []);
   const boxRef = useRef<HTMLDivElement>(null);
   const files = usePromptFiles({ id: "session", box: boxRef, enabled: asks && !launching, onProblem: (problem) => setCreationError(problem) });
   const creating = launching || files.sending;
@@ -319,8 +322,6 @@ export function SessionMenu({ close, embedded = false }: {
   const selectedMode = agentDefinition && agent ? sessionAgentMode(agentDefinition, agent.mode) : undefined;
   const bypass = selectedMode?.approval === "bypass";
 
-  const agentButton = (id: SessionAgentChoice["id"] | "", label: string, icon: ReactNode) => <button key={id} type="button" role="radio" aria-checked={(agent?.id ?? "") === id} className="ns-agent" disabled={creating}
-    onClick={() => { pickAgent(id); requestAnimationFrame(() => (promptRef.current ?? nameRef.current)?.focus()); }}>{icon}<span>{label}</span></button>;
   const nameField = <input
     ref={nameRef}
     className="ns-input"
@@ -338,22 +339,7 @@ export function SessionMenu({ close, embedded = false }: {
 
   return (
     <div className="new-session-form">
-      {/* What runs in it comes first: it decides what the box below asks for. */}
-      <div className="ns-agents" role="radiogroup" aria-label="What to start">
-        {agentButton("", "Terminal", <TerminalIcon size={15} />)}
-        {quickAgents.map((option) => agentButton(option.value, option.label, <AgentIcon id={option.value} size={15} />))}
-        <Select
-          value={agent && !quickAgents.some((option) => option.value === agent.id) ? agent.id : ""}
-          disabled={creating}
-          ariaLabel="Another agent"
-          placeholder="More"
-          className="ns-agent ns-agent-more"
-          onChange={pickAgent}
-          options={agentSelectOptions().filter((option) => !quickAgents.includes(option)).map((option) => ({ ...option, icon: <AgentIcon id={option.value} size={13} /> }))}
-        />
-      </div>
-
-      {/* One box: what to do (or the name of a plain terminal), and where. */}
+      {/* One box: what to do (or the name of a plain terminal), what runs, and where. */}
       <div ref={boxRef} className={`ns-box ${files.over ? "takes-files" : ""}`}>
         {asks ? (
           <textarea
@@ -374,7 +360,15 @@ export function SessionMenu({ close, embedded = false }: {
           />
         ) : <div className="ns-name-line">{nameField}{nameLimit}</div>}
         {asks ? files.list : null}
-        <div className="ns-where" role="group" aria-label="Where the session runs">
+        <div className="ns-where" role="group" aria-label="What runs, and where">
+          <Select
+            value={agent?.id ?? ""}
+            disabled={creating}
+            ariaLabel="What to start"
+            className="ns-pill ns-agent"
+            onChange={(id) => { pickAgent(id); requestAnimationFrame(() => (promptRef.current ?? nameRef.current)?.focus()); }}
+            options={starts}
+          />
           {asks ? files.button : null}
           <span className={`ns-pill-path ${folder ? "has-value" : ""}`}>
             <PathField
