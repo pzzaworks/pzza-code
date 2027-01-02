@@ -1115,7 +1115,7 @@ export function ProjectsMenu({ active = true, page = "repositories", syncRequest
             <label className="settings-row">
               <span className="settings-row-copy">
                 Switch to the latest development or main
-                <small>Uses development when the remote has it, otherwise main. Off leaves every checkout on its branch.</small>
+                <small>Uses development when the remote has it, otherwise main. Off keeps every checkout on its branch and only moves a main or development without edits forward.</small>
               </span>
               <Switch on={opts.switchToDefault} onToggle={() => patchOpts({ switchToDefault: !opts.switchToDefault })} title="Switch to the latest development or main" />
             </label>

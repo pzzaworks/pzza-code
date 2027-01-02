@@ -730,6 +730,9 @@ test("a sync names the projects it left alone, never those the user left out", a
   assert.equal(sync(["a", "b", "c", "d", "e"].map((rel) => result(rel, "skipped", "detached HEAD; left alone"))).body, "Left alone: a, b, c and 2 more.");
   assert.equal(sync([result("a", "failed", "x")]).body, "1 error. Open Sync to review.");
   assert.equal(sync([result("old", "skipped", "sync is off for this project")]).body, "No repositories changed.");
+  const own = (rel) => result(rel, "skipped", "switching branches is off; feature was left alone");
+  assert.equal(sync([result("a", "updated"), result("b", "current"), own("c"), own("d")]).body, "1 updated or cloned, 1 already current, 2 kept on their own branch.");
+  assert.equal(sync([own("c")]).body, "1 kept on its own branch.");
 });
 
 test("a merge stopped by conflicts goes to the agent in that worktree, else says what to do", async (t) => {

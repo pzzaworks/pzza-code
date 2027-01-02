@@ -38,7 +38,7 @@ export function syncSteps(options: SyncBehavior): SyncStep[] {
 export function syncSkips(options: Pick<SyncOptions, "switchToDefault">): string {
   return options.switchToDefault
     ? "Left alone: projects a program is working in, edited ones with a session open, worktrees, unfinished merges, and a main or development with commits you have not pushed."
-    : "Left alone: projects a program is working in, edited ones with a session open, worktrees, and unfinished merges or rebases.";
+    : "No branch is switched: a main or development without edits only moves forward to its remote. Left alone: other branches, projects a program is working in, worktrees, unfinished merges, and commits you have not pushed.";
 }
 
 const listNames = (names: readonly string[]) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names.join("");

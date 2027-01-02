@@ -24,6 +24,8 @@ export function updateProjectSyncPreferences(patch: Partial<Preferences>): void 
 // Skips the user set up: a device, project or kind of work left out of Sync.
 const BY_CHOICE = /^(not chosen for this device|sync is off for this project|missing here, cloning is off|switching branches is off)/;
 
+const ON_ITS_BRANCH = /^switching branches is off/;
+
 /** A project Sync would have brought up to date but left as it was, for the reason in its detail. */
 export const leftAlone = (item: ProjectSyncResult): boolean => item.status === "skipped" && !BY_CHOICE.test(item.detail);
 
@@ -32,7 +34,7 @@ const NAMES_SHOWN = 3;
 
 export function summarizeProjectSync(result: ProjectSync) {
   const counts = { updated: 0, current: 0, dirty: 0, stashed: 0, errors: 0 };
-  const left = new Set<string>();
+  const left = new Set<string>(), ownBranch = new Set<string>();
   for (const device of result.devices) {
     if (device.error) counts.errors++;
     counts.errors += device.envs.filter(item => item.status === "failed").length;
@@ -40,7 +42,10 @@ export function summarizeProjectSync(result: ProjectSync) {
       if (item.status === "failed") counts.errors++;
       else if (item.status === "cloned" || item.status === "updated") counts.updated++;
       // A project the user left out is not skipped work.
-      else if (item.status === "skipped") { if (leftAlone(item)) left.add(item.rel.split("/").pop() ?? item.rel); }
+      else if (item.status === "skipped") {
+        if (leftAlone(item)) left.add(item.rel.split("/").pop() ?? item.rel);
+        else if (ON_ITS_BRANCH.test(item.detail)) ownBranch.add(item.projectId);
+      }
       else counts[item.status]++;
     }
   }
@@ -52,6 +57,7 @@ export function summarizeProjectSync(result: ProjectSync) {
     counts.updated && `${counts.updated} updated or cloned`, counts.current && `${counts.current} already current`,
     counts.stashed && `${counts.stashed} updated with local changes stashed`, counts.dirty && `${counts.dirty} left dirty and unsynced`,
     counts.errors && counted(counts.errors, "error"),
+    ownBranch.size && `${ownBranch.size} kept on ${ownBranch.size === 1 ? "its" : "their"} own branch`,
     left.size && `left alone: ${[...left].slice(0, NAMES_SHOWN).join(", ")}${left.size > NAMES_SHOWN ? ` and ${left.size - NAMES_SHOWN} more` : ""}`,
   ].filter(Boolean).join(", ");
   return {

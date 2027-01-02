@@ -96,7 +96,11 @@ function _createMdxContent(props) {
           children: "development"
         }), " when the remote has it, otherwise ", _jsx(_components.code, {
           children: "main"
-        }), ". Off leaves every checkout on its branch."]
+        }), ". Off keeps every checkout on its branch: a ", _jsx(_components.code, {
+          children: "main"
+        }), " or ", _jsx(_components.code, {
+          children: "development"
+        }), " without edits still moves forward to its remote, and other branches stay as they are."]
       }), "\n", _jsxs(_components.li, {
         children: [_jsx(_components.strong, {
           children: "Stash uncommitted changes"

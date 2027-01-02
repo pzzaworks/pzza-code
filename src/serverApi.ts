@@ -1515,7 +1515,7 @@ export interface RepoSyncOptions {
 export type DeviceClonePolicy = "all" | "chosen";
 export interface SyncOptions {
   cloneMissing: boolean;
-  switchToDefault: boolean; // false = leave this checkout untouched
+  switchToDefault: boolean; // false = keep the branch; only fast-forward a clean development or main
   stashDirty: boolean; // false = dirty repos are reported and skipped
   syncEnvs: boolean;
   envExclude: string[]; // env file name patterns, * wildcard

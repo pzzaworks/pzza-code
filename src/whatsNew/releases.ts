@@ -45,6 +45,19 @@ export interface Written {
 
 export const WRITTEN: readonly Written[] = [
   {
+    version: "0.3.42",
+    stories: [
+      {
+        title: "Sync updates projects without switching branches", text: "With Switch to the latest development or main turned off, Sync used to skip every project you already had. Now a main or development without edits moves forward to its remote. Other branches, edited files and commits you have not pushed stay as they are.",
+        picture: { kind: "icon", icon: "git" },
+      },
+    ],
+    small: [
+      ["bell", "The notice after a sync counts the projects that were kept on their own branch"],
+      ["git", "Sync says when another repository seems to answer at a project's address, for example after a rename"],
+    ],
+  },
+  {
     version: "0.3.41",
     stories: [
       {
@@ -411,6 +424,7 @@ export const WRITTEN: readonly Written[] = [
   },
   {
     version: "0.3.32",
+    date: "2026-12-31",
     stories: [
       {
         title: "A Telegram bot that is itself from the start", text: "Connect a bot and Telegram already has its name filled in. Its picture follows, and a change Telegram puts off goes out later by itself.", open: "bots",

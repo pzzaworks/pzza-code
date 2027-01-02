@@ -1080,7 +1080,107 @@ test("transferred GitHub origins reconcile only with immutable identity proof an
 });
 
 
-test("baseline-alignment opt-out leaves an existing checkout untouched", async t => {
+// A sync with "Switch to the latest development or main" turned off.
+const syncInPlace = async (projects, plan) => {
+  const { stdout } = await run("sh", ["-c", syncScript(rootExpr(projects), plan, normalizeOptions({ switchToDefault: false }))]);
+  return new Map(results(stdout).map(([, rel, status, detail]) => [rel, { status, detail }]));
+};
+const headOf = async (repo) => (await git(repo, "rev-parse", "HEAD")).stdout.trim();
+const commitFile = async (repo, name, text) => {
+  await git(repo, "config", "user.name", "Sync Test");
+  await git(repo, "config", "user.email", "sync-test@example.invalid");
+  await writeFile(path.join(repo, name), text);
+  await git(repo, "add", "-f", name);
+  await git(repo, "commit", "-m", `Write ${name}`);
+};
+
+test("with switching off, a checkout on main still moves forward and loses nothing", async t => {
+  const { projects, origin, plan } = await fixture(t, 6);
+  const [behind, untracked, edited, ahead, colliding, detached] = plan.map(({ rel }) => path.join(projects, rel));
+  const old = await headOf(behind);
+  await writeFile(path.join(untracked, "notes.txt"), "mine\n");
+  await writeFile(path.join(edited, "tracked.txt"), "my edit\n");
+  await commitFile(ahead, "local.txt", "unpushed\n");
+  const aheadHead = await headOf(ahead);
+  await writeFile(path.join(colliding, ".git", "info", "exclude"), "remote.txt\n");
+  await writeFile(path.join(colliding, "remote.txt"), "my ignored file\n");
+  await git(detached, "checkout", "--quiet", "--detach");
+  await commitFile(origin, "remote.txt", "remote update\n");
+  const latest = await headOf(origin);
+
+  const rows = await syncInPlace(projects, plan);
+  const row = (index) => rows.get(plan[index].rel);
+  assert.equal(row(0).status, "updated");
+  assert.equal(await headOf(behind), latest);
+  assert.equal(row(1).status, "updated", "an untracked file does not hold an update back");
+  assert.equal(await headOf(untracked), latest);
+  assert.equal(await readFile(path.join(untracked, "notes.txt"), "utf8"), "mine\n");
+  assert.equal(row(2).status, "dirty");
+  assert.match(row(2).detail, /^1 uncommitted change\(s\) on main, left alone/);
+  assert.equal(await headOf(edited), old);
+  assert.equal(await readFile(path.join(edited, "tracked.txt"), "utf8"), "my edit\n");
+  assert.equal(row(3).status, "skipped");
+  assert.match(row(3).detail, /local main has 1 commit\(s\) not on origin/);
+  assert.equal(await headOf(ahead), aheadHead);
+  assert.equal(row(4).status, "skipped");
+  assert.match(row(4).detail, /untracked or ignored files here have the names of incoming ones/);
+  assert.equal(await headOf(colliding), old);
+  assert.equal(await readFile(path.join(colliding, "remote.txt"), "utf8"), "my ignored file\n");
+  assert.deepEqual(row(5), { status: "skipped", detail: "detached HEAD; left alone" });
+  assert.equal(await headOf(detached), old);
+  for (const repo of [behind, untracked, edited, ahead, colliding]) {
+    assert.equal((await git(repo, "branch", "--show-current")).stdout.trim(), "main");
+    assert.equal((await git(repo, "stash", "list")).stdout, "");
+  }
+
+  const again = await syncInPlace(projects, plan.slice(0, 2));
+  assert.deepEqual([...again.values()], [{ status: "current", detail: "main" }, { status: "current", detail: "main" }]);
+});
+
+test("with switching off, main follows main even where origin has development", async t => {
+  const { projects, origin, plan } = await fixture(t, 3);
+  const [onMain, onDevelopment, edited] = plan.map(({ rel }) => path.join(projects, rel));
+  await git(origin, "checkout", "--quiet", "-b", "development");
+  await git(onDevelopment, "fetch", "--quiet", "origin");
+  await git(onDevelopment, "checkout", "--quiet", "development");
+  await commitFile(origin, "development.txt", "development\n");
+  const development = await headOf(origin);
+  await git(origin, "checkout", "--quiet", "main");
+  await commitFile(origin, "main.txt", "main\n");
+  const main = await headOf(origin);
+
+  const rows = await syncInPlace(projects, plan);
+  assert.deepEqual(plan.map(({ rel }) => rows.get(rel).status), ["updated", "updated", "updated"]);
+  assert.equal(await headOf(onMain), main);
+  assert.equal((await git(onMain, "branch", "--show-current")).stdout.trim(), "main");
+  assert.equal(await headOf(onDevelopment), development);
+  assert.equal((await git(onDevelopment, "branch", "--show-current")).stdout.trim(), "development");
+
+  // Edits in a checkout that is already on the latest commit are not a problem.
+  await writeFile(path.join(edited, "tracked.txt"), "my edit\n");
+  assert.deepEqual((await syncInPlace(projects, [plan[2]])).get(plan[2].rel), { status: "current", detail: "main" });
+
+  await git(origin, "branch", "-D", "development");
+  assert.deepEqual((await syncInPlace(projects, [plan[1]])).get(plan[1].rel), { status: "skipped", detail: "origin has no development branch; left alone" });
+});
+
+test("another repository behind the same address is named, not reported as unpushed commits", async t => {
+  const { projects, origin, plan } = await fixture(t, 1);
+  const repo = path.join(projects, plan[0].rel);
+  const before = await headOf(repo);
+  await git(origin, "checkout", "--quiet", "--orphan", "replacement");
+  await commitFile(origin, "readme.txt", "another project\n");
+  await git(origin, "branch", "-D", "main");
+  await git(origin, "branch", "-m", "main");
+  for (const switchToDefault of [false, true]) {
+    const { stdout } = await run("sh", ["-c", syncScript(rootExpr(projects), plan, normalizeOptions({ switchToDefault }))]);
+    assert.equal(results(stdout)[0][2], "skipped");
+    assert.match(results(stdout)[0][3], /unrelated history/);
+    assert.equal(await headOf(repo), before);
+  }
+});
+
+test("with switching off, a checkout on another branch is left untouched", async t => {
   const { projects, origin, plan } = await fixture(t, 1);
   const repo = path.join(projects, plan[0].rel);
   await git(repo, "checkout", "-b", "feature");
@@ -1397,6 +1497,8 @@ test("sync reads live panes from an isolated tmux server to find a working sessi
   });
   await run("tmux", ["-f", "/dev/null", "-S", socket, "new-session", "-d", "-s", "work", "-c", busy, "sleep 60"], { env: { ...process.env, TMUX: "" } });
   const probe = `tmux -S ${shQuote(socket)} -u list-panes -a -F ${shQuote("#{pane_current_command}\t#{pane_current_path}")}`;
+  // tmux answers before the pane has started its program, so wait for it.
+  for (let attempt = 0; attempt < 100 && !(await run("sh", ["-c", probe])).stdout.startsWith("sleep\t"); attempt++) await new Promise(resolve => setTimeout(resolve, 20));
   const { stdout } = await run("sh", ["-c", syncScript(rootExpr(projects), plan, normalizeOptions(), { paneProbe: probe })]);
   const rows = new Map(results(stdout).map(([, rel, status, detail]) => [rel, { status, detail }]));
   assert.deepEqual(rows.get(plan[0].rel), { status: "skipped", detail: "a terminal session is running sleep in this folder; left alone" });
